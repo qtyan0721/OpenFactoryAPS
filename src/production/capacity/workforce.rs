@@ -148,13 +148,31 @@ impl Requirement {
             .and_then(|c| c.skills[k].as_ref())
             .or(self.skill.as_ref())
     }
-    pub(super) fn lead_skill(&self) -> Option<(&String, u64)> {
-        if let Some(c) = &self.crew {
-            let k = c.counts.iter().position(|&n| n > 0)?;
-            Some((self.skill_at(k)?, c.min_efficiency[k]))
-        } else {
-            Some((self.skill.as_ref()?, 0))
+    pub(super) fn can_lead(&self, worker: &Worker) -> bool {
+        let qualified = |skill: &String, minimum: u64| {
+            worker.skills.contains(skill) && worker.speed(skill) >= minimum
+        };
+        let Some(c) = &self.crew else {
+            return self.skill.as_ref().is_some_and(|s| qualified(s, 0));
+        };
+        // The sequence is not known when rules are saved. A changeover can
+        // make a zero-load setup the first duty. Otherwise the first staffed
+        // processing or unloading phase leads. Dispatch checks the actual slot.
+        for (k, &count) in c.counts.iter().enumerate() {
+            if count == 0 {
+                continue;
+            }
+            if self
+                .skill_at(k)
+                .is_some_and(|s| qualified(s, c.min_efficiency[k]))
+            {
+                return true;
+            }
+            if k != 0 || c.load > 0 {
+                break;
+            }
         }
+        false
     }
 }
 fn merge(mut intervals: Vec<Period>) -> Vec<Period> {

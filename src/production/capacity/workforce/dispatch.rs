@@ -710,6 +710,9 @@ impl<'a> Dispatch<'a> {
                 }
             }
         }
+        if best.is_none() && pattern.lead.is_some() && pattern.load == 0 && pattern.counts[0] > 0 {
+            return Err("指定した担当者では割り付けられません。段取りが0分のときは次の有人区分の資格・最低能率と勤務帯を確認するか、担当指定を解除してください");
+        }
         best.ok_or(NO_CREW)
     }
     fn labor_decode(
