@@ -447,7 +447,12 @@ function replaceLocal(log){
 function text(id){return $(id).value.trim();}
 async function action(b,ev){
   const {op,id}=b.dataset;
-  if(!token&&journal?.error&&!['reload','export'].includes(op))return;
+  // A failed first load has no workshop state. Recovery must not dereference it.
+  if(!token&&journal?.error){
+    if(op==='export')return backup();
+    if(op==='reload')return reload();
+    return;
+  }
   if(op==='login'&&!protectLocal())return;
   if(page==='delivery'&&['tab','legacy','reload','logout','login','reset','lot','work','inbound'].includes(op)&&!deliveryUI.leave())return;
   if(op.startsWith('dl-')){
