@@ -1,0 +1,753 @@
+//! Finite capacity for the event-sourced workshop. Half-open intervals
+//! use integer minutes after 08:00 on production day 0.
+use super::*;
+type Calendar = Vec<Vec<[u64; 2]>>;
+
+#[derive(Default, Serialize, Deserialize, Debug)]
+#[serde(default, deny_unknown_fields)]
+pub(super) struct Rules {
+    shifts: Vec<Window>,
+    holidays: Vec<u64>,
+    stops: Vec<Outage>,
+    changes: Vec<Transition>,
+    processes: Vec<Requirement>,
+    workers: Vec<Worker>,
+    pub overrides: Vec<Override>,
+    freeze: u64,
+}
+#[derive(Serialize, Deserialize, Debug)]
+#[serde(deny_unknown_fields)]
+struct Window {
+    lane: usize,
+    start: u64,
+    end: u64,
+}
+#[derive(Serialize, Deserialize, Debug)]
+#[serde(deny_unknown_fields)]
+struct Outage {
+    lane: usize,
+    start: u64,
+    end: u64,
+    reason: String,
+}
+#[derive(Serialize, Deserialize, Debug)]
+#[serde(deny_unknown_fields)]
+struct Transition {
+    lane: usize,
+    from: String,
+    to: String,
+    minutes: u64,
+}
+#[derive(Serialize, Deserialize, Debug)]
+#[serde(deny_unknown_fields)]
+struct Worker {
+    id: String,
+    skills: Vec<String>,
+}
+#[derive(Default, Serialize, Deserialize, Debug)]
+#[serde(default, deny_unknown_fields)]
+struct Requirement {
+    code: String,
+    alternatives: Vec<usize>,
+    skill: Option<String>,
+    tool: Option<String>,
+}
+#[derive(Default, Serialize, Deserialize, Debug)]
+#[serde(default, deny_unknown_fields)]
+pub(super) struct Override {
+    pub id: String,
+    family: Option<String>,
+    earliest: u64,
+    urgent: bool,
+    pin: bool,
+}
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Assignment {
+    pub lane: usize,
+    pub setup: u64,
+    pub family: String,
+    worker: Option<String>,
+    tool: Option<String>,
+}
+impl Assignment {
+    fn conflicts(&self, b: &Self) -> bool {
+        self.lane == b.lane
+            || self.worker.is_some() && self.worker == b.worker
+            || self.tool.is_some() && self.tool == b.tool
+    }
+}
+impl Rules {
+    fn setting(&self, w: &Work) -> Option<&Override> {
+        self.overrides.iter().find(|o| o.id == w.id)
+    }
+    fn need(&self, w: &Work) -> Option<&Requirement> {
+        self.processes.iter().find(|v| v.code == w.spec.code)
+    }
+    fn setup(&self, lane: usize, from: Option<&str>, to: &str) -> u64 {
+        self.changes
+            .iter()
+            .find(|v| v.lane == lane && Some(v.from.as_str()) == from && v.to == to)
+            .map_or(0, |v| v.minutes)
+    }
+    pub(super) fn validate(&self, state: &State) -> Result<()> {
+        let n = state.catalog.machines.len();
+        check(
+            self.shifts.len() <= 512
+                && self.stops.len() <= 512
+                && self.changes.len() <= 512
+                && self.workers.len() <= 64
+                && self.processes.len() <= 256
+                && self.overrides.len() <= 160
+                && self.freeze <= MAX_MINUTE
+                && self.holidays.len() <= 31,
+            "条件の件数・期間が上限を超えています",
+        )?;
+        let mut days = BTreeSet::new();
+        for &d in &self.holidays {
+            check(
+                d < 31 && days.insert(d),
+                "休日は重複しない 0〜30 の生産日です",
+            )?;
+        }
+        for (i, w) in self.shifts.iter().enumerate() {
+            check(
+                w.lane < n
+                    && w.start < w.end
+                    && w.end <= 1440
+                    && !self.shifts[..i]
+                        .iter()
+                        .any(|p| p.lane == w.lane && p.start < w.end && w.start < p.end),
+                "勤務帯は設備ごとに重複せず、当日08:00〜翌08:00の範囲で指定してください",
+            )?;
+        }
+        for v in &self.stops {
+            check(
+                v.lane < n && v.start < v.end && v.end <= MAX_MINUTE && label(&v.reason),
+                "設備停止の設備、開始・終了、理由を確認してください",
+            )?;
+        }
+        let mut pairs = BTreeSet::new();
+        for v in &self.changes {
+            check(
+                v.lane < n
+                    && ident(&v.from)
+                    && ident(&v.to)
+                    && v.from != v.to
+                    && v.minutes <= 720
+                    && pairs.insert((v.lane, &v.from, &v.to)),
+                "段取りは異なる品種の組を設備ごとに1回、720分以内で登録してください",
+            )?;
+        }
+        let mut workers = BTreeSet::new();
+        for v in &self.workers {
+            check(
+                ident(&v.id)
+                    && workers.insert(&v.id)
+                    && (1..=32).contains(&v.skills.len())
+                    && v.skills.iter().all(|id| ident(id)),
+                "作業者IDの重複または資格コードを確認してください",
+            )?;
+        }
+        let mut processes = BTreeSet::new();
+        for v in &self.processes {
+            let mut unique = BTreeSet::new();
+            check(
+                state.masters.contains_key(&v.code)
+                    && processes.insert(&v.code)
+                    && v.alternatives.len() <= 8
+                    && v.alternatives.iter().all(|&m| m < n && unique.insert(m))
+                    && v.skill.as_deref().is_none_or(ident)
+                    && v.tool.as_deref().is_none_or(ident),
+                "工程条件の重複、代替設備、資格、治工具を確認してください",
+            )?;
+        }
+        let mut ids = BTreeSet::new();
+        for o in &self.overrides {
+            let w = &state.work[state.position(&o.id)?];
+            check(
+                w.start.is_none()
+                    && ids.insert(&o.id)
+                    && o.family.as_deref().is_none_or(ident)
+                    && o.earliest < MAX_MINUTE
+                    && (!o.pin || w.baseline.is_some()),
+                "未着手作業を1回ずつ指定してください。固定には基準計画が必要です",
+            )?;
+        }
+        Ok(())
+    }
+}
+fn fits(windows: &[[u64; 2]], mut a: u64, duration: u64) -> Option<u64> {
+    for &[start, end] in &windows[windows.partition_point(|w| w[1] <= a)..] {
+        if a + duration <= start {
+            break;
+        }
+        a = end;
+    }
+    (a + duration <= MAX_MINUTE).then_some(a)
+}
+impl State {
+    pub(super) fn calendar(&self) -> Calendar {
+        let mut lanes: Calendar = vec![vec![]; self.catalog.machines.len()];
+        let Some(r) = &self.rules else { return lanes };
+        for (m, stops) in lanes.iter_mut().enumerate() {
+            let mut shifts: Vec<_> = r
+                .shifts
+                .iter()
+                .filter(|w| w.lane == m)
+                .map(|w| [w.start, w.end])
+                .collect();
+            shifts.sort_unstable();
+            let mut all: Vec<_> = r
+                .stops
+                .iter()
+                .filter(|o| o.lane == m)
+                .map(|v| [v.start, v.end])
+                .collect();
+            for day in 0..31 {
+                let t = day * 1440;
+                if r.holidays.contains(&day) {
+                    all.push([t, t + 1440]);
+                } else if !shifts.is_empty() {
+                    let mut previous = 0;
+                    for &[a, b] in &shifts {
+                        if previous < a {
+                            all.push([t + previous, t + a]);
+                        }
+                        previous = b;
+                    }
+                    if previous < 1440 {
+                        all.push([t + previous, t + 1440]);
+                    }
+                }
+            }
+            all.sort_unstable();
+            for [a, b] in all {
+                if let Some([_, end]) = stops.last_mut() {
+                    if *end >= a {
+                        *end = (*end).max(b);
+                        continue;
+                    }
+                }
+                stops.push([a, b]);
+            }
+        }
+        lanes
+    }
+    pub(super) fn locked(&self, w: &Work) -> bool {
+        w.start.is_none()
+            && self.rules.as_ref().is_some_and(|r| {
+                r.setting(w).is_some_and(|o| o.pin) || w.baseline.is_some_and(|b| b[0] < r.freeze)
+            })
+    }
+    pub(super) fn default_assignment(&self, w: &Work) -> Assignment {
+        let family = self
+            .rules
+            .as_ref()
+            .and_then(|r| r.setting(w))
+            .and_then(|o| o.family.as_ref())
+            .unwrap_or(&w.spec.code);
+        Assignment {
+            lane: w.spec.lane,
+            setup: 0,
+            family: family.clone(),
+            worker: None,
+            tool: None,
+        }
+    }
+    pub(super) fn eligible(&self, w: &Work) -> Vec<usize> {
+        let mut lanes = vec![w.spec.lane];
+        if let Some(v) = self.rules.as_ref().and_then(|r| r.need(w)) {
+            lanes.extend(v.alternatives.iter().copied().filter(|&m| m != w.spec.lane));
+        }
+        lanes
+    }
+    fn previous(&self, lane: usize) -> Option<&str> {
+        self.work
+            .iter()
+            .filter(|w| w.actual.as_ref().is_some_and(|v| v.lane == lane))
+            .max_by_key(|w| w.start)
+            .map(|w| w.actual.as_ref().unwrap().family.as_str())
+    }
+    pub(super) fn check_start(
+        &self,
+        w: &Work,
+        at: u64,
+        assigned: Option<Assignment>,
+    ) -> Result<Assignment> {
+        let actual = if let Some(r) = &self.rules {
+            let a = assigned.ok_or("計画条件を再取得して設備と担当を指定してください")?;
+            let need = r.need(w);
+            check(
+                self.eligible(w).contains(&a.lane)
+                    && a.family == self.default_assignment(w).family
+                    && a.tool.as_ref() == need.and_then(|p| p.tool.as_ref()),
+                "指定の設備・品種・治工具はこの工程に使えません",
+            )?;
+            let valid = match (need.and_then(|p| p.skill.as_ref()), &a.worker) {
+                (None, None) => true,
+                (Some(skill), Some(id)) => r
+                    .workers
+                    .iter()
+                    .any(|v| v.id == *id && v.skills.contains(skill)),
+                _ => false,
+            };
+            check(valid, "作業者の資格が一致しません")?;
+            let earliest = w.not_before.max(r.setting(w).map_or(0, |o| o.earliest));
+            check(
+                at >= earliest
+                    && a.setup == r.setup(a.lane, self.previous(a.lane), &a.family)
+                    && fits(&self.calendar()[a.lane], at, a.setup + w.spec.minutes) == Some(at),
+                "着手下限、直前の品種と段取り、勤務帯、設備停止を確認してください",
+            )?;
+            let end = at + a.setup + w.spec.minutes;
+            if self.locked(w) {
+                check(
+                    w.baseline == Some([at, end]) && w.baseline_assignment.as_ref() == Some(&a),
+                    "固定した作業の時刻・割付が異なります",
+                )?;
+            }
+            let next = self
+                .work
+                .iter()
+                .filter(|x| {
+                    x.id != w.id
+                        && self.locked(x)
+                        && x.baseline_lane == Some(a.lane)
+                        && x.baseline.is_some_and(|t| t[0] >= end)
+                })
+                .min_by_key(|x| x.baseline.unwrap()[0]);
+            if let Some(fixed) = next.and_then(|x| x.baseline_assignment.as_ref()) {
+                check(
+                    r.setup(a.lane, Some(&a.family), &fixed.family) == fixed.setup
+                        || r.setup(a.lane, self.previous(a.lane), &fixed.family) != fixed.setup,
+                    "直後の固定作業の段取り時間が変わります",
+                )?;
+            }
+            for other in self.work.iter().filter(|x| x.id != w.id && self.locked(x)) {
+                if let (Some([s, b]), Some(fixed)) = (other.baseline, &other.baseline_assignment) {
+                    check(
+                        at >= b || end <= s || !a.conflicts(fixed),
+                        "固定作業の予約と重なります",
+                    )?;
+                }
+            }
+            a
+        } else {
+            check(assigned.is_none(), "計画条件が未設定です")?;
+            self.default_assignment(w)
+        };
+        check(
+            self.work
+                .iter()
+                .filter(|v| v.actual.as_ref().is_some_and(|x| x.conflicts(&actual)))
+                .all(|v| v.end.is_some_and(|e| e <= at)),
+            "同じ設備・担当・治工具の作業が未完了か、時刻が重複します",
+        )?;
+        Ok(actual)
+    }
+}
+// The decoder is serial. A resource is reserved for both setup and processing.
+// A failed row never creates a fictitious completion for its successors.
+struct Task<'a> {
+    work: &'a Work,
+    people: Vec<Option<usize>>,
+    tool: Option<usize>,
+    earliest: u64,
+    pinned: bool,
+    pin_due: Option<u64>,
+    urgent: bool,
+}
+#[derive(Clone, Copy, Default)]
+struct Placement {
+    slot: Slot,
+    worker: Option<usize>,
+    failure: Option<&'static str>,
+}
+#[derive(Clone)]
+struct Free<'a> {
+    machine: Vec<u64>,
+    worker: Vec<u64>,
+    tool: Vec<u64>,
+    family: Vec<Option<&'a str>>,
+}
+struct Reservation<'a> {
+    start: u64,
+    end: u64,
+    assignment: &'a Assignment,
+}
+struct Dispatch<'a> {
+    tasks: Vec<Task<'a>>,
+    rules: &'a Rules,
+    closed: Calendar,
+    tools: Vec<&'a str>,
+    resources: Free<'a>,
+    reservations: Vec<Reservation<'a>>,
+    transitions: BTreeMap<(usize, &'a str, &'a str), u64>,
+}
+
+impl State {
+    pub(super) fn allocate(
+        &self,
+        r: &Request,
+        rules: &Rules,
+        positions: &BTreeMap<&str, usize>,
+        rows: &mut [ScheduleRow],
+    ) -> Result<()> {
+        let p = Problem::new(&r.model)?;
+        let (x, _) = p.candidate(&p.d.start)?;
+        let tools: Vec<_> = rules
+            .processes
+            .iter()
+            .filter_map(|v| v.tool.as_deref())
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        let n = self.catalog.machines.len();
+        let mut resources = Free {
+            machine: vec![self.clock; n],
+            worker: vec![self.clock; rules.workers.len()],
+            tool: vec![self.clock; tools.len()],
+            family: (0..n).map(|m| self.previous(m)).collect(),
+        };
+        for row in rows.iter().filter(|r| r.status == "running") {
+            let a = &row.assignment;
+            let end = row.b.unwrap();
+            resources.machine[a.lane] = end;
+            if let Some(k) = rules
+                .workers
+                .iter()
+                .position(|v| Some(&v.id) == a.worker.as_ref())
+            {
+                resources.worker[k] = end;
+            }
+            if let Some(k) = tools.iter().position(|v| Some(*v) == a.tool.as_deref()) {
+                resources.tool[k] = end;
+            }
+        }
+        let mut tasks = Vec::new();
+        // Reserve all issued locks, including those whose material is on hold.
+        let mut reservations: Vec<_> = self
+            .work
+            .iter()
+            .filter(|w| self.locked(w))
+            .map(|w| {
+                let [start, end] = w.baseline.unwrap();
+                Reservation {
+                    start,
+                    end,
+                    assignment: w.baseline_assignment.as_ref().unwrap(),
+                }
+            })
+            .collect();
+        reservations.sort_by_key(|p| p.start);
+        for j in &p.d.jobs {
+            let w = &self.work[positions[j.id.as_str()]];
+            let need = rules.need(w);
+            let people = if let Some(skill) = need.and_then(|v| v.skill.as_ref()) {
+                rules
+                    .workers
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, v)| v.skills.contains(skill))
+                    .map(|(k, _)| Some(k))
+                    .collect()
+            } else {
+                vec![None]
+            };
+            let tool = need
+                .and_then(|v| v.tool.as_deref())
+                .and_then(|id| tools.iter().position(|&v| v == id));
+            let o = rules.setting(w);
+            let pinned = self.locked(w);
+            tasks.push(Task {
+                work: w,
+                people,
+                tool,
+                pinned,
+                pin_due: if pinned {
+                    w.baseline.map(|t| t[0])
+                } else {
+                    None
+                },
+                earliest: o.map_or(0, |v| v.earliest),
+                urgent: o.is_some_and(|v| v.urgent),
+            });
+        }
+        // A pin affects only its resources and material ancestors.
+        // An unrelated task's priority cannot change when a new baseline is issued.
+        for i in (0..tasks.len()).rev() {
+            for &k in &p.pred[i] {
+                tasks[k].urgent |= tasks[i].urgent;
+                if let Some(due) = tasks[i].pin_due {
+                    tasks[k].pin_due = Some(due.min(tasks[k].pin_due.unwrap_or(due)));
+                }
+            }
+        }
+        let dispatch = Dispatch {
+            tasks,
+            rules,
+            resources,
+            tools,
+            closed: self.calendar(),
+            reservations,
+            transitions: rules
+                .changes
+                .iter()
+                .map(|v| ((v.lane, v.from.as_str(), v.to.as_str()), v.minutes))
+                .collect(),
+        };
+        let (_, base) = dispatch.decode(&p, &x, &[]);
+        let (best, _, _) = search::optimize_by(&p, x, r, &|q| dispatch.decode(&p, q, &base).0)?;
+        let (_, slots) = dispatch.decode(&p, &best, &base);
+        for (i, v) in slots.into_iter().enumerate() {
+            let row = &mut rows[positions[p.d.jobs[i].id.as_str()]];
+            if let Some(reason) = v.failure {
+                row.status = "blocked";
+                row.reason = reason.into();
+            } else {
+                row.a = Some(v.slot.a);
+                row.b = Some(v.slot.b);
+                row.assignment = dispatch.assignment(i, &v);
+            }
+        }
+        Ok(())
+    }
+}
+impl Dispatch<'_> {
+    fn assignment(&self, i: usize, v: &Placement) -> Assignment {
+        let t = &self.tasks[i];
+        Assignment {
+            lane: v.slot.m,
+            setup: v.slot.s,
+            worker: v.worker.map(|k| self.rules.workers[k].id.clone()),
+            tool: t.tool.map(|k| self.tools[k].to_owned()),
+            family: self
+                .rules
+                .setting(t.work)
+                .and_then(|o| o.family.as_ref())
+                .unwrap_or(&t.work.spec.code)
+                .clone(),
+        }
+    }
+    fn transition(&self, m: usize, from: Option<&str>, to: &str) -> u64 {
+        from.and_then(|v| self.transitions.get(&(m, v, to)))
+            .copied()
+            .unwrap_or(0)
+    }
+    // Only movable jobs advance the serial cursor. Reserved jobs already
+    // occupy the timelines, even if their position in the search order is late.
+    fn gap(
+        &self,
+        t: &Task,
+        j: &Job,
+        m: usize,
+        person: Option<usize>,
+        mut a: u64,
+        free: &Free,
+    ) -> Option<Slot> {
+        let worker = person.map(|k| self.rules.workers[k].id.as_str());
+        let tool = t.tool.map(|k| self.tools[k]);
+        loop {
+            let previous = self
+                .reservations
+                .iter()
+                .rev()
+                .find(|v| v.assignment.lane == m && v.end <= a && v.end > free.machine[m])
+                .map(|v| v.assignment.family.as_str())
+                .or(free.family[m]);
+            let s = self.transition(m, previous, &j.group);
+            let duration = s + j.ops[0].min;
+            // A later fixed family can shorten the setup even if the current
+            // duration fits no remaining shift. Re-evaluate at that boundary.
+            let open = fits(&self.closed[m], a, duration);
+            let change = self
+                .reservations
+                .iter()
+                .find(|v| v.assignment.lane == m && v.end > a)
+                .map(|v| v.end);
+            let next = open.into_iter().chain(change).min()?;
+            if next != a {
+                a = next;
+                continue;
+            }
+            let b = a + duration;
+            let mut skip = None;
+            for v in self.reservations.iter().filter(|v| v.end > a) {
+                let z = v.assignment;
+                if b > v.start {
+                    if z.lane == m
+                        || (worker.is_some() && z.worker.as_deref() == worker)
+                        || (tool.is_some() && z.tool.as_deref() == tool)
+                    {
+                        skip = Some(v.end);
+                        break;
+                    }
+                } else if z.lane == m {
+                    // Placing a new family in this gap must not invalidate the
+                    // changeover on a later fixed task.
+                    if self.transition(m, previous, &z.family) == z.setup
+                        && self.transition(m, Some(&j.group), &z.family) != z.setup
+                    {
+                        skip = Some(v.end);
+                    }
+                    break;
+                }
+            }
+            if let Some(end) = skip {
+                a = end;
+            } else {
+                return Some(Slot { m, a, s, b });
+            }
+        }
+    }
+    fn find(&self, i: usize, j: &Job, ready: u64, preferred: usize, free: &Free) -> Placement {
+        let t = &self.tasks[i];
+        let failure = |s| Placement {
+            failure: Some(s),
+            ..Placement::default()
+        };
+        if t.people.is_empty() {
+            return failure("必要資格を持つ作業者がいません");
+        }
+        let mut best = None;
+        let mut rank = None;
+        let cursor = if t.pinned { &self.resources } else { free };
+        for &m in &j.ops[0].resources {
+            let floor = ready
+                .max(t.earliest)
+                .max(cursor.machine[m])
+                .max(t.tool.map_or(0, |k| cursor.tool[k]));
+            for &worker in &t.people {
+                let earliest = floor.max(worker.map_or(0, |k| cursor.worker[k]));
+                if t.pinned {
+                    let [a, b] = t.work.baseline.unwrap();
+                    let prior = t.work.baseline_assignment.as_ref().unwrap();
+                    let s = prior.setup;
+                    if a < earliest
+                        || a + s + j.ops[0].min != b
+                        || fits(&self.closed[m], a, b - a) != Some(a)
+                    {
+                        continue;
+                    }
+                    let v = Placement {
+                        slot: Slot { m, a, s, b },
+                        worker,
+                        failure: None,
+                    };
+                    if &self.assignment(i, &v) == prior {
+                        return v;
+                    }
+                    continue;
+                }
+                let Some(slot) = self.gap(t, j, m, worker, earliest, cursor) else {
+                    continue;
+                };
+                let key = (slot.b, slot.s, m != preferred, slot.a, m, worker);
+                if rank.is_none_or(|old| key < old) {
+                    rank = Some(key);
+                    best = Some(Placement {
+                        slot,
+                        worker,
+                        failure: None,
+                    });
+                }
+            }
+        }
+        best.unwrap_or_else(|| {
+            failure(if t.pinned {
+                "固定した時刻・設備・段取り・担当を維持できません"
+            } else {
+                "31日以内に段取りと加工が連続で入る空きがありません"
+            })
+        })
+    }
+    fn decode(&self, p: &Problem, x: &Candidate, base: &[Placement]) -> (Score, Vec<Placement>) {
+        let mut q = x.order.clone();
+        q.sort_by_key(|&i| {
+            let t = &self.tasks[i];
+            if let Some(due) = t.pin_due {
+                (0, due)
+            } else if t.urgent {
+                (1, t.earliest.max(p.d.jobs[i].rel))
+            } else {
+                (2, 0)
+            }
+        });
+        let mut free = self.resources.clone();
+        let mut out = vec![Placement::default(); q.len()];
+        let mut seen = vec![false; q.len()];
+        let mut score = [0; 5];
+        while !q.is_empty() {
+            let pos = q
+                .iter()
+                .position(|&i| p.pred[i].iter().all(|&k| seen[k]))
+                .expect("checked DAG");
+            let i = q.remove(pos);
+            let j = &p.d.jobs[i];
+            let ready = p.pred[i].iter().fold(j.rel, |a, &k| a.max(out[k].slot.b));
+            let v = if p.pred[i].iter().any(|&k| out[k].failure.is_some()) {
+                Placement {
+                    failure: Some("前工程が未割付です"),
+                    ..Placement::default()
+                }
+            } else {
+                self.find(i, j, ready, x.machines[i], &free)
+            };
+            seen[i] = true;
+            out[i] = v;
+            if v.failure.is_some() || self.tasks[i].pinned {
+                continue;
+            }
+            let Slot { b, m, .. } = v.slot;
+            free.machine[m] = b;
+            free.family[m] = Some(&j.group);
+            if let Some(k) = v.worker {
+                free.worker[k] = b;
+            }
+            if let Some(k) = self.tasks[i].tool {
+                free.tool[k] = b;
+            }
+        }
+        // Inspect fixed transitions in chronological order after filling gaps.
+        // A predecessor with a changed setup must not release a downstream lot.
+        for (i, _) in self.tasks.iter().enumerate().filter(|(_, t)| t.pinned) {
+            if out[i].failure.is_some() {
+                continue;
+            }
+            let Slot { a, m, s, .. } = out[i].slot;
+            let previous = out
+                .iter()
+                .enumerate()
+                .filter(|(_, v)| v.failure.is_none() && v.slot.m == m && v.slot.b <= a)
+                .max_by_key(|(_, v)| v.slot.b)
+                .map(|(k, _)| p.d.jobs[k].group.as_str())
+                .or(self.resources.family[m]);
+            if self.transition(m, previous, &p.d.jobs[i].group) != s {
+                out[i].failure = Some("固定した段取り時間を維持できません");
+            }
+        }
+        for (i, j) in p.d.jobs.iter().enumerate() {
+            if p.pred[i].iter().any(|&k| out[k].failure.is_some()) {
+                out[i].failure = Some("前工程が未割付です");
+            }
+            let v = out[i];
+            if v.failure.is_some() {
+                score[0] += 1000;
+                score[1] += MAX_MINUTE * 161;
+                continue;
+            }
+            let Slot { a, b, m, s } = v.slot;
+            score[0] += u64::from(b > j.due);
+            score[1] += b.saturating_sub(j.due);
+            score[2] += s;
+            if let Some(prev) = base.get(i) {
+                score[3] += u64::from(
+                    (a, b, m, v.worker) != (prev.slot.a, prev.slot.b, prev.slot.m, prev.worker),
+                );
+            }
+            score[4] = score[4].max(b);
+        }
+        (score, out)
+    }
+}

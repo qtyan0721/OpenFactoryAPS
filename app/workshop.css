@@ -160,3 +160,19 @@
  .catMap summary b,.catMap summary span{min-width:100px}
  .catMap label select{display:block;margin:3px 0}
 }
+
+/* Finite capacity and preview */
+.capCard,.capPreview{margin-bottom:16px}
+.capCard p{margin:7px 0 3px}
+.capForm{margin-top:14px;align-items:end;gap:16px}
+.capForm label>input:not([type=checkbox]),.capForm select{display:block;margin:4px 0 0;max-width:min(240px,78vw)}
+.capTabs .picked{background:#13645c;color:#fff;border-color:#13645c}
+.capPreview{border:1px solid #21867e}
+#workshop .capPreview details{padding:12px 20px}
+.capPreview summary,.capAlts summary{cursor:pointer;font-size:13px;color:#155a83}
+#workshop .capAlts{padding:9px 14px;border:1px solid var(--line);border-radius:6px}
+.capAlts label{display:block;padding:5px 0}
+.swClosed{position:absolute;inset-block:0;background:repeating-linear-gradient(-50deg,#d9e3ea 0 1px,#eef2f699 1px 6px)}
+.swSetup{display:block;position:absolute;top:0;left:0;height:5px;background:#ffdb68;pointer-events:none}
+.swBar[draggable=false]{touch-action:none;cursor:ew-resize;user-select:none}
+.swBar.moving{z-index:4;opacity:.84;outline:2px solid #14334b}

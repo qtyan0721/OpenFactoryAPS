@@ -57,8 +57,7 @@ impl Rng {
 }
 struct Run<'a, 'b> {
     problem: &'a Problem<'b>,
-    waits: &'a [u64],
-    base: &'a [Slot],
+    score: &'a dyn Fn(&Candidate) -> Score,
     rng: Rng,
     count: usize,
     winning: usize,
@@ -68,7 +67,7 @@ struct Run<'a, 'b> {
 impl Run<'_, '_> {
     fn evaluate(&mut self, x: Candidate) -> (Score, Candidate) {
         self.count += 1;
-        let score = self.problem.decode(&x, self.waits, self.base).0;
+        let score = (self.score)(&x);
         if score[1] <= self.max_late && score < self.best.0 {
             self.best = (score, x.clone());
             self.winning = self.count;
@@ -140,11 +139,20 @@ pub(super) fn optimize(
     base: &[Slot],
     r: &Request,
 ) -> Result<(Candidate, usize, usize)> {
-    let score = p.decode(&x, w, base).0;
+    optimize_by(p, x, r, &|candidate| p.decode(candidate, w, base).0)
+}
+
+/// Keep one search implementation for both the demo and workshop decoders.
+pub(super) fn optimize_by(
+    p: &Problem,
+    x: Candidate,
+    r: &Request,
+    evaluate: &dyn Fn(&Candidate) -> Score,
+) -> Result<(Candidate, usize, usize)> {
+    let score = evaluate(&x);
     let mut run = Run {
         problem: p,
-        waits: w,
-        base,
+        score: evaluate,
         rng: Rng(r.seed),
         count: 0,
         winning: 0,

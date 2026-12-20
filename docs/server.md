@@ -45,10 +45,10 @@ export APS_USERS="$(.venv/bin/python -c 'import json,secrets; print(json.dumps({
 ## 4. 運用の境界
 
 - 接続キーは利用者ごとに別の 32 文字以上のランダムな英数字を発行する。サーバー側の `APS_USERS` は利用者識別名をキーとし、各値に `role` と `token` を持つ JSON オブジェクト。端末での保管はページのメモリ内に限る。
-- 製造管理は `viewer` が閲覧、`operator` が受入と着手・見込・完了、`planner` が工程改訂と作業登録・変更・取消、`publisher` が全操作と基準計画確定・保留判定を行う。
+- 製造管理は `viewer` が閲覧、`operator` が受入と着手・見込・完了、`planner` が工程改訂と作業登録・変更・取消、計画条件の設定、`publisher` が全操作と基準計画確定・保留判定を行う。
 - 最適化の比較は `viewer` と `operator` が閲覧、`planner` は計画照合と停止更新、`publisher` はそれらに加えて確定を許す。承認者と作成者の職務分離は未実装。
 - 起動既定値はループバック。LAN 試行には社内管理の TLS 終端、アクセス制限、接続キー更新と失効、DB バックアップと復元試験を別途用意する。画面は HTTPS またはループバック接続時に共有欄を表示する。サーバーに再計算を依頼できるのは登録された利用者だけ。
-- 画面は手動更新。外部システムからの自動実績取込、複数日シフト、履歴保管期限、SSO は未実装。実データを公開リポジトリやテスト環境へ入れない。
+- 画面は手動更新。外部システムからの自動実績取込、作業者別の交替勤務、履歴保管期限、SSO は未実装。実データを公開リポジトリやテスト環境へ入れない。
 
 ## 製造管理 API
 
@@ -56,6 +56,10 @@ export APS_USERS="$(.venv/bin/python -c 'import json,secrets; print(json.dumps({
 - `POST /api/v1/workshops/{name}/commands` の JSON は `revision`、操作ごとの UUID `request_id`、`method`、`command`。操作の例は [再計画入力](../examples/replan.json) の events を参照する。確定操作では command.method と method を一致させる。
 - `aps_workshop` の対象行をロックし、権限・版・要求IDを確認する。`aps_event` の追加、Rust による全件の再検証、版の増加を同一トランザクションで処理する。古い版は 409。入力の不整合は 422。重複した同一要求は再登録せず現在の版を返す。
 - 試作段階では各版が初期例と計算アルゴリズムに依存する。アプリと DB の版を一緒に管理し、更新前に控えを取る。別版への移行や監査用の改ざん防止は未実装。
+
+### 計画条件・着手・確定
+
+`rules` は [計画条件](capacity.md) 全体を置き換える。現場担当は計画条件を変更できない。初回保存後の `start` は表示中の `method` と `assigned` を指定する。後者は `lane, family, setup, worker, tool` を含む。条件に合わなければ材料を消費しない。基準計画の `issue` には画面から `snapshot` を送る。`version` は `workshop-11`、`slots` は未着手作業を登録順に並べた `[id,a,b,assigned]` の配列。サーバーで同じ履歴から再計算して一致を検査する。旧式のスナップショットなしの確定イベントも再生できる。計画条件と確定は各192,000バイトまで。
 
 ### マスタ・指示の一括登録
 

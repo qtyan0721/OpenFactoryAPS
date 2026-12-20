@@ -1,4 +1,12 @@
-# 試験記録　0.10.0
+# 試験記録　0.11.0
+
+LinuxでRust 38件、Node.js 13件、PostgreSQL 16による結合試験17件を実行。独立レビューの指摘と処置は[設計レビュー](design-review-v0.11.md)を参照。
+
+- [点検・特急の入力](../examples/shifts.json)を4方式で検証。予定設備と確定設備を分離し、資格者・治工具・段取り・基準計画の固定を確認した。RustとWebAssemblyの出力を照合した。
+- Chromiumの再現手順はビルド後にPython版Playwrightで `python scripts/check-capacity.py`、`python scripts/check-import.py`、`python scripts/check-storage.py` を実行する。任意のChromiumのパスは `APS_CHROMIUM` に指定できる。各スクリプトは引数に単体HTMLを指定できる。
+- 共有版の同時編集、版競合、着手時の材料消費、確定の不一致、停止と重なる見込、失敗した操作のロールバックを検査した。
+
+## 試験記録　0.10.0
 
 Linuxで Rust 23件、Node.js 12件、PostgreSQL 16 結合試験15件。例題はすべて架空。Windows 11とExcelデスクトップ版、社内ネットワークの受入は別に行う。
 

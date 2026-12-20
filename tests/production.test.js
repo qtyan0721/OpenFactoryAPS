@@ -68,3 +68,22 @@ test('production days split a task at 08:00 and preserve the baseline machine',(
     {day:1,lane:2,baseline:20,actual:0,remaining:0}
   ]);
 });
+
+test('resource assignments agree across Rust, Wasm, daily loads and the issued reference',{skip},()=>{
+  const {events}=JSON.parse(fs.readFileSync(join(__dirname,'..','examples','shifts.json'),'utf8'));
+  for(const method of ['base','ga','sa','mix']){
+    const {state,schedule}=run('ready',events,method);
+    const load=daily(state,schedule);
+    const original=load.find(d=>d.lane===3),backup=load.find(d=>d.lane===7);
+    assert.equal(original.baseline,120);
+    assert.equal(original.remaining,0);
+    assert.equal(backup.remaining,135);
+    assert.equal(backup.baseline,0);
+    const issued=run('ready',[...events,{type:'issue',method}],method);
+    assert.deepEqual(daily(issued.state,issued.schedule).find(d=>d.lane===7),
+      {day:0,lane:7,baseline:135,actual:0,remaining:135});
+    const {id,a:at,lane,worker,tool,family,setup}=schedule.find(r=>r.id==='E2');
+    const started=run('ready',[...events,{type:'start',id,at,assigned:{lane,worker,tool,family,setup}}],method);
+    assert.equal(started.schedule.find(r=>r.id==='E2').lane,7);
+  }
+});

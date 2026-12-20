@@ -13,7 +13,7 @@ Method = Literal["base", "ga", "sa", "mix"]
 Seed = Literal["demo", "ready", "blank"]
 PATH = "/api/v1/workshops/{name}"
 OPERATIONS = {"start", "forecast", "finish", "receive"}
-PLANNING = {"plan", "cancel", "revise", "master"}
+PLANNING = {"plan", "cancel", "revise", "master", "rules"}
 STALE = "他の端末から更新されました。最新版を取得して入力を確認してください。"
 
 
@@ -69,8 +69,10 @@ def install(app, connect, actor):
         if not (allowed or user[1] == "publisher" or (user[1] == "planner" and kind in PLANNING)
                 or (user[1] == "operator" and kind in OPERATIONS)):
             raise HTTPException(403, "この操作を行う権限がありません。")
-        if len(json.dumps(body.command, ensure_ascii=False).encode()) > (192_000 if importing else 3000):
+        if len(json.dumps(body.command, ensure_ascii=False).encode()) > (192_000 if importing or kind in {"rules", "issue"} else 3000):
             raise HTTPException(413, "登録内容が大きすぎます。")
+        if kind == "start" and "assigned" in body.command and body.command.get("method", "base") != body.method:
+            raise HTTPException(422, "着手時の計算方式が表示中の方式と異なります。")
         if kind == "issue" and body.command.get("method") != body.method:
             raise HTTPException(422, "表示中の計算方式と確定対象が異なります。")
         with connect() as con:

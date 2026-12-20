@@ -1,8 +1,16 @@
 # OpenFactoryAPS
 
-**工程経路と部品表、Excel取込、実績連動の生産計画　v0.10.0**
+**設備・資格者・治工具を同時に割り付ける生産計画　v0.11.0**
 
 Rust の計算ライブラリを単体 HTML では WebAssembly、共有版ではサーバー上の実行ファイルとして使用する。架空の線材、エピ成長、チップ化、組立、検査を1つの計画で試せる。現場導入前の試作。
+
+## 点検日と特急品が重なったときの計画を試す
+
+「着手前サンプル」→「計画条件」→「点検と特急の例を試す」→「条件を保存して再計算」→「生産計画」→「4案を比較」と進む。初期状態のサンプルでは、代替設備で先に特急の E2 を処理し、E1 の前に15分の段取りを入れる。方式ごとに遅れ、未割付、段取り、完了時刻を確認できる。
+
+[計画条件の設定と制限](docs/capacity.md)　／　[再現用の入力](examples/shifts.json)　／　[設計レビューと回帰試験](docs/design-review-v0.11.md)
+
+![代替設備に割り付けた特急品と段取り](docs/capacity.png)
 
 ## Excelから計画を作る
 
@@ -50,6 +58,7 @@ rustup target add wasm32-unknown-unknown
 cargo fmt --all --check
 cargo test --locked
 cargo build --release --locked
+cargo run --release --locked -- examples/shifts.json
 cargo run --release --locked -- examples/import.json
 cargo run --release --locked -- examples/replan.json
 cargo run --release --locked -- examples/factory.json
@@ -65,6 +74,7 @@ node scripts/bench.cjs
 
 |場所|役割|
 |---|---|
+|`src/production/capacity.rs`|設備別勤務帯、非稼働時間、固定予約と段取り、資格者・治工具の同時割付|
 |`src/production/catalog.rs`|品目・設備・版指定経路、材料所要量、製造指示の展開|
 |`src/production.rs`|工程版・ロット・実績の再生、再計画、保留判定|
 |`src/lib.rs`|入力検査、先行関係の検査、共通の日程生成、評価|

@@ -17,6 +17,8 @@ const files={
   'OpenFactoryAPS.html':'dist/board.html',
   'examples/import.json':'examples/import.json',
   'OpenFactoryAPS_v0.10_import.xlsx':'examples/import.xlsx',
+  'examples/shifts.json':'examples/shifts.json',
+  'capacity.md':'docs/capacity.md',
   'catalog.md':'docs/catalog.md',
   'examples/replan.json':'examples/replan.json',
   'manufacturing.md':'docs/manufacturing.md',
@@ -44,8 +46,14 @@ assert.equal(replan.status,0,replan.stderr);
 const schedule=JSON.parse(replan.stdout).schedule;
 assert.equal(schedule.find(r=>r.id==='E2').b,210);
 assert.equal(schedule.find(r=>r.id==='Q2').b,280);
+const shifts=spawnSync(resolve(dir,binary),['examples/shifts.json'],{cwd:dir,encoding:'utf8'});
+assert.equal(shifts.status,0,shifts.stderr);
+const tasks=JSON.parse(shifts.stdout).schedule;
+assert.equal(tasks.find(r=>r.id==='E2').lane,7);
+assert.equal(tasks.find(r=>r.id==='E1').setup,15);
+assert.equal(tasks.find(r=>r.id==='Q2').b,275);
 writeFileSync(resolve(dir,'BUILD.txt'),'OpenFactoryAPS\nhttps://github.com/qtyan0721/OpenFactoryAPS/commit/'+revision+'\n');
 const sums=[...Object.keys(files),'BUILD.txt'].sort().map(name=>
   createHash('sha256').update(readFileSync(resolve(dir,name))).digest('hex')+'  '+name);
 writeFileSync(resolve(dir,'SHA256SUMS.txt'),sums.join('\n')+'\n');
-console.log('Validated all four bundled examples on',process.platform,process.arch);
+console.log('Validated all five bundled examples on',process.platform,process.arch);

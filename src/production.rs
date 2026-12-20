@@ -2,7 +2,9 @@
 //! by input/output ports. Only accepted quantities are available to successors.
 use super::*;
 use serde_json::{json, Value};
+mod capacity;
 mod catalog;
+use capacity::{Assignment, Rules};
 use catalog::{Batch, Catalog};
 
 const MAX_MINUTE: u64 = 31 * 1440;
@@ -71,6 +73,9 @@ struct Count {
 #[derive(Deserialize, Debug)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 enum Command {
+    Rules {
+        rules: Box<Rules>,
+    },
     Import {
         batch: Batch,
     },
@@ -106,6 +111,8 @@ enum Command {
     Start {
         id: String,
         at: u64,
+        assigned: Option<Assignment>,
+        method: Option<String>,
     },
     Forecast {
         id: String,
@@ -125,6 +132,7 @@ enum Command {
     },
     Issue {
         method: String,
+        snapshot: Option<Snapshot>,
     },
 }
 #[derive(Serialize, Clone, Debug)]
@@ -153,9 +161,21 @@ struct Work {
     eta: Option<u64>,
     baseline: Option<[u64; 2]>,
     baseline_lane: Option<usize>,
+    baseline_assignment: Option<Assignment>,
+    actual: Option<Assignment>,
 }
+#[derive(Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+struct Snapshot {
+    version: String,
+    slots: Vec<(String, u64, u64, Assignment)>,
+}
+
 #[derive(Default, Serialize)]
 struct State {
+    #[serde(skip)]
+    issued: Option<(String, Vec<ScheduleRow>)>,
+    rules: Option<Rules>,
     catalog: Catalog,
     masters: BTreeMap<String, Vec<Master>>,
     lots: BTreeMap<String, Lot>,
@@ -226,13 +246,16 @@ impl Master {
         )
     }
 }
-#[derive(Serialize)]
+#[derive(Serialize, Clone)]
 struct ScheduleRow {
     id: String,
     status: &'static str,
     a: Option<u64>,
     b: Option<u64>,
     reason: String,
+    locked: bool,
+    #[serde(flatten)]
+    assignment: Assignment,
 }
 impl State {
     fn position(&self, id: &str) -> Result<usize> {
@@ -303,7 +326,14 @@ impl State {
     }
     fn apply(&mut self, cmd: Command) -> Result<()> {
         // Errors discard the entire temporary replay state. No partially applied command is persisted.
+        if !matches!(cmd, Command::Issue { .. }) {
+            self.issued = None;
+        }
         match cmd {
+            Command::Rules { rules } => {
+                rules.validate(self)?;
+                self.rules = Some(*rules);
+            }
             Command::Import { batch } => {
                 let change = self.import(batch)?;
                 check(
@@ -388,6 +418,8 @@ impl State {
                     eta: None,
                     baseline: None,
                     baseline_lane: None,
+                    actual: None,
+                    baseline_assignment: None,
                 };
                 self.reserve(&w, self.work.len())?;
                 for (k, (out, material)) in w.outputs.iter().zip(&w.spec.outputs).enumerate() {
@@ -416,6 +448,7 @@ impl State {
             } => {
                 let i = self.position(&id)?;
                 let mut w = self.work[i].clone();
+                check(!self.locked(&w), "固定を解除してから変更してください")?;
                 check(
                     w.start.is_none()
                         && due > 0
@@ -450,27 +483,40 @@ impl State {
                     w.start.is_none() && w.outputs.iter().all(|key| self.lots[key].reserved == 0),
                     "着手済み、または後工程の予約がある作業は取り消せません",
                 )?;
+                check(!self.locked(w), "固定を解除してから取り消してください")?;
                 self.release(i);
+                if let Some(r) = self.rules.as_mut() {
+                    r.overrides.retain(|o| o.id != id);
+                }
                 let w = self.work.remove(i);
                 self.retired.insert(id);
                 for key in w.outputs {
                     self.lots.remove(&key);
                 }
             }
-            Command::Start { id, at } => {
+            Command::Start {
+                id,
+                at,
+                assigned,
+                method,
+            } => {
                 let i = self.position(&id)?;
                 let w = &self.work[i];
                 check(
                     w.start.is_none() && at < MAX_MINUTE,
                     "既に着手済みか、時刻が範囲外です",
                 )?;
+                let assignment = self.check_start(w, at, assigned)?;
+                let method = method.as_deref().unwrap_or("base");
                 check(
-                    self.work
-                        .iter()
-                        .filter(|v| v.spec.lane == w.spec.lane && v.start.is_some())
-                        .all(|v| v.end.is_some_and(|e| e <= at)),
-                    "同じ設備の作業が完了していないか、時刻が重複します",
+                    matches!(method, "base" | "ga" | "sa" | "mix"),
+                    "着手時の計算方式が不正です",
                 )?;
+                let before = if self.work.iter().any(|v| v.id != id && self.locked(v)) {
+                    Some(self.schedule(method)?)
+                } else {
+                    None
+                };
                 for (key, port) in w.inputs.iter().zip(&w.spec.inputs) {
                     let l = &self.lots[key];
                     let good = l.counts.as_ref().ok_or("投入ロットが未完成です")?.good;
@@ -500,8 +546,22 @@ impl State {
                 for (key, port) in w.inputs.iter().zip(&w.spec.inputs) {
                     self.lots.get_mut(key).unwrap().consumed += port.qty;
                 }
+                self.work[i].actual = Some(assignment);
                 self.work[i].start = Some(at);
+                if let Some(r) = self.rules.as_mut() {
+                    r.overrides.retain(|o| o.id != id);
+                }
                 self.clock = self.clock.max(at);
+                // Also protect upstream operations that must run before a pin.
+                // The whole replay is discarded on error, including lot consumption.
+                if let Some(before) = before {
+                    let after = self.schedule(method)?;
+                    for (old, new) in before.iter().zip(after) {
+                        if old.locked && old.status == "pending" && new.status == "blocked" {
+                            return Err(format!("着手により固定作業 {} が未割付になります。前工程と開始時刻を確認してください",old.id));
+                        }
+                    }
+                }
             }
             Command::Forecast { id, eta } => {
                 let i = self.position(&id)?;
@@ -564,8 +624,9 @@ impl State {
                 }
                 self.clock = at;
             }
-            Command::Issue { method } => {
-                let rows = self.schedule(&method)?;
+            Command::Issue { method, snapshot } => {
+                let mut rows = self.schedule(&method)?;
+                check(self.can_issue(&rows),"着手中の見込が非稼働時間または計画期間外に重なります。停止予定や見込を確認してください")?;
                 check(
                     rows.iter().any(|r| r.status == "pending"),
                     "計画を確定できる未着手作業がありません",
@@ -574,16 +635,58 @@ impl State {
                     rows.iter().all(|r| r.status != "blocked"),
                     "未割付作業を解消してから確定してください",
                 )?;
-                for (w, r) in self.work.iter_mut().zip(rows) {
+                if let Some(record) = snapshot {
+                    let expected = Snapshot {
+                        version: "workshop-11".into(),
+                        slots: rows
+                            .iter()
+                            .filter(|r| r.status == "pending")
+                            .map(|r| {
+                                (
+                                    r.id.clone(),
+                                    r.a.unwrap(),
+                                    r.b.unwrap(),
+                                    r.assignment.clone(),
+                                )
+                            })
+                            .collect(),
+                    };
+                    check(
+                        expected == record,
+                        "確定しようとした割付と再計算結果が異なります",
+                    )?;
+                }
+                for (w, r) in self.work.iter_mut().zip(&rows) {
                     if w.start.is_none() {
                         w.baseline = Some([r.a.unwrap(), r.b.unwrap()]);
-                        w.baseline_lane = Some(w.spec.lane);
+                        w.baseline_lane = Some(r.assignment.lane);
+                        w.baseline_assignment = Some(r.assignment.clone());
                     }
                 }
+                // Keep the accepted view until a new command changes the inputs.
+                // Repeated issues and reads must not solve against a moving baseline.
+                for (w, r) in self.work.iter().zip(&mut rows) {
+                    r.locked = self.locked(w);
+                }
+                self.issued = Some((method, rows));
                 self.issues += 1;
             }
         }
         Ok(())
+    }
+
+    fn can_issue(&self, rows: &[ScheduleRow]) -> bool {
+        if self.rules.is_none() {
+            return true;
+        }
+        let closed = self.calendar();
+        rows.iter().filter(|r| r.status == "running").all(|r| {
+            let end = r.b.unwrap();
+            end <= MAX_MINUTE
+                && !closed[r.assignment.lane]
+                    .iter()
+                    .any(|&[a, b]| a < end && b > self.clock)
+        })
     }
 
     fn schedule(&self, method: &str) -> Result<Vec<ScheduleRow>> {
@@ -591,6 +694,11 @@ impl State {
             matches!(method, "base" | "ga" | "sa" | "mix"),
             "計算方法が不正です",
         )?;
+        if let Some((issued, rows)) = &self.issued {
+            if issued == method {
+                return Ok(rows.clone());
+            }
+        }
         let mut result: Vec<ScheduleRow> = vec![];
         let mut available = vec![self.clock; self.catalog.machines.len()];
         let mut jobs = vec![];
@@ -599,7 +707,11 @@ impl State {
         let mut positions = BTreeMap::new();
         for w in &self.work {
             if let (Some(a), None) = (w.start, w.end) {
-                available[w.spec.lane] = w.eta.unwrap_or(a + w.spec.minutes).max(self.clock + 1);
+                let actual = w.actual.as_ref().unwrap();
+                available[actual.lane] = w
+                    .eta
+                    .unwrap_or(a + w.spec.minutes + actual.setup)
+                    .max(self.clock + 1);
             }
         }
         // Work can only reserve lots produced by earlier rows, so this is topological.
@@ -610,15 +722,25 @@ impl State {
                 a: w.start,
                 b: w.end,
                 reason: String::new(),
+                assignment: w
+                    .actual
+                    .clone()
+                    .unwrap_or_else(|| self.default_assignment(w)),
+                locked: self.locked(w),
             };
             positions.insert(w.id.as_str(), i);
             if w.end.is_some() {
                 row.status = "done";
             } else if w.start.is_some() {
                 row.status = "running";
-                row.b = Some(available[w.spec.lane]);
+                row.b = Some(available[row.assignment.lane]);
             } else {
-                let mut release = available[w.spec.lane].max(w.not_before);
+                let mut release = if self.rules.is_some() {
+                    self.clock
+                } else {
+                    available[w.spec.lane]
+                }
+                .max(w.not_before);
                 let mut pred = BTreeSet::new();
                 for key in &w.inputs {
                     let l = &self.lots[key];
@@ -647,14 +769,14 @@ impl State {
                     jobs.push(Job {
                         id: id.clone(),
                         _label: w.ticket.clone(),
-                        group: w.spec.code.clone(),
+                        group: row.assignment.family.clone(),
                         due: w.due,
                         rel: release,
                         pred: pred.into_iter().collect(),
                         ops: vec![Operation {
                             _name: w.spec.name.clone(),
                             min: w.spec.minutes,
-                            resources: vec![w.spec.lane],
+                            resources: self.eligible(w),
                             key: format!("{id}.0"),
                         }],
                     });
@@ -695,6 +817,10 @@ impl State {
                     stops: vec![],
                 },
             };
+            if let Some(rules) = &self.rules {
+                self.allocate(&request, rules, &positions, &mut result)?;
+                return Ok(result);
+            }
             for r in solve(&request)?.rows {
                 let idx = positions[r.key.strip_suffix(".0").unwrap()];
                 result[idx].a = Some(r.a);
@@ -732,10 +858,15 @@ pub fn replay(input: Workshop) -> Result<Value> {
             .apply(event)
             .map_err(|e| format!("変更 {}　{e}", seq + 1))?;
     }
+    if input.preview.is_some() {
+        state.issued = None;
+    }
     let changes = input.preview.map(|batch| state.import(batch)).transpose()?;
     let schedule = state.schedule(&input.method)?;
+    let valid_forecasts = state.can_issue(&schedule);
+    let closed = state.calendar();
     let lanes: Vec<_> = state.catalog.machines.iter().map(|s| &s.name).collect();
     Ok(
-        json!({"schema":"aps.workshop.v1","seed":input.seed,"revision":version,"state":state,"schedule":schedule,"lanes":lanes,"changes":changes,"method":input.method}),
+        json!({"schema":"aps.workshop.v1","seed":input.seed,"revision":version,"state":state,"schedule":schedule,"lanes":lanes,"closed":closed,"valid_forecasts":valid_forecasts,"changes":changes,"method":input.method}),
     )
 }

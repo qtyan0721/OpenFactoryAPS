@@ -224,6 +224,53 @@ class WorkshopTests(unittest.TestCase):
         self.assertEqual(self.send(forged, rev=3, who="planner").status_code, 422)
         self.assertEqual(self.request("GET", self.url).json()["revision"], 3)
 
+    def test_capacity_authorization_assignment_and_rollback(self):
+        self.url = "/api/v1/workshops/ready"
+        path = Path(__file__).resolve().parents[1] / "examples" / "shifts.json"
+        event = json.loads(path.read_text(encoding="utf-8"))["events"][0]
+        for who in ["viewer", "operator"]:
+            self.assertEqual(self.send(event, who=who).status_code, 403)
+        value = self.send(event, who="planner")
+        self.assertEqual(value.status_code, 200, value.text[:300])
+        task = next(r for r in value.json()["schedule"] if r["id"] == "E2")
+        assigned = {k: task[k] for k in ["lane", "worker", "tool", "family", "setup"]}
+        self.assertEqual(assigned["lane"], 7)
+        start = dict(type="start", id="E2", at=0)
+        self.assertEqual(self.send(start, rev=1).status_code, 422)
+        bad = {**start, "assigned": {**assigned, "worker": "OP02"}}
+        self.assertEqual(self.send(bad, rev=1).status_code, 422)
+        self.assertEqual(self.request("GET", self.url).json()["state"]["lots"]["WAF-2"]["consumed"], 0)
+        self.assertEqual(self.send({**start, "assigned": assigned}, rev=1).status_code, 200)
+        self.assertEqual(self.send(event, rev=1, who="planner").status_code, 409)
+        self.assertEqual(self.send(dict(type="rules", rules={}), rev=2, who="planner").status_code, 200)
+        current = self.request("GET", self.url).json()
+        self.assertEqual(next(w for w in current["state"]["work"] if w["id"]=="E2")["actual"], assigned)
+        original = self.request("GET", self.url+"?revision=0").json()
+        self.assertIsNone(original["state"]["rules"])
+
+    def test_issue_snapshot_and_invalid_running_forecast_roll_back(self):
+        self.url = "/api/v1/workshops/ready"
+        stop = dict(lane=0, start=30, end=105, reason="保全")
+        rules = dict(type="rules", rules=dict(stops=[stop]))
+        view = self.send(rules, who="planner").json()
+        fields = ["lane", "family", "worker", "tool", "setup"]
+        slots = [[r["id"], r["a"], r["b"], {k: r[k] for k in fields}]
+                 for r in view["schedule"]]
+        event = dict(type="issue", method="base", snapshot=dict(version="workshop-11", slots=slots))
+        slots[0][2] += 1
+        self.assertEqual(self.send(event, rev=1, who="publisher").status_code, 422)
+        slots[0][2] -= 1
+        first = self.send(event, rev=1, who="publisher")
+        self.assertEqual(first.status_code, 200, first.text[:300])
+        self.assertEqual(first.json()["schedule"], view["schedule"])
+        self.assertEqual(first.json()["journal"][-1]["command"], event)
+        start = dict(type="start", id="G1", at=0, assigned=slots[0][3])
+        self.assertEqual(self.send(start, rev=2).status_code, 200)
+        forecast = self.send(dict(type="forecast", id="G1", eta=75), rev=3)
+        self.assertFalse(forecast.json()["valid_forecasts"])
+        self.assertEqual(self.send(dict(type="issue", method="base"), rev=4, who="publisher").status_code, 422)
+        self.assertEqual(self.request("GET", self.url).json()["revision"], 4)
+
     def test_two_clients_only_one_consumption(self):
         self.url = "/api/v1/workshops/ready"
         event = dict(type="start",id="G1",at=5)

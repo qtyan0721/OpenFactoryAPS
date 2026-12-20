@@ -1,0 +1,40 @@
+{
+  "schema": "aps.workshop.v1",
+  "seed": "ready",
+  "method": "base",
+  "events": [
+    {
+      "type": "rules",
+      "rules": {
+        "shifts": [
+          {"lane": 0, "start": 0, "end": 240},
+          {"lane": 0, "start": 300, "end": 540},
+          {"lane": 4, "start": 0, "end": 90},
+          {"lane": 4, "start": 105, "end": 540},
+          {"lane": 4, "start": 720, "end": 1200}
+        ],
+        "holidays": [6, 13, 20, 27],
+        "stops": [
+          {"lane": 3, "start": 0, "end": 140, "reason": "成長炉の定期点検"}
+        ],
+        "workers": [
+          {"id": "OP01", "skills": ["EPI"]},
+          {"id": "OP02", "skills": ["DICE", "CHECK"]}
+        ],
+        "processes": [
+          {"code": "EPI", "alternatives": [7], "skill": "EPI", "tool": "J01"},
+          {"code": "DIE", "skill": "DICE", "tool": "D01"},
+          {"code": "QA", "skill": "CHECK"}
+        ],
+        "changes": [
+          {"lane": 7, "from": "B", "to": "A", "minutes": 15},
+          {"lane": 7, "from": "A", "to": "B", "minutes": 10}
+        ],
+        "overrides": [
+          {"id": "E1", "family": "A"},
+          {"id": "E2", "family": "B", "urgent": true}
+        ]
+      }
+    }
+  ]
+}

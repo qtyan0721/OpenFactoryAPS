@@ -49,7 +49,7 @@ const Genealogy=(()=>{
     }
     const byId=new Map(state.work.map(w=>[w.id,w]));
     for(const r of rows){
-      const w=byId.get(r.id),lane=w.spec.lane;
+      const w=byId.get(r.id),lane=r.lane??w.spec.lane;
       if(w.baseline)add(w.baseline_lane,...w.baseline,'baseline');
       if(r.status==='done')add(lane,r.a,r.b,'actual');
       if(r.status==='pending')add(lane,r.a,r.b,'remaining');

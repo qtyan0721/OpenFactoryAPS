@@ -41,7 +41,7 @@ function createCatalogUI({$,e,btn,input,select,tbl,empty,num,fmt,time,span,portN
         const free=Object.values(state().lots).filter(l=>l.material.item===i.name&&l.counts).reduce((n,l)=>n+Math.max(0,capacity(l)),0);
         return `<tr><td>${e(i.code)}</td><td>${e(i.name)}</td><td>${e(i.unit)}</td><td>${fmt(free)}</td></tr>`;
       }).join(''))+'<p class="swPad">予約可能数は受入済み・完成済みの良品から予約総数を引いた残量です。</p>':empty('品目はまだ登録されていません。'))}
-      ${card('設備　'+machines.length+' / 64 台',tbl(['コード','設備名','作業数'],machines.map((m,i)=>`<tr><td>${e(m.code)}</td><td>${e(m.name)}</td><td>${state().work.filter(w=>w.spec.lane===i).length}</td></tr>`).join('')))}
+      ${card('設備　'+machines.length+' / 64 台',tbl(['コード','設備名','標準設備としての作業数'],machines.map((m,i)=>`<tr><td>${e(m.code)}</td><td>${e(m.name)}</td><td>${state().work.filter(w=>w.spec.lane===i).length}</td></tr>`).join('')))}
       </div>`;
   }
   function bom(def,sets=1){
@@ -214,7 +214,7 @@ function createCatalogUI({$,e,btn,input,select,tbl,empty,num,fmt,time,span,portN
     const jobRows=next.map((w,i)=>{
       const r=view.schedule[oldWorkCount+i];
       return `<tr><td>${e(w.id)}</td><td>${e(w.spec.name)} v${w.revision}</td>
-       <td>${e(view.lanes[w.spec.lane])}</td><td>${e(w.inputs.join(', '))}</td><td class="${r.b>w.due||r.reason?'bad':''}">${e(r.reason)||span(r.a,r.b)}</td><td>${time(w.due)}</td></tr>`;
+       <td>${e(view.lanes[r.lane])}</td><td>${e(w.inputs.join(', '))}</td><td class="${r.b>w.due||r.reason?'bad':''}">${e(r.reason)||span(r.a,r.b)}</td><td>${time(w.due)}</td></tr>`;
     }).join('');
     const changeRows=changed.map(r=>`<tr><td>${e(r.id)}</td><td>${span(existing.get(r.id).a,existing.get(r.id).b)}</td><td>${span(r.a,r.b)}</td></tr>`).join('');
     const tables=(batch.routes||[]).map(route=>{
