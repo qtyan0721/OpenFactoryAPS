@@ -248,6 +248,13 @@ async function exercise(){
   check(journal().length===3,'one event per batch / undo / redo');
   await fill('swSeed','workforce');
   check(document.querySelectorAll('#plScroll .wfMonitor').length===2,'two monitoring bands');
+  await fill('plSearch','ZZZ');
+  await click('issue');
+  check($('#guiIssue[open]')&&$('#guiCounts').textContent.includes('条件に合わない 14件も確定'),'pending outside a zero-result search');
+  check(document.activeElement===$('#guiIssue button[value=cancel]'),'default action must be cancel');
+  document.activeElement.click();await settle();
+  check(!$('#guiIssue')&&!localStorage.getItem(WorkshopJournal.key('workforce')),'cancel leaves the journal unchanged');
+  await fill('plSearch','');
   await click('labor','cost');
   await click('cap-wf-compare');
   check(document.querySelectorAll('[data-op=cap-wf-pick]').length===4,'four staffing scenarios');

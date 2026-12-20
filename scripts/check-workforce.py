@@ -107,6 +107,8 @@ def test(page, width):
     click('pl-undo')
     assert '41,124' in page.inner_text('.wfSummary')
     click('issue')
+    page.locator('#guiIssue button[value="issue"]').click()
+    page.locator('#guiIssue').wait_for(state='detached')
     snap=journal()[-1]['command']['snapshot']
     assert next(a for a in snap['slots'] if a[0]=='E1')[3]['team']['duration']==75
     click('work','E1')

@@ -163,7 +163,7 @@ function render(){
   catalogUI.updateReferences();capacityUI.afterRender();planningUI.afterRender();
 }
 function summary(w,r){
-  const times=[['設備',e(lanes[r.lane])],['基準計画',w.baseline?(w.baseline_lane===r.lane?'':e(lanes[w.baseline_lane])+'　')+span(...w.baseline):'未確定'],['実績・見込',span(r.a,r.b)],['完了差',delta(diff(w,r))],['作業期限',time(w.due)]];
+  const times=[['設備',e(lanes[r.lane])],['基準計画',w.baseline?(w.baseline_lane===r.lane?'':e(lanes[w.baseline_lane])+'　')+span(...w.baseline):'未確定'],['実績・見込',span(r.a,r.b)],['完了差（基準比）',delta(diff(w,r))],['作業期限',time(w.due)]];
   if(state.rules||r.setup){
     if(r.lane!==w.spec.lane)times.push(['標準設備',e(lanes[w.spec.lane])]);
     times.push(['品種 ／ 段取り',e(r.family)+' ／ '+r.setup+' 分'],['担当 ／ 治工具',e(Gantt.label(r)||'—')+' ／ '+e(r.tool||'—')]);
@@ -181,8 +181,9 @@ function board(){
   const blockers=rows.filter(s=>s.reason);
   const overdue=state.work.filter(v=>v.start!==null&&v.end===null&&(v.eta??v.start+(v.actual?.team?.duration??(v.spec.minutes+(v.actual?.setup||0))))<=state.clock);
   return `<div class="swHeading plTop"><div><h1>生産計画</h1><span>実績時点 <b>${time(state.clock)}</b>　基準計画 <b>第 ${state.issues} 版</b></span></div>
-  <div class="swLine">${select('swMethod','未着手の再計算',Object.entries(engines),method)}
-  ${capacityUI.compareButton()}${btn('pl-solve','納期回復案','','plSolve',!rows.length)}${btn('issue','基準計画を確定','','primary',role()!=='publisher'||!rows.some(r=>r.status==='pending')||!!blockers.length||!data.valid_forecasts)}</div></div>
+  <div class="swLine">${PlanDisplay.density(root,select)}
+  ${select('swMethod','未着手の計算方式',Object.entries(engines),method)}
+  ${capacityUI.compareButton()}${btn('pl-solve','納期回復案','','plSolve',!rows.length)}${btn('issue','基準計画を全件確定','','primary',role()!=='publisher'||!rows.some(r=>r.status==='pending')||!!blockers.length||!data.valid_forecasts)}</div></div>
   ${Workforce.band(data,btn)}
   ${capacityUI.comparison()}
   ${Object.entries(data.missing_workers||{}).map(([id,worker])=>'<div class="swHold">'+workLink(id)+' の担当者 '+e(worker.join('、'))+' が名簿にありません。再登録または完了実績の登録が必要です。</div>').join('')}
@@ -503,12 +504,13 @@ async function action(b,ev){
       mode='edit';if(await reload())announce('最新版を取得しました。');return;
     case 'export':return backup();
     case 'reset':return replaceLocal([]);
-    case 'issue':
-      if(confirm('表示中の未着手作業を基準計画として確定しますか？')){
-        const slots=rows.filter(r=>r.status==='pending').map(({id,a,b,lane,family,setup,worker,tool,team})=>[id,a,b,{lane,family,setup,worker,tool,team}]);
-        return save({type:'issue',method,snapshot:{version:Object.keys(state.runs).length?'workshop-12':'workshop-11',slots}},'未着手作業の基準計画を確定しました。');
-      }
-      return;
+    case 'issue':{
+      const context=planningUI.issueContext();
+      const scope=PlanDisplay.scope(rows,context.matched);
+      if(!await PlanDisplay.confirmIssue(scope,context,data,engines[method],e,span))return;
+      const slots=scope.pending.map(({id,a,b,lane,family,setup,worker,tool,team})=>[id,a,b,{lane,family,setup,worker,tool,team}]);
+      return save({type:'issue',method,snapshot:{version:Object.keys(state.runs).length?'workshop-12':'workshop-11',slots}},'未着手の全'+slots.length+'件を基準計画として確定しました。');
+    }
     case 'master':masterCode=id;version=0;mode='edit';return render();
     case 'newMaster':mode='new';return render();
     case 'clone':mode='clone';return render();
@@ -691,6 +693,7 @@ root.addEventListener('keydown',ev=>{
 });
 root.addEventListener('input',ev=>{
   const el=ev.target;
+  if(el.id==='guiDensity')return;
   if(el.id==='plSearch')return planningUI.search(el);
   deliveryUI.inputChanged(el);mrpUI.inputChanged(el);cutUI.invalidate(el);catalogUI.inputChanged(el);runUI.inputChanged(el);trackingUI.inputChanged(el);
   if(el.getAttribute('list')==='catNames'){
@@ -701,9 +704,13 @@ root.addEventListener('input',ev=>{
 });
 root.addEventListener('click',event=>{
   const b=event.target.closest('button[data-op]');
-  if(b&&!b.disabled)run(()=>action(b,event));
+  if(!b||b.disabled)return;
+  const done=run(()=>action(b,event));
+  if(b.dataset.op==='issue')done.then(()=>{if(b.isConnected)b.focus({preventScroll:true});});
 });
+PlanDisplay.init(root);
 root.addEventListener('change',ev=>{
+  if(ev.target.id==='guiDensity')return PlanDisplay.resize(root,ev.target);
   if(ev.target.tagName==='SELECT'||['swInclude','swImport','catFile'].includes(ev.target.id))run(()=>change(ev.target));
 });
 root.innerHTML=`<div class="swTop"><div class="brand">${document.querySelector('.brand svg').outerHTML} OpenFactoryAPS <small>0.24.1</small></div><div id="swTools"></div></div>

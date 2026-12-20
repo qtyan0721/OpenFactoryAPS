@@ -61,6 +61,8 @@ def check(page):
     assert page.input_value("#swMethod") == "mix" and len(journal()) == 1
     page.select_option("#swMethod", "base")
     click("issue")
+    page.locator('#guiIssue button[value="issue"]').click()
+    page.locator('#guiIssue').wait_for(state='detached')
     assert len(journal()) == 2
     click("tab", "capacity")
     click("cap-group", "priority")
