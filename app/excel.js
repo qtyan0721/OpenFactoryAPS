@@ -188,6 +188,8 @@ function convert(sheets){
       try{
         const flag=cols.findIndex(i=>Object.hasOwn(logical,i));
         if(flag!==-1)throw Error(logical[cols[flag]]+'　'+fieldsForKind[flag]+' に論理値（TRUE / FALSE）は指定できません。数値または文字列を入力してください。');
+        // A template can have checkboxes below its data. Keep validating partial rows and stray text.
+        if(!vals.some(Boolean)&&cells.every((v,i)=>!v||Object.hasOwn(logical,i)))continue;
         const gap=vals.findIndex(v=>!v);
         ensure(gap===-1,'未入力の項目　'+fieldsForKind[gap]);
         const [a,b,c,d,e,f,g,h]=vals;
