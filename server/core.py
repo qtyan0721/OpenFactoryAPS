@@ -10,6 +10,7 @@ from fastapi import HTTPException
 ROOT = Path(__file__).resolve().parents[1]
 BIN = ROOT / "target" / "release" / ("schedule-core.exe" if os.name == "nt" else "schedule-core")
 AVAILABLE = BoundedSemaphore(4)
+MAX_INPUT_BYTES = 4 * 1024 * 1024
 
 
 def solve(model: dict, params: dict) -> dict:
@@ -18,8 +19,17 @@ def solve(model: dict, params: dict) -> dict:
 
 def execute(request: dict) -> dict:
     payload = json.dumps(request, ensure_ascii=False, separators=(",", ":")).encode()
-    if len(payload) > 4 * 1024 * 1024:
-        raise HTTPException(413, "計算データが上限を超えています。")
+    if len(payload) > MAX_INPUT_BYTES:
+        raise HTTPException(413, "計算データが4 MiBを超えました。入力を減らしてください。")
+    if request.get("schema") == "aps.workshop.v1" and "recorded" in request:
+        count, recorded = len(request["events"]), request["recorded"]
+        if recorded < count:
+            # On reopen only two ASCII fields change. Keep the pending prefix
+            # untouched so Rust still validates the newly inserted command.
+            growth = len(str(count)) - len(str(recorded)) + len("base") - len(request["method"])
+            if len(payload) + growth > MAX_INPUT_BYTES:
+                raise HTTPException(413, "保存後の再読込に必要なデータが4 MiBを超えます。"
+                                         "登録を取り消しました。記録を退避し、今回の入力を減らしてください。")
     if not AVAILABLE.acquire(timeout=1):
         raise HTTPException(503, "計算が混み合っています。")
     try:
