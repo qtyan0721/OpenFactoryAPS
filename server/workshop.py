@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from .core import execute
 
 Method = Literal["base", "ga", "sa", "mix"]
-Seed = Literal["demo", "ready", "blank", "line", "service", "cutting", "cutcost", "mrp", "delivery", "dispatch", "staff"]
+Seed = Literal["demo", "ready", "blank", "line", "service", "cutting", "cutcost", "mrp", "delivery", "dispatch", "staff", "workforce"]
 PATH = "/api/v1/workshops/{name}"
 OPERATIONS = {"mrp_receive", "start", "forecast", "finish", "receive", "start_run", "forecast_run", "finish_run"}
 PLANNING = {"undo_plan", "redo_plan", "mrp_delivery", "mrp_time", "mrp_rebind", "mrp_plan", "mrp_supply", "mrp_cancel", "mrp_reschedule", "cut_plan", "cancel_cuts", "wire_order", "register_coil", "unit_rule", "unit_order", "plan", "cancel", "revise", "master", "rules", "furnace_recipe", "load_run", "unload_run"}
@@ -69,7 +69,7 @@ def install(app, connect, actor):
         if not (allowed or user[1] == "publisher" or (user[1] == "planner" and kind in PLANNING)
                 or (user[1] == "operator" and kind in OPERATIONS)):
             raise HTTPException(403, "この操作を行う権限がありません。")
-        if len(json.dumps(body.command, ensure_ascii=False).encode()) > (192_000 if importing or kind in {"mrp_plan", "cut_plan", "rules", "issue", "load_run", "finish_run", "unit_rule"} else 3000):
+        if len(json.dumps(body.command, ensure_ascii=False).encode()) > (192_000 if importing or kind in {"mrp_plan", "cut_plan", "rules", "issue", "load_run", "finish_run", "start", "start_run", "unit_rule"} else 3000):
             raise HTTPException(413, "登録内容が大きすぎます。")
         if kind in {"start", "start_run"} and "assigned" in body.command and body.command.get("method", "base") != body.method:
             raise HTTPException(422, "着手時の計算方式が表示中の方式と異なります。")

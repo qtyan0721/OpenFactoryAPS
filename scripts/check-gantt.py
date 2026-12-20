@@ -36,7 +36,7 @@ def check(page, width):
         assert page.evaluate("document.documentElement.scrollWidth<=innerWidth"), width
 
     def log():
-        return page.evaluate("JSON.parse(localStorage.getItem('OpenFactoryAPS.v23.staff')||'[]')")
+        return page.evaluate("JSON.parse(localStorage.getItem('OpenFactoryAPS.v24.staff')||'[]')")
 
     def bar(job=JOB, pane='plScroll'):
         return page.locator(f'#{pane} .swBar[data-id="{job}"]')

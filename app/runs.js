@@ -178,7 +178,7 @@ function createRunsUI({$,e,btn,input,select,tbl,empty,time,span,delta,timeInput,
         <span>搭載枚数<br><b>${run.slots.length} / ${p.capacity} 枚</b></span></div>
       <div class="swBetween"><h2>搭載位置</h2><span>製品 ${run.slots.length-monitor} 枚　／　監視用 ${monitor} 枚</span></div>
       ${grid(run)}
-      <p>段取り ${r.setup} 分　／　担当 ${e(r.worker||'—')}　／　治工具 ${e(r.tool||'—')}　／　空き ${p.capacity-run.slots.length} 枚</p>
+      <p>段取り ${r.setup} 分　／　担当 ${e(Gantt.label(r)||'—')}　／　治工具 ${e(r.tool||'—')}　／　空き ${p.capacity-run.slots.length} 枚</p>
       ${tbl(['位置','ウェハID','用途','作業','製番','投入元','出力先','判定'],run.slots.map(s=>{
         const w=byId(s.work);
         return `<tr><td>${s.position}</td><td><b>${s.wafer}</b></td><td>${role(s)}</td><td>${workLink(s.work)}</td><td>${w.ticket}</td>
@@ -236,9 +236,9 @@ function createRunsUI({$,e,btn,input,select,tbl,empty,time,span,delta,timeInput,
     }
     const run=state().runs[chosen],r=lead(run),back=()=>{chosen=run.id;page='queue';};
     if(op==='start'){
-      const at=parseTime('frAt'),{lane,setup,family,worker,tool}=r;
+      const at=parseTime('frAt'),{lane,setup,family,worker,tool,team}=r;
       if(confirm(run.id+' の '+run.slots.length+' 枚を '+time(at)+' に一括着手しますか？')){
-        return save({type:'start_run',id:run.id,at,method:get().method,assigned:{lane,setup,family,worker,tool}},run.id+' の全枚に着手しました。',back);
+        return save({type:'start_run',id:run.id,at,method:get().method,assigned:{lane,setup,family,worker,tool,team}},run.id+' の全枚に着手しました。',back);
       }
     }
     if(op==='eta')return save({type:'forecast_run',id:run.id,eta:parseTime('frEta')},'後工程を再計算しました。',back);

@@ -21,7 +21,7 @@ function createGanttControls({$,root,e,btn,button,toggle,select,run,render,get,g
     const range=ev.shiftKey&&bar?.closest('.plGrid');
     if((ev.ctrlKey||ev.metaKey||multi||range)&&movable(t)){
       if(range){
-        const ids=[...range.querySelectorAll('.swBar[draggable="false"]')].map(b=>b.dataset.id);
+        const ids=[...new Set([...range.querySelectorAll('.swBar[draggable="false"]')].map(b=>b.dataset.id))];
         const first=ids.indexOf(anchor||current?.w.id),last=ids.indexOf(id);
         if(first>=0&&last>=0){
           if(!ev.ctrlKey&&!ev.metaKey)marked.clear();
@@ -76,7 +76,7 @@ function createGanttControls({$,root,e,btn,button,toggle,select,run,render,get,g
     menu.setAttribute('aria-label',id+' の操作');
     const setting=get().state.rules?.overrides.find(o=>o.id===id);
     const canUnpin=setting?.pin&&t.w.baseline&&t.w.baseline[0]>=get().state.rules.freeze;
-    menu.innerHTML=`<div>${e(id)}　${e(t.w.spec.name)}<small>${span(t.r.a,t.r.b)}　${e(t.r.worker||'')}</small></div>
+    menu.innerHTML=`<div>${e(id)}　${e(t.w.spec.name)}<small>${span(t.r.a,t.r.b)}　${e(Gantt.label(t.r))}</small></div>
        ${button('locate','この作業に移動',id)}
        ${button('related','前後工程と待ち時間',id)}
        ${button('orderMark','この製番の未着手を選択',id,'',!canPlan())}
@@ -272,7 +272,7 @@ function createGanttControls({$,root,e,btn,button,toggle,select,run,render,get,g
       const r=next.schedule.find(x=>x.id===d.id);
       if(!next.valid_forecasts||Planning.differences(v,next).lost.length)throw Error('未割付または勤務外の作業が発生します。計画は変更していません。');
       const msg=(v.state.rules?'':'初めての計画条件保存で31日間の計画と着手時の照合が有効になります。\n')+d.id+'　'+detail+' を設定しますか？\n再計算後　'+
-        [v.lanes[r.lane],r.worker,span(r.a,r.b)].filter(Boolean).join('　')+'\n'+impact(v,next);
+        [v.lanes[r.lane],Gantt.label(r),span(r.a,r.b)].filter(Boolean).join('　')+'\n'+impact(v,next);
       if(confirm(msg))await save(cmd,d.id+' の'+detail+' を設定しました。',()=>selectWork(d.id));
     });
   });

@@ -141,6 +141,33 @@ class WorkshopTests(unittest.TestCase):
         return self.request("POST", self.url + "/commands",
                             dict(revision=rev, request_id=key or str(uuid4()), command=action), who)
 
+    def test_workforce_crew_is_verified_on_start_and_replayed(self):
+        self.url = "/api/v1/workshops/workforce"
+        original = self.request("GET", self.url, who="viewer").json()
+        self.assertEqual(original["workforce"]["total"], 41124)
+        rules = original["state"]["rules"]
+        rules["labor"]["support"] = False
+        edit = dict(type="rules", rules=rules)
+        self.assertEqual(self.send(edit, who="operator").status_code, 403)
+        updated = self.send(edit, who="planner").json()
+        self.assertEqual(updated["workforce"]["support_minutes"], 0)
+        self.assertEqual(self.send(edit, who="planner").status_code, 409)
+        row = next(s for s in updated["schedule"] if s["id"] == "E1")
+        assigned = {k: row[k] for k in ("lane", "tool", "worker", "family", "setup", "team")}
+        start = dict(type="start", id="E1", at=0, method="base", assigned=assigned)
+        self.assertEqual(self.send(start, 1, "viewer").status_code, 403)
+        self.assertEqual(self.send(start, 1, "planner").status_code, 403)
+        duty = assigned["team"]["duties"][-1]
+        duty["a"] -= 1
+        self.assertEqual(self.send(start, 1).status_code, 422)
+        duty["a"] += 1
+        key = str(uuid4())
+        committed = self.send(start, 1, key=key)
+        self.assertEqual(committed.status_code, 200, committed.text)
+        self.assertEqual(committed.json()["revision"], 2)
+        self.assertEqual(self.send(start, 1, key=key).json(), committed.json())
+        self.assertEqual(self.request("GET", self.url).json()["schedule"], committed.json()["schedule"])
+
     def test_staff_history_is_atomic_role_checked_and_revision_bound(self):
         self.url = "/api/v1/workshops/staff"
         before = self.request("GET", self.url, who="viewer").json()

@@ -16,6 +16,14 @@ const files={
   [binary]:'target/release/'+binary,
   'OpenFactoryAPS.html':'dist/board.html',
   'gantt.md':'docs/gantt.md',
+  'examples/workforce.json':'examples/workforce.json',
+  'roadmap.md':'docs/roadmap.md',
+  'validation.md':'docs/validation.md',
+  'workforce24.png':'docs/workforce24.png',
+  'matrix24.png':'docs/matrix24.png',
+  'comparison24.png':'docs/comparison24.png',
+  'workforce.md':'docs/workforce.md',
+  'design-review-v0.24.md':'docs/design-review-v0.24.md',
   'examples/staff.json':'examples/staff.json',
   'examples/dispatch.json':'examples/dispatch.json',
   'planning.md':'docs/planning.md',
@@ -70,6 +78,12 @@ for(const [name,expected] of [['delivery',[60,105,130]],['delivery-delay',[-90,-
   assert.deepEqual(['H101','H102','H103'].map(id=>impact.orders[id].margin),expected);
   assert.equal(impact.operations.length,9);
 }
+const workforce=spawnSync(resolve(dir,binary),['examples/workforce.json'],{cwd:dir,encoding:'utf8'});
+assert.equal(workforce.status,0,workforce.stderr);
+const crew=JSON.parse(workforce.stdout);
+assert.equal(crew.workforce.minutes,366);
+assert.equal(crew.workforce.total,41124);
+assert.equal(crew.schedule.find(r=>r.id==='E1').team.duration,75);
 const personnel=spawnSync(resolve(dir,binary),['examples/staff.json'],{cwd:dir,encoding:'utf8'});
 assert.equal(personnel.status,0,personnel.stderr);
 const staff=JSON.parse(personnel.stdout);
@@ -178,4 +192,4 @@ writeFileSync(resolve(dir,'BUILD.txt'),'OpenFactoryAPS\nhttps://github.com/qtyan
 const sums=[...Object.keys(files),'BUILD.txt'].sort().map(name=>
   createHash('sha256').update(readFileSync(resolve(dir,name))).digest('hex')+'  '+name);
 writeFileSync(resolve(dir,'SHA256SUMS.txt'),sums.join('\n')+'\n');
-console.log('Validated all eighteen bundled examples on',process.platform,process.arch);
+console.log('Validated all nineteen bundled examples on',process.platform,process.arch);

@@ -28,7 +28,7 @@ async function exercise(){
     await settle();
   };
   window.confirm=()=>true;
-  const read=()=>JSON.parse(localStorage.getItem('OpenFactoryAPS.v23.line')||'[]');
+  const read=()=>JSON.parse(localStorage.getItem('OpenFactoryAPS.v24.line')||'[]');
   const op=s=>'tr-fab-'+s;
   await settle();
   await fill('swSeed','line');
@@ -199,7 +199,7 @@ async function exercise(){
   await click('dl-plus');
   const impact=()=>$('#dlResult').innerText;
   check(impact().includes('90 分遅れ')&&impact().includes('35 分遅れ')&&impact().includes('余裕なし'),'direct and capacity delays');
-  check(!localStorage.getItem('OpenFactoryAPS.v23.delivery'),'trial must not persist');
+  check(!localStorage.getItem('OpenFactoryAPS.v24.delivery'),'trial must not persist');
   await fill('dlAt','11:99');
   check($('[data-op=dl-save]').disabled,'invalidated arrival preview');
   await click('dl-trial',null,true);
@@ -223,13 +223,13 @@ async function exercise(){
   await click('pl-clear');
   await click('pl-solve');
   for(let i=0;i<100&&!$('[data-op=pl-apply]');i++)await settle();
-  check(!localStorage.getItem('OpenFactoryAPS.v23.dispatch'),'recovery must be a preview');
+  check(!localStorage.getItem('OpenFactoryAPS.v24.dispatch'),'recovery must be a preview');
   check(document.querySelectorAll('.plProposal').length===25,'proposed change overlay');
   check(document.documentElement.scrollWidth<=window.innerWidth,'planning board layout must fit');
   await click('pl-apply');
   check($('.plCustomer').innerText.includes('余裕 5 分'),'material recovery applied');
   await fill('swSeed','staff');
-  const journal=()=>JSON.parse(localStorage.getItem('OpenFactoryAPS.v23.staff')||'[]');
+  const journal=()=>JSON.parse(localStorage.getItem('OpenFactoryAPS.v24.staff')||'[]');
   check($('#plScroll').dataset.mode==='person','staff view');
   check(document.querySelectorAll('#plScroll .swBar').length===35,'person projection');
   check($('.gtUnassigned').innerText.includes('担当記録なし 5件'),'actuals without an assignment');
@@ -246,6 +246,17 @@ async function exercise(){
   await click('pl-undo');
   await click('pl-redo');
   check(journal().length===3,'one event per batch / undo / redo');
+  await fill('swSeed','workforce');
+  check(document.querySelectorAll('#plScroll .wfMonitor').length===2,'two monitoring bands');
+  await click('labor','cost');
+  await click('cap-wf-compare');
+  check(document.querySelectorAll('[data-op=cap-wf-pick]').length===4,'four staffing scenarios');
+  await click('cap-wf-pick','0');
+  await click('cap-apply');
+  await click('tab','board');
+  check($('.wfSummary').innerText.includes('327,046'),'normal hours only');
+  await click('pl-undo');
+  check($('.wfSummary').innerText.includes('41,124'),'restore staffing policy');
 }
 
 test('wire processing, partial repair, grading and component tracing cutting plans, MRP and replanning in Chrome',{

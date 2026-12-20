@@ -489,7 +489,7 @@ impl State {
         p.rules.get_or_insert_with(Rules::default);
         p.work.retain(|w| w.start.is_some());
         for (w, r) in self.work.iter().zip(schedule) {
-            if w.start.is_some() {
+            if w.start.is_some() || !self.physical(&w.id) {
                 continue;
             }
             if let (Some(a), Some(b)) = (r.a, r.b) {
@@ -585,6 +585,7 @@ impl State {
                         run: None,
                         baseline_run: None,
                         member_due: vec![],
+                        member_targets: vec![],
                     });
                 }
             }
@@ -916,5 +917,31 @@ impl State {
             view.compare(&reference);
         }
         Ok(view)
+    }
+}
+
+impl State {
+    /// The staffing search uses the same shipment deadlines as the delivery board.
+    pub(crate) fn labor_due(&self, w: &Work) -> (String, u64, u64) {
+        if let Some(id) = &w.order {
+            if let Some(terms) = self.mrp.deliveries.get(id) {
+                return (id.clone(), terms.due, terms.shipping);
+            }
+            return (
+                id.clone(),
+                self.catalog.orders.get(id).map_or(w.due, |o| o.due),
+                0,
+            );
+        }
+        (
+            format!("#{}", w.ticket),
+            self.work
+                .iter()
+                .filter(|x| x.order.is_none() && x.ticket == w.ticket)
+                .map(|x| x.due)
+                .min()
+                .unwrap_or(w.due),
+            0,
+        )
     }
 }

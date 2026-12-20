@@ -42,7 +42,7 @@ const canAct=()=>['publisher','operator'].includes(role());
 const masterList=()=>Object.keys(state.masters);
 const byId=id=>state.work.find(w=>w.id===id);
 const rowFor=id=>rows.find(w=>w.id===id);
-const localKey=()=> 'OpenFactoryAPS.v23.'+seed;
+const localKey=()=> 'OpenFactoryAPS.v24.'+seed;
 const num=f=>{const x=f.value.trim();if(!/^\d+$/.test(x)||!Number.isSafeInteger(+x))throw Error('数量と分数には整数を指定してください。');return +x;};
 function announce(text,bad=false){
   $('swMessage').textContent=text;
@@ -54,7 +54,7 @@ function readLocal(){
   let old=null;
   try{
     storedRaw=localStorage.getItem(localKey());
-    if(storedRaw===null)old=localStorage.getItem('OpenFactoryAPS.v22.'+seed)??localStorage.getItem('OpenFactoryAPS.v21.'+seed)??localStorage.getItem('OpenFactoryAPS.v20.'+seed)??localStorage.getItem('OpenFactoryAPS.v19.'+seed)??localStorage.getItem('OpenFactoryAPS.v18.'+seed)??localStorage.getItem('OpenFactoryAPS.v17.'+seed)??localStorage.getItem('OpenFactoryAPS.v16.'+seed)??localStorage.getItem('OpenFactoryAPS.v15.'+seed)??localStorage.getItem('OpenFactoryAPS.v12.'+seed)??localStorage.getItem('OpenFactoryAPS.v11.'+seed)??localStorage.getItem('OpenFactoryAPS.v10.'+seed)??localStorage.getItem('OpenFactoryAPS.v09.'+seed);
+    if(storedRaw===null)old=localStorage.getItem('OpenFactoryAPS.v23.'+seed)??localStorage.getItem('OpenFactoryAPS.v22.'+seed)??localStorage.getItem('OpenFactoryAPS.v21.'+seed)??localStorage.getItem('OpenFactoryAPS.v20.'+seed)??localStorage.getItem('OpenFactoryAPS.v19.'+seed)??localStorage.getItem('OpenFactoryAPS.v18.'+seed)??localStorage.getItem('OpenFactoryAPS.v17.'+seed)??localStorage.getItem('OpenFactoryAPS.v16.'+seed)??localStorage.getItem('OpenFactoryAPS.v15.'+seed)??localStorage.getItem('OpenFactoryAPS.v12.'+seed)??localStorage.getItem('OpenFactoryAPS.v11.'+seed)??localStorage.getItem('OpenFactoryAPS.v10.'+seed)??localStorage.getItem('OpenFactoryAPS.v09.'+seed);
   }catch{storageOK=false;storedRaw=null;}
   if(old!==null){
     const records=JSON.parse(old);
@@ -77,7 +77,7 @@ async function remote(command){
 function load(value){
   planningUI.reset(seed);deliveryUI.reset();mrpUI.reset();cutUI.reset();catalogUI.reset();capacityUI.reset();runUI.reset();trackingUI.reset();
   if(!token&&storageOK){
-    try{ localStorage.setItem('OpenFactoryAPS.v23.selected',seed); }catch{storageOK=false;}
+    try{ localStorage.setItem('OpenFactoryAPS.v24.selected',seed); }catch{storageOK=false;}
   }
   data=value;state=value.state;rows=value.schedule;lanes=value.lanes;
   if(!byId(workId))workId=seed==='staff'&&byId('H104-1-A')?'H104-1-A':seed==='dispatch'&&byId('H104-1-G')?'H104-1-G':state.work[0]?.id||'';
@@ -106,7 +106,7 @@ async function save(command,msg,after=()=>{}){
   load(value);after();render();announce(msg+(!token&&!storageOK?'　保存先を利用できないため、閉じる前に記録を保存してください。':''));
 }
 function top(){
-  const seeds={dispatch:'納期回復・8製番サンプル',staff:'人員配置・勤務帯サンプル',demo:'実績入りサンプル',ready:'着手前サンプル',line:'線材・組立サンプル',service:'組立・修理サンプル',cutting:'取り合わせサンプル',cutcost:'費用・複数切断機サンプル',mrp:'材料所要量サンプル',delivery:'入荷遅れ・納期サンプル',blank:'新規データ'};
+  const seeds={dispatch:'納期回復・8製番サンプル',staff:'人員配置・勤務帯サンプル',workforce:'人員最適化・交替勤務サンプル',demo:'実績入りサンプル',ready:'着手前サンプル',line:'線材・組立サンプル',service:'組立・修理サンプル',cutting:'取り合わせサンプル',cutcost:'費用・複数切断機サンプル',mrp:'材料所要量サンプル',delivery:'入荷遅れ・納期サンプル',blank:'新規データ'};
   const last=token?'共有 '+e(data.actor)+' ・ '+roles[data.role]:migrationReadOnly?'旧版の記録を読取専用で表示中　容量不足のため記録を保存してください':storageOK?'この端末に保存':'一時保存のみ';
   $('swNav').innerHTML=Object.entries(nav).map(([k,t])=>btn('tab',t,k,page===k?'picked':'')).join('')+
     btn('legacy','最適化の比較 ↗','','swOther');
@@ -130,22 +130,24 @@ function summary(w,r){
   const times=[['設備',e(lanes[r.lane])],['基準計画',w.baseline?(w.baseline_lane===r.lane?'':e(lanes[w.baseline_lane])+'　')+span(...w.baseline):'未確定'],['実績・見込',span(r.a,r.b)],['完了差',delta(diff(w,r))],['作業期限',time(w.due)]];
   if(state.rules||r.setup){
     if(r.lane!==w.spec.lane)times.push(['標準設備',e(lanes[w.spec.lane])]);
-    times.push(['品種 ／ 段取り',e(r.family)+' ／ '+r.setup+' 分'],['担当 ／ 治工具',e(r.worker||'—')+' ／ '+e(r.tool||'—')]);
+    times.push(['品種 ／ 段取り',e(r.family)+' ／ '+r.setup+' 分'],['担当 ／ 治工具',e(Gantt.label(r)||'—')+' ／ '+e(r.tool||'—')]);
     if(r.locked)times.push(['固定','基準計画を維持']);
   }
   return `<div class="swBetween"><strong>${w.id}　${e(w.spec.name)}</strong>${tag(r.status)}</div>
    <p>製番 ${w.ticket}　／　${w.spec.code} 第 ${w.revision} 版</p>
    ${runUI.badge(w)}<dl>${times.map(([t,v])=>'<dt>'+t+'</dt><dd>'+v+'</dd>').join('')}</dl>
+   ${Workforce.detail(r,e,span)}
    ${r.reason?'<p class="bad">'+e(r.reason)+'</p>':''}
    <div class="swMaterial"><b>投入</b>${w.inputs.map(jumpLot).join(' ')}</div>
    <div class="swMaterial"><b>出力</b>${w.outputs.map(jumpLot).join(' ')}</div>`;
 }
 function board(){
   const blockers=rows.filter(s=>s.reason);
-  const overdue=state.work.filter(v=>v.start!==null&&v.end===null&&(v.eta??v.start+v.spec.minutes+(v.actual?.setup||0))<=state.clock);
+  const overdue=state.work.filter(v=>v.start!==null&&v.end===null&&(v.eta??v.start+(v.actual?.team?.duration??(v.spec.minutes+(v.actual?.setup||0))))<=state.clock);
   return `<div class="swHeading plTop"><div><h1>生産計画</h1><span>実績時点 <b>${time(state.clock)}</b>　基準計画 <b>第 ${state.issues} 版</b></span></div>
   <div class="swLine">${select('swMethod','未着手の再計算',Object.entries(engines),method)}
   ${capacityUI.compareButton()}${btn('pl-solve','納期回復案','','plSolve',!rows.length)}${btn('issue','基準計画を確定','','primary',role()!=='publisher'||!rows.some(r=>r.status==='pending')||!!blockers.length||!data.valid_forecasts)}</div></div>
+  ${Workforce.band(data,btn)}
   ${capacityUI.comparison()}
   ${!data.valid_forecasts?'<div class="swHold">着手中の見込が設備停止・担当者の勤務外に重なるか、作業予定が計画期間の範囲外です。確定前に見込と勤務予定を確認してください。</div>':''}
   ${overdue.length?'<div class="swHold">見込超過　'+overdue.map(v=>workLink(v.id)).join('　')+'　実績時点の1分後に仮置きしています。見込または完了を登録してください。</div>':''}
@@ -156,7 +158,7 @@ function loadView(){
   const cells=Genealogy.daily(state,rows);
   const maximum=Math.max(1,...cells.map(c=>Math.max(c.baseline,c.actual+c.remaining)));
   const blocked=rows.filter(r=>r.status==='blocked');
-  const stale=state.work.filter(w=>w.start!==null&&w.end===null&&(w.eta??w.start+w.spec.minutes+(w.actual?.setup||0))<=state.clock);
+  const stale=state.work.filter(w=>w.start!==null&&w.end===null&&(w.eta??w.start+(w.actual?.team?.duration??(w.spec.minutes+(w.actual?.setup||0))))<=state.clock);
   let html=`<div class="swHeading"><div><h1>設備別の日負荷</h1>
     <p>08:00 から翌 08:00 までを1日として、設備を占有する分数を集計します。上段は基準計画、下段は実績時点までの経過と残作業です。</p></div>
     <div class="swLegend"><span>基準計画</span><span>経過</span><span>残作業</span></div></div>`;
@@ -419,6 +421,7 @@ async function action(b,ev){
   if(page==='mrp'&&['tab','legacy','reload','logout','login','reset','lot','work'].includes(op)&&!mrpUI.leave())return;
   if(op.startsWith('nest-')){announce('');return cutUI.action(op.slice(5),id);}
   if(op.startsWith('pl-'))return planningUI.action(op.slice(3),id,b);
+  if(op==='labor'){capacityUI.showLabor(id);return openPage('capacity');}
   if(op.startsWith('cap-'))return capacityUI.action(op.slice(4),id);
   if(capacityUI.staged()&&['tab','legacy','reload','logout','login','reset'].includes(op)){
     if(!confirm('未保存の計画条件を破棄して移動しますか？'))return;
@@ -448,7 +451,7 @@ async function action(b,ev){
     case 'reset':return replaceLocal([]);
     case 'issue':
       if(confirm('表示中の未着手作業を基準計画として確定しますか？')){
-        const slots=rows.filter(r=>r.status==='pending').map(({id,a,b,lane,family,setup,worker,tool})=>[id,a,b,{lane,family,setup,worker,tool}]);
+        const slots=rows.filter(r=>r.status==='pending').map(({id,a,b,lane,family,setup,worker,tool,team})=>[id,a,b,{lane,family,setup,worker,tool,team}]);
         return save({type:'issue',method,snapshot:{version:Object.keys(state.runs).length?'workshop-12':'workshop-11',slots}},'未着手作業の基準計画を確定しました。');
       }
       return;
@@ -497,10 +500,10 @@ async function action(b,ev){
       if(confirm(w.id+' を取り消し、材料の予約を解除しますか？ 作業IDは再使用できません。'))return save({type:'cancel',id:w.id},'作業を取り消しました。');
       return;
     case 'start':{
-      const {lane,worker,tool,setup,family}=rowFor(w.id);
+      const {lane,worker,tool,setup,family,team}=rowFor(w.id);
       const cmd={type:'start',id:w.id,at:parseTime('swAt')};
       trackingUI.start(cmd,w);
-      if(state.rules){cmd.assigned={lane,worker,tool,setup,family};cmd.method=method;}
+      if(state.rules){cmd.assigned={lane,worker,tool,setup,family,team};cmd.method=method;}
       return save(cmd,w.id+' に着手し、投入ロットを消費しました。');
     }
     case 'forecast':return save({type:'forecast',id:w.id,eta:parseTime('swEta')},'完了見込を更新し、残りの作業を再計算しました。',()=>{page='board';});
@@ -567,7 +570,7 @@ async function change(el){
         ({seed,method,storedRaw,storageOK,migrationReadOnly,localLog,events}=old);
         el.value=el.id==='swSeed'?seed:method;throw err;
       }
-      if(old.seed!==seed){workId='E2';lotId='A1-1';masterCode='GAT';}
+      if(old.seed!==seed){workId=seed==='workforce'?'E1':'E2';lotId='A1-1';masterCode='GAT';}
       load(value);return openPage(['mrp','delivery'].includes(seed)&&el.id==='swSeed'?seed:['cutting','cutcost'].includes(seed)&&el.id==='swSeed'?'cutting':seed==='service'&&el.id==='swSeed'?'units':seed==='line'&&el.id==='swSeed'?'wires':'board');
     }
     case 'swImport':{
@@ -649,14 +652,14 @@ root.addEventListener('click',event=>{
 root.addEventListener('change',ev=>{
   if(ev.target.tagName==='SELECT'||['swInclude','swImport','catFile'].includes(ev.target.id))run(()=>change(ev.target));
 });
-root.innerHTML=`<div class="swTop"><div class="brand">${document.querySelector('.brand svg').outerHTML} OpenFactoryAPS <small>0.23</small></div><div id="swTools"></div></div>
+root.innerHTML=`<div class="swTop"><div class="brand">${document.querySelector('.brand svg').outerHTML} OpenFactoryAPS <small>0.24</small></div><div id="swTools"></div></div>
   <nav id="swNav"></nav><datalist id="catNames"></datalist><div class="swMain"><section id="swSettings" class="card swPad" hidden></section>
   <div id="swMessage" role="status" hidden></div><div id="swContent"></div></div>`;
 $('legacy').hidden=true;root.hidden=false;$('returnShop').hidden=false;
 $('returnShop').onclick=()=>{root.hidden=false;$('legacy').hidden=true;window.scrollTo(0,0);};
 try{
-  const previous=localStorage.getItem('OpenFactoryAPS.v23.selected')??localStorage.getItem('OpenFactoryAPS.v22.selected')??localStorage.getItem('OpenFactoryAPS.v21.selected')??localStorage.getItem('OpenFactoryAPS.v20.selected')??localStorage.getItem('OpenFactoryAPS.v19.selected')??localStorage.getItem('OpenFactoryAPS.v18.selected')??localStorage.getItem('OpenFactoryAPS.v17.selected')??localStorage.getItem('OpenFactoryAPS.v16.selected')??localStorage.getItem('OpenFactoryAPS.v15.selected')??localStorage.getItem('OpenFactoryAPS.v12.selected')??localStorage.getItem('OpenFactoryAPS.v11.selected')??localStorage.getItem('OpenFactoryAPS.v10.selected');
-  if(['blank','ready','line','service','cutting','cutcost','mrp','delivery','demo','dispatch','staff'].includes(previous))seed=previous;
+  const previous=localStorage.getItem('OpenFactoryAPS.v24.selected')??localStorage.getItem('OpenFactoryAPS.v23.selected')??localStorage.getItem('OpenFactoryAPS.v22.selected')??localStorage.getItem('OpenFactoryAPS.v21.selected')??localStorage.getItem('OpenFactoryAPS.v20.selected')??localStorage.getItem('OpenFactoryAPS.v19.selected')??localStorage.getItem('OpenFactoryAPS.v18.selected')??localStorage.getItem('OpenFactoryAPS.v17.selected')??localStorage.getItem('OpenFactoryAPS.v16.selected')??localStorage.getItem('OpenFactoryAPS.v15.selected')??localStorage.getItem('OpenFactoryAPS.v12.selected')??localStorage.getItem('OpenFactoryAPS.v11.selected')??localStorage.getItem('OpenFactoryAPS.v10.selected');
+  if(['blank','ready','line','service','cutting','cutcost','mrp','delivery','demo','dispatch','staff','workforce'].includes(previous))seed=previous;
   if(['cutting','cutcost'].includes(seed))page='cutting';
   if(['mrp','delivery'].includes(seed))page=seed;
 }catch{storageOK=false;}

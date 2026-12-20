@@ -3,10 +3,30 @@
 // instructions until all edited rows pass validation and a full replay.
 const Gantt=(()=>{
   const engine=typeof module!=='undefined'&&module.exports?require('./planning.js'):Planning;
-  const skill=(v,t)=>v.state.rules?.processes.find(p=>p.code===t.w.spec.code)?.skill;
+  function skill(v,t){
+    const p=v.state.rules?.processes.find(p=>p.code===t.w.spec.code);
+    if(!p?.crew)return p?.skill;
+    const i=p.crew.counts.findIndex(n=>n>0);
+    return i<0?null:p.crew.skills[i]||p.skill;
+  }
+  const actors=r=>r?.team?[...new Set(r.team.duties.map(d=>d.worker))]:r?.worker?[r.worker]:[];
+  const label=r=>actors(r).join('・');
+  const phase=d=>d.shared?'監視':['段取り','加工','取出し','全体'][d.phase];
+  function pieces(r){
+    return r?.team?.duties||(!r?.worker?[]:[{worker:r.worker,a:r.a,b:r.b,phase:3}]);
+  }
+  function union(tasks){
+    const spans=[];
+    for(const t of [...tasks].sort((x,y)=>x.r.a-y.r.a||y.r.b-x.r.b)){
+      const prev=spans.at(-1);
+      if(prev&&prev.r.b>t.r.a)prev.r.b=Math.max(prev.r.b,t.r.b);
+      else spans.push({...t,r:{...t.r}});
+    }
+    return spans;
+  }
   function qualified(v,t){
     const key=skill(v,t);
-    return key?v.state.rules.workers.filter(w=>w.skills.includes(key)).map(w=>w.id):[];
+    return key?v.state.rules.workers.filter(w=>w.skills.includes(key)&&(!v.state.rules.labor||v.state.rules.labor.support||!w.profile?.support)).map(w=>w.id):[];
   }
   const movable=(v,t)=>!!(t&&t.r.status==='pending'&&!t.r.locked&&!t.w.run&&v.route_lanes[t.w.id]);
   function people(v,model,visible){
@@ -17,35 +37,41 @@ const Gantt=(()=>{
       return rows.get(id);
     }
     for(const w of v.state.rules?.workers||[]){
-      Object.assign(row(w.id),{skills:w.skills,registered:true,hasShift:!!w.shifts?.length});
+      Object.assign(row(w.id),{skills:w.skills,registered:true,hasShift:!!(w.shifts?.length||v.state.rules?.labor&&w.profile?.roster.length),helper:!!w.profile?.support,extra:v.state.rules?.labor?.overtime?w.profile?.extra||[]:[]});
     }
     const baselines=new Set();
     for(const t of model.tasks){
       const {r,w}=t;
       const group=model.runs.get(w.run)||[t];
       const shown=group.some(m=>visible.has(m));
-      const baseWorker=w.baseline_assignment?.worker;
-      if(baseWorker&&w.baseline&&shown&&(!w.baseline_run||!baselines.has(w.baseline_run))){
-        row(baseWorker).base.push(t);
+      if(w.baseline&&shown&&(!w.baseline_run||!baselines.has(w.baseline_run))){
+        for(const d of pieces({...w.baseline_assignment,a:w.baseline[0],b:w.baseline[1]})){
+          row(d.worker).base.push({...t,w:{...w,baseline:[d.a,d.b]}});
+        }
         if(w.baseline_run)baselines.add(w.baseline_run);
       }
       if(r.a==null){
         if(visible.has(t))notAssigned.blocked.push(t);
         continue;
       }
-      if(!r.worker){
-        if(visible.has(t))notAssigned[w.start!=null?'record':'automatic'].push(t);
+      const duties=pieces(r);
+      if(!duties.length){
+        if(visible.has(t))notAssigned[w.start!=null&&!r.team?'record':'automatic'].push(t);
         continue;
       }
       if(w.run&&v.state.runs[w.run].slots[0].work!==w.id)continue;
-      const worker=row(r.worker);
-      worker.all.push(t);
-      if(shown)worker.bars.push(t);
+      for(const d of duties){
+        const worker=row(d.worker);
+        const task=r.team?{...t,source:t,duty:d,r:{...r,worker:d.worker,a:d.a,b:d.b,setup:d.phase===3?r.setup:0}}:t;
+        worker.all.push(task);
+        if(shown)worker.bars.push(task);
+      }
     }
+    for(const v of rows.values())v.paid=union(v.all);
     return {rows:[...rows.values()],notAssigned};
   }
   function utilization(row,from,to){
-    return engine.usage(row.all,row.closed,from,to);
+    return engine.usage(row.paid||row.all,row.closed,from,to);
   }
   // Actual time in the past is never an opening, even if the record is empty.
   function openings(row,from,to,clock){
@@ -95,6 +121,6 @@ const Gantt=(()=>{
       return edit;
     });
   }
-  return {skill,qualified,movable,people,utilization,openings,waits,batch};
+  return {skill,actors,label,phase,pieces,qualified,movable,people,utilization,openings,waits,batch};
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=Gantt;

@@ -51,6 +51,13 @@ pub(super) struct ResultByWafer {
 }
 
 impl State {
+    pub(in crate::production) fn physical(&self, id: &str) -> bool {
+        !self
+            .runs
+            .values()
+            .any(|run| run.slots.iter().skip(1).any(|v| v.work == id))
+    }
+
     pub(super) fn define_recipe(&mut self, previous: usize, spec: FurnaceRecipe) -> Result<()> {
         check(
             ident(&spec.code) && label(&spec.name),
@@ -245,6 +252,7 @@ impl State {
             let indices = self.members(run)?;
             let members: Vec<_> = indices.iter().map(|&i| &self.work[i]).collect();
             let head = &mut p.work[indices[0]];
+            head.member_targets = members.iter().map(|w| self.labor_due(w)).collect();
             head.member_due = members.iter().map(|w| w.due).collect();
             head.due = *head.member_due.iter().min().unwrap();
             head.not_before = members.iter().map(|w| w.not_before).max().unwrap();

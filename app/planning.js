@@ -4,7 +4,7 @@
 const Planning = (() => {
   const end=44640;
   const overlap=(a,b,x,y)=>Math.max(0,Math.min(b,y)-Math.max(a,x));
-  const movement=(w,r)=>!!w.baseline&&(r.a!==w.baseline[0]||r.b!==w.baseline[1]||r.lane!==w.baseline_lane||(r.worker??null)!==(w.baseline_assignment?.worker??null));
+  const movement=(w,r)=>!!w.baseline&&(r.a!==w.baseline[0]||r.b!==w.baseline[1]||r.lane!==w.baseline_lane||(r.worker??null)!==(w.baseline_assignment?.worker??null)||JSON.stringify(r.team)!==JSON.stringify(w.baseline_assignment?.team));
   function index(view){
     const orders=view.delivery.orders;
     const by=new Map(), groups=new Map(), runs=new Map(), machines=new Map();
@@ -77,7 +77,7 @@ const Planning = (() => {
       const w=v.state.work[i];
       if(r.status==='pending'&&(!w.run||v.state.runs[w.run].slots[0].work===w.id))setup+=r.setup;
       const b=base?.schedule[i];
-      if(b&&['a','b','lane','setup','worker','tool'].some(k=>b[k]!==r[k]))changed++;
+      if(b&&(JSON.stringify(b.team)!==JSON.stringify(r.team)||['a','b','lane','setup','worker','tool'].some(k=>b[k]!==r[k])))changed++;
     }
     return {unknown:orders.filter(o=>o.eta==null).length,blocked,late:late.length,
       minutes:late.reduce((n,o)=>n-o.margin,0),changed,setup};

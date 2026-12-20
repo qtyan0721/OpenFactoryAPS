@@ -1,0 +1,318 @@
+{
+  "schema": "aps.workshop.v1",
+  "seed": "ready",
+  "method": "base",
+  "events": [
+    {
+      "type": "rules",
+      "rules": {
+        "labor": {
+          "overtime": true,
+          "support": true,
+          "late": 100,
+          "idle": 3
+        },
+        "workers": [
+          {
+            "id": "P01",
+            "skills": [
+              "WIRE",
+              "SEP"
+            ],
+            "shifts": [
+              [
+                0,
+                55
+              ],
+              [
+                280,
+                510
+              ]
+            ],
+            "profile": {
+              "wage": 1850,
+              "roster": [
+                {
+                  "day": 1,
+                  "shifts": [
+                    [
+                      480,
+                      720
+                    ]
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "id": "P02",
+            "skills": [
+              "EPI",
+              "DIE"
+            ],
+            "shifts": [
+              [
+                0,
+                240
+              ],
+              [
+                285,
+                515
+              ]
+            ],
+            "profile": {
+              "wage": 2460
+            }
+          },
+          {
+            "id": "P03",
+            "skills": [
+              "AUTO"
+            ],
+            "shifts": [
+              [
+                0,
+                240
+              ],
+              [
+                285,
+                515
+              ]
+            ],
+            "profile": {
+              "wage": 2100,
+              "parallel": 2
+            }
+          },
+          {
+            "id": "P04",
+            "skills": [
+              "SEP",
+              "CUT",
+              "WIRE"
+            ],
+            "shifts": [
+              [
+                0,
+                40
+              ],
+              [
+                55,
+                240
+              ],
+              [
+                285,
+                540
+              ]
+            ],
+            "profile": {
+              "wage": 1800,
+              "efficiency": {
+                "CUT": 125
+              }
+            }
+          },
+          {
+            "id": "P05",
+            "skills": [
+              "ASM"
+            ],
+            "shifts": [
+              [
+                0,
+                240
+              ],
+              [
+                285,
+                515
+              ]
+            ],
+            "profile": {
+              "wage": 2100,
+              "efficiency": {
+                "ASM": 140
+              }
+            }
+          },
+          {
+            "id": "P06",
+            "skills": [
+              "ASM"
+            ],
+            "shifts": [
+              [
+                0,
+                120
+              ]
+            ],
+            "profile": {
+              "wage": 1920,
+              "efficiency": {
+                "ASM": 125
+              },
+              "extra": [
+                [
+                  120,
+                  210
+                ]
+              ]
+            }
+          },
+          {
+            "id": "P07",
+            "skills": [
+              "ASM",
+              "QA"
+            ],
+            "shifts": [
+              [
+                95,
+                240
+              ],
+              [
+                285,
+                520
+              ]
+            ],
+            "profile": {
+              "wage": 2550,
+              "support": true,
+              "efficiency": {
+                "ASM": 90
+              }
+            }
+          },
+          {
+            "id": "P08",
+            "skills": [
+              "QA"
+            ],
+            "shifts": [
+              [
+                0,
+                240
+              ],
+              [
+                285,
+                515
+              ]
+            ],
+            "profile": {
+              "wage": 1900,
+              "efficiency": {
+                "QA": 110
+              }
+            }
+          }
+        ],
+        "processes": [
+          {
+            "code": "GAT",
+            "skill": "WIRE",
+            "crew": {
+              "counts": [
+                1,
+                1,
+                1
+              ],
+              "load": 5,
+              "unload": 5,
+              "skills": [
+                null,
+                "AUTO",
+                null
+              ],
+              "monitor": true
+            },
+            "alternatives": [
+              7
+            ]
+          },
+          {
+            "code": "EPI",
+            "skill": "EPI",
+            "crew": {
+              "counts": [
+                1,
+                0,
+                1
+              ],
+              "load": 10,
+              "unload": 5
+            }
+          },
+          {
+            "code": "SEP",
+            "skill": "SEP",
+            "crew": {
+              "counts": [
+                0,
+                1,
+                0
+              ],
+              "load": 0,
+              "unload": 0,
+              "handover": true
+            }
+          },
+          {
+            "code": "DIE",
+            "skill": "DIE",
+            "crew": {
+              "counts": [
+                0,
+                1,
+                0
+              ],
+              "load": 0,
+              "unload": 0
+            }
+          },
+          {
+            "code": "CUT",
+            "skill": "CUT",
+            "crew": {
+              "counts": [
+                0,
+                1,
+                0
+              ],
+              "load": 0,
+              "unload": 0
+            }
+          },
+          {
+            "code": "ASM",
+            "skill": "ASM",
+            "crew": {
+              "counts": [
+                1,
+                2,
+                1
+              ],
+              "load": 5,
+              "unload": 5
+            }
+          },
+          {
+            "code": "QA",
+            "skill": "QA",
+            "crew": {
+              "counts": [
+                0,
+                1,
+                0
+              ],
+              "load": 0,
+              "unload": 0
+            }
+          }
+        ]
+      }
+    },
+    {
+      "type": "issue",
+      "method": "base"
+    }
+  ]
+}

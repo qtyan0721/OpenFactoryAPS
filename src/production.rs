@@ -263,6 +263,8 @@ struct Work {
     baseline_run: Option<String>,
     #[serde(skip)]
     member_due: Vec<u64>,
+    #[serde(skip)]
+    member_targets: Vec<(String, u64, u64)>,
     id: String,
     ticket: String,
     revision: usize,
@@ -522,6 +524,7 @@ impl State {
             run: None,
             baseline_run: None,
             member_due: vec![],
+            member_targets: vec![],
             id: id.clone(),
             ticket,
             revision,
@@ -565,15 +568,16 @@ impl State {
             }
             _ => false,
         };
-        if !unbound_change
-            && !matches!(
-                cmd,
-                Command::Issue { .. }
-                    | Command::CutPlan { .. }
-                    | Command::MrpPlan { .. }
-                    | Command::MrpSupply { .. }
-                    | Command::MrpDelivery { .. }
-            )
+        if (self.staffed() && matches!(cmd, Command::MrpDelivery { .. }))
+            || (!unbound_change
+                && !matches!(
+                    cmd,
+                    Command::Issue { .. }
+                        | Command::CutPlan { .. }
+                        | Command::MrpPlan { .. }
+                        | Command::MrpSupply { .. }
+                        | Command::MrpDelivery { .. }
+                ))
         {
             self.issued = None;
         }
@@ -783,8 +787,8 @@ impl State {
                 if let Some(reason) = self.coordinate_errors().remove(&id) {
                     return Err(reason);
                 }
-                let assignment = self.check_start(w, at, assigned)?;
                 let method = method.as_deref().unwrap_or("base");
+                let assignment = self.check_start(w, at, assigned, method)?;
                 check(
                     matches!(method, "base" | "ga" | "sa" | "mix"),
                     "着手時の計算方式が不正です",
@@ -998,6 +1002,9 @@ impl State {
         let Some(rules) = &self.rules else {
             return true;
         };
+        if self.staffed() {
+            return self.valid_staff_forecast(rows);
+        }
         let off_duty = rules.calendars();
         let closed = self.calendar();
         rows.iter().filter(|r| r.status == "running").all(|r| {
@@ -1047,7 +1054,7 @@ impl State {
                 let actual = w.actual.as_ref().unwrap();
                 available[actual.lane] = w
                     .eta
-                    .unwrap_or(a + w.spec.minutes + actual.setup)
+                    .unwrap_or(a + actual.duration(w.spec.minutes))
                     .max(self.clock + 1);
             }
         }
@@ -1155,6 +1162,9 @@ impl State {
                     row.status = "blocked";
                 }
             }
+            if let (Some(a), Some(b)) = (row.a, row.b) {
+                row.assignment.align_end(a, b);
+            }
             result.push(row);
         }
         if !jobs.is_empty() {
@@ -1163,7 +1173,7 @@ impl State {
                 mode: method.into(),
                 seed: 42,
                 budget: 600,
-                protect_lateness: true,
+                protect_lateness: !self.staffed(),
                 manual: None,
                 model: Model {
                     mode: "production".into(),
@@ -1227,7 +1237,7 @@ pub fn replay(input: Workshop) -> Result<Value> {
     let seed: serde_json::Value = serde_json::from_str(raw).map_err(|e| e.to_string())?;
     let sections: &[&str] = match input.seed.as_str() {
         "demo" => &["masters", "orders", "actuals"],
-        "ready" => &["masters", "orders"],
+        "ready" | "workforce" => &["masters", "orders"],
         "blank" | "line" | "service" | "cutting" | "cutcost" | "mrp" | "delivery" | "dispatch"
         | "staff" => &[],
         _ => return Err("初期データがありません".into()),
@@ -1295,6 +1305,13 @@ pub fn replay(input: Workshop) -> Result<Value> {
             state.apply(cmd)?;
         }
     }
+    if input.seed == "workforce" {
+        let example: Workshop = serde_json::from_str(include_str!("../examples/workforce.json"))
+            .map_err(|e| e.to_string())?;
+        for cmd in example.events {
+            state.apply(cmd)?;
+        }
+    }
     let mut history = plan_history::History::default();
     let version = input.events.len();
     let change = input.events.iter().rposition(Command::changes_arrival);
@@ -1350,8 +1367,9 @@ pub fn replay(input: Workshop) -> Result<Value> {
         .map(Rules::calendars)
         .unwrap_or_default();
     let plan_history = history.summary();
+    let workforce = state.staff_report(&schedule);
     let lanes: Vec<_> = state.catalog.machines.iter().map(|s| &s.name).collect();
     Ok(
-        json!({"schema":"aps.workshop.v1","cutting":cutting,"mrp":mrp,"delivery":delivery,"seed":input.seed,"revision":version,"state":state,"schedule":schedule,"lanes":lanes,"route_lanes":route_lanes,"plan_history":plan_history,"worker_closed":worker_closed,"closed":closed,"valid_forecasts":valid_forecasts,"changes":changes,"method":input.method}),
+        json!({"schema":"aps.workshop.v1","workforce":workforce,"cutting":cutting,"mrp":mrp,"delivery":delivery,"seed":input.seed,"revision":version,"state":state,"schedule":schedule,"lanes":lanes,"route_lanes":route_lanes,"plan_history":plan_history,"worker_closed":worker_closed,"closed":closed,"valid_forecasts":valid_forecasts,"changes":changes,"method":input.method}),
     )
 }

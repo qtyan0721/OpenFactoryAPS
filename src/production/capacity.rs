@@ -1,6 +1,8 @@
 //! Finite capacity for the event-sourced workshop. Half-open intervals
 //! use integer minutes after 08:00 on production day 0.
 use super::*;
+mod workforce;
+use workforce::*;
 pub(super) const HORIZON_ERROR: &str = "31日以内に段取りと加工が連続で入る空きがありません";
 type Calendar = Vec<Vec<[u64; 2]>>;
 
@@ -15,6 +17,8 @@ pub(super) struct Rules {
     workers: Vec<Worker>,
     pub overrides: Vec<Override>,
     freeze: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    labor: Option<LaborPolicy>,
 }
 #[derive(Serialize, Deserialize, Debug, Clone)]
 #[serde(deny_unknown_fields)]
@@ -50,6 +54,8 @@ struct Worker {
     // One-off exclusions on the absolute planning time axis.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     absences: Vec<[u64; 2]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    profile: Option<Profile>,
 }
 #[derive(Default, Serialize, Deserialize, Debug, Clone)]
 #[serde(default, deny_unknown_fields)]
@@ -57,6 +63,8 @@ struct Requirement {
     code: String,
     alternatives: Vec<usize>,
     skill: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    crew: Option<Crew>,
     tool: Option<String>,
 }
 #[derive(Default, Serialize, Deserialize, Debug, Clone)]
@@ -79,6 +87,8 @@ pub(super) struct Assignment {
     pub setup: u64,
     pub family: String,
     pub(super) worker: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) team: Option<Team>,
     tool: Option<String>,
 }
 impl Assignment {
@@ -118,7 +128,7 @@ impl Rules {
         if let Some(id) = &o.worker {
             check(
                 self.need(w)
-                    .and_then(|p| p.skill.as_ref())
+                    .and_then(|p| p.lead_skill())
                     .is_some_and(|skill| {
                         self.workers
                             .iter()
@@ -234,6 +244,7 @@ impl Rules {
                 "工程条件の重複、代替設備、資格、治工具を確認してください",
             )?;
         }
+        self.validate_staff(state)?;
         let mut ids = BTreeSet::new();
         for o in &self.overrides {
             let w = &state.work[state.position(&o.id)?];
@@ -300,6 +311,9 @@ fn closed_periods(
 }
 impl Rules {
     fn person_calendar(&self, worker: &Worker) -> Vec<[u64; 2]> {
+        if let Some(policy) = &self.labor {
+            return self.staff_calendar(worker, policy.overtime);
+        }
         closed_periods(
             worker.shifts.clone(),
             worker.absences.clone(),
@@ -363,6 +377,7 @@ impl State {
             setup: 0,
             family: family.clone(),
             worker: None,
+            team: None,
             tool: None,
         }
     }
@@ -404,7 +419,15 @@ impl State {
         w: &Work,
         at: u64,
         assigned: Option<Assignment>,
+        method: &str,
     ) -> Result<Assignment> {
+        if self.staffed() {
+            return self.verify_staff_start(w, at, assigned, method);
+        }
+        check(
+            assigned.as_ref().is_none_or(|a| a.team.is_none()),
+            "人員計画が有効ではありません",
+        )?;
         let actual = if let Some(r) = &self.rules {
             let a = assigned.ok_or("計画条件を再取得して設備と担当を指定してください")?;
             let need = r.need(w);
@@ -656,6 +679,9 @@ impl State {
                 .map(|v| ((v.lane, v.from.as_str(), v.to.as_str()), v.minutes))
                 .collect(),
         };
+        if let Some(policy) = &rules.labor {
+            return dispatch.schedule_staff(self, &p, x, r, positions, rows, policy);
+        }
         let (_, base) = dispatch.decode(&p, &x, &[]);
         let (best, _, _) = search::optimize_by(&p, x, r, &|q| dispatch.decode(&p, q, &base).0)?;
         let (_, slots) = dispatch.decode(&p, &best, &base);
@@ -679,6 +705,7 @@ impl Dispatch<'_> {
         Assignment {
             lane: v.slot.m,
             setup: v.slot.s,
+            team: None,
             worker: v.worker.map(|k| self.rules.workers[k].id.clone()),
             tool: t.tool.map(|k| self.tools[k].to_owned()),
             family: self

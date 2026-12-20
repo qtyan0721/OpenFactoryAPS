@@ -453,3 +453,22 @@ test('people, waits and batch edits agree in Rust and the offline build',{skip},
     assert.equal(a.w.baseline_assignment.worker,'P02');
   }
 });
+
+test('phase crews, shared attention, cost search and start agree in native and WebAssembly',{skip},()=>{
+  const G=require('../app/gantt.js'),P=require('../app/planning.js');
+  const v=run('workforce'),m=P.index(v);
+  const {rows}=G.people(v,m,new Set(m.tasks)),row=id=>rows.find(w=>w.person===id);
+  assert.equal(P.pack(row('P03').bars).length,2);
+  assert.equal(G.utilization(row('P03'),0,360).used,30);
+  assert.equal(G.utilization(row('P02'),0,360).used,70);
+  assert.equal(v.workforce.total,41124);
+  for(const method of ['ga','sa','mix']){
+    const result=run('workforce',[],method);
+    assert.ok(result.workforce.total<=v.workforce.total);
+    assert.equal(result.workforce.blocked,0);
+  }
+  const {lane,tool,family,worker,setup,team}=v.schedule.find(r=>r.id==='E1');
+  const started=run('workforce',[{type:'start',at:0,id:'E1',method:'base',assigned:{lane,tool,family,worker,setup,team}}]);
+  assert.equal(started.state.work.find(w=>w.id==='E1').start,0);
+  assert.deepEqual(started.schedule.find(w=>w.id==='E1').team,team);
+});
