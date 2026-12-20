@@ -82,6 +82,15 @@ pub(in crate::production) struct Team {
     duties: Vec<Duty>,
 }
 impl Assignment {
+    // A lead ID alone does not cover handovers, joint work or unloading.
+    pub(in crate::production) fn assigned_workers(&self) -> impl Iterator<Item = &String> {
+        self.worker.iter().chain(
+            self.team
+                .iter()
+                .flat_map(|team| team.duties.iter().map(|d| &d.worker)),
+        )
+    }
+
     pub(in crate::production) fn duration(&self, standard: u64) -> u64 {
         self.team
             .as_ref()

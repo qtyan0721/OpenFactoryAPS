@@ -33,39 +33,64 @@ const diff=(w,r)=>!w.baseline||r.b==null?null:r.b-w.baseline[1];
 const delta=n=>n==null?'—':`<span class="${n>0?'bad':n<0?'ok':''}">${n>0?'+':''}${n} 分</span>`;
 const tbl=(head,body)=>`<div class="swScroll"><table><thead><tr>${head.map(h=>'<th>'+h+'</th>').join('')}</tr></thead><tbody>${body}</tbody></table></div>`;
 const empty=text=>`<div class="swEmpty">${e(text)}</div>`;
-let page='board',seed='dispatch',method='base',state,rows,lanes,data,events=[],localLog=[],token='';
-let workId='E2',lotId='A1-1',masterCode='GAT',version=0,includePlan=false,mode='edit',busy=false,storedRaw=null,storageOK=true,migrationReadOnly=false;
+let page='board',seed='dispatch',method='base',state,rows,lanes,data,journal,token='';
+const pendingLocal=new Map();
+let workId='E2',lotId='A1-1',masterCode='GAT',version=0,includePlan=false,mode='edit',busy=false;
 const shared=location.protocol==='https:'||(location.protocol==='http:'&&['localhost','127.0.0.1','[::1]'].includes(location.hostname));
-const role=()=>token?data.role:migrationReadOnly?'viewer':'publisher';
+const role=()=>token?data.role:journal?.readOnly?'viewer':'publisher';
 const canPlan=()=>['publisher','planner'].includes(role());
 const canAct=()=>['publisher','operator'].includes(role());
 const masterList=()=>Object.keys(state.masters);
 const byId=id=>state.work.find(w=>w.id===id);
 const rowFor=id=>rows.find(w=>w.id===id);
-const localKey=()=> 'OpenFactoryAPS.v24.'+seed;
 const num=f=>{const x=f.value.trim();if(!/^\d+$/.test(x)||!Number.isSafeInteger(+x))throw Error('数量と分数には整数を指定してください。');return +x;};
 function announce(text,bad=false){
   $('swMessage').textContent=text;
   $('swMessage').className=bad?'swAlert':'swNote';
   $('swMessage').hidden=!text;
 }
-function readLocal(){
-  storageOK=true;migrationReadOnly=false;
-  let old=null;
-  try{
-    storedRaw=localStorage.getItem(localKey());
-    if(storedRaw===null)old=localStorage.getItem('OpenFactoryAPS.v23.'+seed)??localStorage.getItem('OpenFactoryAPS.v22.'+seed)??localStorage.getItem('OpenFactoryAPS.v21.'+seed)??localStorage.getItem('OpenFactoryAPS.v20.'+seed)??localStorage.getItem('OpenFactoryAPS.v19.'+seed)??localStorage.getItem('OpenFactoryAPS.v18.'+seed)??localStorage.getItem('OpenFactoryAPS.v17.'+seed)??localStorage.getItem('OpenFactoryAPS.v16.'+seed)??localStorage.getItem('OpenFactoryAPS.v15.'+seed)??localStorage.getItem('OpenFactoryAPS.v12.'+seed)??localStorage.getItem('OpenFactoryAPS.v11.'+seed)??localStorage.getItem('OpenFactoryAPS.v10.'+seed)??localStorage.getItem('OpenFactoryAPS.v09.'+seed);
-  }catch{storageOK=false;storedRaw=null;}
-  if(old!==null){
-    const records=JSON.parse(old);
-    replay(records.map(r=>r.command));
-    storedRaw=old;
-    try{localStorage.setItem(localKey(),old);}catch{storageOK=false;migrationReadOnly=true;}
-  }
-  localLog=storedRaw?JSON.parse(storedRaw):[];
-  events=localLog.map(r=>r.command);
+// Only a stored prefix is historical. Every new or simulated command goes
+// through the same stricter validation as a shared write.
+function replayLog(log,command,extra={}){
+  const events=log.map(r=>r.command);
+  if(command)events.push(command);
+  return EngineBridge.dispatch({schema:'aps.workshop.v1',seed,method,events,recorded:log.length,...extra});
 }
-function replay(list){return EngineBridge.dispatch({schema:'aps.workshop.v1',seed,events:list,method});}
+const simulateCommand=cmd=>replayLog(getLog(),cmd);
+function readLocal(){
+  const unsaved=pendingLocal.get(seed);
+  const entry=unsaved||WorkshopJournal.open(seed,log=>replayLog(log));
+  if(entry.error){
+    journal=entry;
+    recovery(entry.error);
+    return false;
+  }
+  const value=unsaved?replayLog(entry.log):entry.value;
+  journal=entry;
+  delete journal.value;
+  load(value);
+  return true;
+}
+function persist(log){
+  const stored=WorkshopJournal.store(journal,log);
+  if(stored){
+    journal={seed,log,raw:JSON.stringify(log)};
+    pendingLocal.delete(seed);
+  }else{
+    journal.log=log;
+    pendingLocal.set(seed,journal);
+  }
+  return stored;
+}
+function protectLocal(){
+  if(token||!pendingLocal.has(seed))return true;
+  if(!confirm('端末に未保存の記録があります。JSON を退避して続けますか？ キャンセルすると、このまま作業を続けられます。'))return false;
+  backup();
+  return true;
+}
+window.addEventListener('beforeunload',ev=>{
+  if(pendingLocal.size){ev.preventDefault();ev.returnValue=true;}
+});
 async function remote(command){
   const request=command?{method:'POST',body:JSON.stringify({revision:data.revision,request_id:crypto.randomUUID(),method,command})}:{};
   const r=await fetch('/api/v1/workshops/'+seed+(command?'/commands':'?method='+method),
@@ -76,9 +101,10 @@ async function remote(command){
 }
 function load(value){
   planningUI.reset(seed);deliveryUI.reset();mrpUI.reset();cutUI.reset();catalogUI.reset();capacityUI.reset();runUI.reset();trackingUI.reset();
-  if(!token&&storageOK){
-    try{ localStorage.setItem('OpenFactoryAPS.v24.selected',seed); }catch{storageOK=false;}
+  if(!token&&!journal.unavailable){
+    try{ localStorage.setItem(WorkshopJournal.key('selected'),seed); }catch{/* Optional preference. */}
   }
+  if(data&&data.seed!==seed){workId=seed==='workforce'?'E1':'E2';lotId='A1-1';masterCode='GAT';}
   data=value;state=value.state;rows=value.schedule;lanes=value.lanes;
   if(!byId(workId))workId=seed==='staff'&&byId('H104-1-A')?'H104-1-A':seed==='dispatch'&&byId('H104-1-G')?'H104-1-G':state.work[0]?.id||'';
   if(!state.lots[lotId])lotId=Object.keys(state.lots)[0]||'';
@@ -86,34 +112,44 @@ function load(value){
 }
 async function reload(){
   if(token)load(await remote());
-  else{readLocal();load(replay(events));}
-  version=0;render();
+  else if(!readLocal())return false;
+  version=0;render();return true;
 }
 async function save(command,msg,after=()=>{}){
   let value;
-  if(!token&&migrationReadOnly)throw Error('旧版の記録は読取専用です。保存・接続から記録を保存してください。');
   if(token)value=await remote(command);
   else{
-    value=replay([...events,command]);
+    value=replayLog(journal.log,command);
     const record={actor:'端末',revision:value.revision,recorded_at:new Date().toISOString(),command};
-    const raw=JSON.stringify([...localLog,record]);
-    if(storageOK){
-      if(localStorage.getItem(localKey())!==storedRaw)throw Error('別画面の更新があります。最新版を取得してください。');
-      try{localStorage.setItem(localKey(),raw);storedRaw=raw;}catch{storageOK=false;}
-    }
-    events.push(command);localLog.push(record);
+    persist([...journal.log,record]);
   }
-  load(value);after();render();announce(msg+(!token&&!storageOK?'　保存先を利用できないため、閉じる前に記録を保存してください。':''));
+  load(value);after();render();
+  announce(msg+(!token&&pendingLocal.has(seed)?'　未保存です。保存・接続から記録を退避してください。':''),!token&&pendingLocal.has(seed));
+}
+const seeds={dispatch:'納期回復・8製番サンプル',staff:'人員配置・勤務帯サンプル',workforce:'人員最適化・交替勤務サンプル',demo:'実績入りサンプル',ready:'着手前サンプル',line:'線材・組立サンプル',service:'組立・修理サンプル',cutting:'取り合わせサンプル',cutcost:'費用・複数切断機サンプル',mrp:'材料所要量サンプル',delivery:'入荷遅れ・納期サンプル',blank:'新規データ'};
+const datasetSelector=()=>`<select id="swSeed" aria-label="対象データ">${options(Object.entries(seeds),seed)}</select>`;
+const importField='<label class="swFile">記録を読込<input id="swImport" type="file" accept=".json" hidden></label>';
+function recovery(reason){
+  page='board';
+  $('swNav').innerHTML='';
+  $('swTools').innerHTML=datasetSelector();
+  $('swSettings').hidden=true;
+  $('swSettings').innerHTML='';
+  $('swContent').innerHTML=`<section class="card swPad"><h1>端末記録の復旧　${e(seeds[seed])}</h1>
+    <p>元の記録は変更していません。「元の記録を退避」でそのまま保存できます。別の対象を選ぶか、同じ対象の正常なバックアップを読み込んでください。</p>
+    <div class="swLine">${btn('export','元の記録を退避')}${importField}${btn('reload','再読込')}</div></section>`;
+  announce('記録を読み込めません。'+reason,true);
 }
 function top(){
-  const seeds={dispatch:'納期回復・8製番サンプル',staff:'人員配置・勤務帯サンプル',workforce:'人員最適化・交替勤務サンプル',demo:'実績入りサンプル',ready:'着手前サンプル',line:'線材・組立サンプル',service:'組立・修理サンプル',cutting:'取り合わせサンプル',cutcost:'費用・複数切断機サンプル',mrp:'材料所要量サンプル',delivery:'入荷遅れ・納期サンプル',blank:'新規データ'};
-  const last=token?'共有 '+e(data.actor)+' ・ '+roles[data.role]:migrationReadOnly?'旧版の記録を読取専用で表示中　容量不足のため記録を保存してください':storageOK?'この端末に保存':'一時保存のみ';
+  const last=token?'共有 '+e(data.actor)+' ・ '+roles[data.role]:journal.readOnly?'旧版の記録を読取専用で表示中　記録を保存してください':
+    pendingLocal.has(seed)||journal.unavailable?'一時保存のみ':'この端末に保存';
   $('swNav').innerHTML=Object.entries(nav).map(([k,t])=>btn('tab',t,k,page===k?'picked':'')).join('')+
     btn('legacy','最適化の比較 ↗','','swOther');
-  $('swTools').innerHTML=`<select id="swSeed" aria-label="対象データ">${options(Object.entries(seeds),seed)}</select>
-    <span>${last}　更新 ${data.revision}</span>${btn('settings','保存・接続')}`;
+  $('swTools').innerHTML=`${datasetSelector()}
+    <span>${last}　更新 ${data.revision}${pendingLocal.size?'　未保存 '+[...pendingLocal.keys()].map(k=>e(seeds[k])).join('、'):''}</span>${btn('settings','保存・接続')}`;
   $('swSettings').innerHTML=`<div class="swLine">${btn('reload','最新版を取得')}${btn('export','記録を保存')}
-    ${!token?'<label class="swFile">記録を読込<input id="swImport" type="file" accept=".json" hidden></label>':''}
+    ${!token?importField:''}
+    ${!token&&pendingLocal.has(seed)?btn('retry-save','端末保存を再試行'):''}
     ${shared?(token?btn('logout','共有版から切断'):input('swPassword','接続キー','','password','autocomplete="off"')+btn('login','共有版を開く','','primary')):''}
     ${!token?btn('reset','このデータを初期状態に戻す','','swDanger'):''}</div>
     <p>${token?'操作は共有版に保存されます。競合時は最新版を取得してください。':'端末版はブラウザの保存領域を使います。定期的に記録を保存してください。'}</p>`;
@@ -149,7 +185,8 @@ function board(){
   ${capacityUI.compareButton()}${btn('pl-solve','納期回復案','','plSolve',!rows.length)}${btn('issue','基準計画を確定','','primary',role()!=='publisher'||!rows.some(r=>r.status==='pending')||!!blockers.length||!data.valid_forecasts)}</div></div>
   ${Workforce.band(data,btn)}
   ${capacityUI.comparison()}
-  ${!data.valid_forecasts?'<div class="swHold">着手中の見込が設備停止・担当者の勤務外に重なるか、作業予定が計画期間の範囲外です。確定前に見込と勤務予定を確認してください。</div>':''}
+  ${Object.entries(data.missing_workers||{}).map(([id,worker])=>'<div class="swHold">'+workLink(id)+' の担当者 '+e(worker.join('、'))+' が名簿にありません。再登録または完了実績の登録が必要です。</div>').join('')}
+  ${!data.valid_forecasts&&!Object.keys(data.missing_workers||{}).length?'<div class="swHold">着手中の見込が設備停止・担当者の勤務外に重なるか、作業予定が計画期間の範囲外です。確定前に見込と勤務予定を確認してください。</div>':''}
   ${overdue.length?'<div class="swHold">見込超過　'+overdue.map(v=>workLink(v.id)).join('　')+'　実績時点の1分後に仮置きしています。見込または完了を登録してください。</div>':''}
   ${blockers.length?'<div class="swHold swBlockers">未割付　'+blockers.map(r=>workLink(r.id)+' '+e(r.reason)).join('　')+'</div>':''}
   ${planningUI.view()}`;
@@ -372,7 +409,7 @@ function traceView(){
       <td>${fmt(l.counts?.good)}</td><td>${fmt(l.counts?.hold)}</td><td>${fmt(l.counts?.scrap)}</td><td>${fmt(l.consumed)}</td><td>${fmt(l.reserved-l.consumed)}</td><td>${fmt(Math.max(capacity(l),0))}</td>
       <td class="${capacity(l)<0?'bad':''}">${fmt(Math.max(-capacity(l),0))}</td></tr>`).join(''))}</section>`;
 }
-const getLog=()=>token?data.journal:localLog;
+const getLog=()=>token?data.journal:journal.log;
 function logView(){
   const list=[...getLog()].reverse();
   const title=`<div class="swHeading"><div><h1>更新履歴</h1><p>初期データを読み込んだ後の更新を新しい順に表示します。登録日時はこの端末の時刻帯です。</p></div>${btn('export','記録を保存')}</div>`;
@@ -391,27 +428,34 @@ function openPage(p){
   page=p;mode='edit';version=0;selectedRev=0;selectedCode='';render();window.scrollTo(0,0);
 }
 function backup(){
-  const raw=JSON.stringify({schema:'aps.workshop.backup.v1',seed,log:getLog()});
+  const damaged=!token&&journal.error;
+  const raw=damaged?journal.raw:JSON.stringify({schema:'aps.workshop.backup.v1',seed,log:getLog()});
   const a=document.createElement('a');
   a.href=URL.createObjectURL(new Blob([raw],{type:'application/json'}));
-  a.download='OpenFactoryAPS-'+seed+'-r'+data.revision+'.json';a.click();
+  a.download='OpenFactoryAPS-'+seed+(damaged?'-recovery.txt':'-r'+data.revision+'.json');a.click();
   setTimeout(()=>URL.revokeObjectURL(a.href),5000);
 }
 function replaceLocal(log){
   if(token)throw Error('共有版は上書きできません。');
-  if(migrationReadOnly)throw Error('容量不足のため旧版を読取専用で表示しています。先に記録を保存してください。');
-  const value=replay(log.map(r=>r.command));
-  if(!confirm('現在選択中の端末データを置き換えます。続行しますか？'))return;
-  if(storageOK){
-    if(localStorage.getItem(localKey())!==storedRaw)throw Error('別画面から更新されました。最新版を取得してください。');
-    const raw=JSON.stringify(log);localStorage.setItem(localKey(),raw);storedRaw=raw;
-  }
-  localLog=log;events=log.map(r=>r.command);load(value);openPage('board');
+  WorkshopJournal.validate(log);
+  const value=replayLog(log);
+  if(!protectLocal()||!confirm('現在選択中の端末データを置き換えます。続行しますか？'))return;
+  if(!WorkshopJournal.store(journal,log))throw Error('端末に書き込めません。現在の記録を保持しています。保存容量を確認してください。');
+  journal={seed,log,raw:JSON.stringify(log)};
+  pendingLocal.delete(seed);
+  load(value);openPage('board');
   announce('端末データを更新しました。');
 }
 function text(id){return $(id).value.trim();}
 async function action(b,ev){
   const {op,id}=b.dataset;
+  // A failed first load has no workshop state. Recovery must not dereference it.
+  if(!token&&journal?.error){
+    if(op==='export')return backup();
+    if(op==='reload')return reload();
+    return;
+  }
+  if(op==='login'&&!protectLocal())return;
   if(page==='delivery'&&['tab','legacy','reload','logout','login','reset','lot','work','inbound'].includes(op)&&!deliveryUI.leave())return;
   if(op.startsWith('dl-')){
     if(page==='mrp'&&!mrpUI.leave())return;
@@ -445,8 +489,18 @@ async function action(b,ev){
       try{load(await remote());}catch(err){token='';throw err;}
       $('swSettings').hidden=true;openPage('board');return announce('共有版に接続しました。');
     }
-    case 'logout':token='';readLocal();load(replay(events));return openPage('board');
-    case 'reload':mode='edit';await reload();return announce('最新版を取得しました。');
+    case 'logout':token='';if(readLocal())openPage('board');return;
+    case 'retry-save':{
+      const stored=persist(journal.log);
+      render();return announce(stored?'端末に保存しました。':'一時保存のみです。記録を退避してください。',!stored);
+    }
+    case 'reload':
+      if(!protectLocal())return;
+      if(!token&&pendingLocal.has(seed)){
+        if(!confirm('退避ファイルの保存を確認しましたか？ 未保存の変更を破棄して端末の記録を読み直します。'))return;
+        pendingLocal.delete(seed);
+      }
+      mode='edit';if(await reload())announce('最新版を取得しました。');return;
     case 'export':return backup();
     case 'reset':return replaceLocal([]);
     case 'issue':
@@ -560,25 +614,26 @@ async function change(el){
     case 'swInclude':includePlan=el.checked;return render();
     case 'swLotPick':lotId=el.value;return render();
     case 'swSeed':case 'swMethod':{
-      const old={seed,method,storedRaw,storageOK,migrationReadOnly,localLog,events};
+      if(el.id==='swSeed'&&!protectLocal()){el.value=seed;return;}
+      const old={seed,method,journal};
       if(el.id==='swSeed')seed=el.value;else method=el.value;
       let value;
       try{
         if(token)value=await remote();
-        else{if(old.seed!==seed)readLocal();value=replay(events);}
+        else if(el.id==='swSeed'){if(!readLocal())return;}
+        else value=replayLog(journal.log);
       }catch(err){
-        ({seed,method,storedRaw,storageOK,migrationReadOnly,localLog,events}=old);
+        ({seed,method,journal}=old);
         el.value=el.id==='swSeed'?seed:method;throw err;
       }
-      if(old.seed!==seed){workId=seed==='workforce'?'E1':'E2';lotId='A1-1';masterCode='GAT';}
-      load(value);return openPage(['mrp','delivery'].includes(seed)&&el.id==='swSeed'?seed:['cutting','cutcost'].includes(seed)&&el.id==='swSeed'?'cutting':seed==='service'&&el.id==='swSeed'?'units':seed==='line'&&el.id==='swSeed'?'wires':'board');
+      if(value)load(value);return openPage(['mrp','delivery'].includes(seed)&&el.id==='swSeed'?seed:['cutting','cutcost'].includes(seed)&&el.id==='swSeed'?'cutting':seed==='service'&&el.id==='swSeed'?'units':seed==='line'&&el.id==='swSeed'?'wires':'board');
     }
     case 'swImport':{
       const file=el.files[0];el.value='';
       if(!file)return;
       if(file.size>16*1024*1024)throw Error('ファイルが大きすぎます。');
       const v=JSON.parse(await file.text());
-      if(v.schema!=='aps.workshop.backup.v1'||seed!==v.seed||!Array.isArray(v.log)||v.log.some((r,i)=>r?.revision!==i+1||typeof r.actor!=='string'||typeof r.recorded_at!=='string'))throw Error('記録の形式または対象データが異なります。');
+      if(v?.schema!=='aps.workshop.backup.v1'||seed!==v.seed)throw Error('記録の形式または対象データが異なります。');
       return replaceLocal(v.log);
     }
   }
@@ -593,39 +648,38 @@ async function run(fn){
 }
 const deliveryUI=createDeliveryUI({$,e,btn,input,select,tbl,empty,time,span,fmt,timeInput,parseTime,num,text,workLink,capacity,
   get:()=>data,save,canPlan,render,openPage,announce,
-  simulate:cmd=>EngineBridge.dispatch({schema:'aps.workshop.v1',seed,method,events:getLog().map(r=>r.command).concat(cmd)})
+  simulate:simulateCommand
 });
 const mrpUI=createMrpUI({$,e,btn,input,select,tbl,empty,time,fmt,timeInput,parseTime,num,text,jumpLot,
   get:()=>data,save,canPlan,canAct,render,announce,
   order:d=>catalogUI.fromDemand(d),
-  simulate:mrp_preview=>EngineBridge.dispatch({schema:'aps.workshop.v1',seed,method,events:getLog().map(r=>r.command),mrp_preview}).mrp
+  simulate:mrp_preview=>replayLog(getLog(),null,{mrp_preview}).mrp
 });
 const cutUI=createCutUI({$,e,btn,input,select,tbl,empty,time,span,fmt,timeInput,parseTime,num,text,workLink,jumpLot,tag,
   get:()=>data,save,canPlan,render,openPage,byId,rowFor,announce,
-  simulate:cut_preview=>EngineBridge.dispatch({schema:'aps.workshop.v1',seed,method,events:getLog().map(r=>r.command),cut_preview}).cutting
+  simulate:cut_preview=>replayLog(getLog(),null,{cut_preview}).cutting
 });
 const trackingUI=createTrackingUI({$,e,btn,input,select,tbl,empty,time,span,fmt,timeInput,parseTime,num,text,workLink,jumpLot,tag,
   get:()=>data,save,canPlan,render,openPage,byId,rowFor,capacity,
   openWork:id=>{workId=id;mode='edit';page='work';},
-  simulate:cmd=>EngineBridge.dispatch({schema:'aps.workshop.v1',seed,method,events:getLog().map(r=>r.command).concat(cmd)})
+  simulate:simulateCommand
 });
 const runUI=createRunsUI({$,e,btn,input,select,tbl,empty,time,span,delta,timeInput,parseTime,num,text,workLink,jumpLot,tag,
   get:()=>data,save,canPlan,canAct,render,openPage,byId,rowFor,
-  simulate:cmd=>EngineBridge.dispatch({schema:'aps.workshop.v1',seed,method,events:getLog().map(r=>r.command).concat(cmd)})
+  simulate:simulateCommand
 });
 const planningUI=createPlanningUI({$,root,e,btn,run,getLog,role,select,tbl,empty,time,span,timeInput,parseTime,workLink,jumpLot,capacity,
   get:()=>data,selected:()=>workId,selectWork:id=>{workId=id;},save,canPlan,render,announce,summary,tag,delta,stateNames,
-  simulate:cmd=>replay(getLog().map(r=>r.command).concat(cmd))
+  simulate:simulateCommand
 });
 const capacityUI=createCapacityUI({$,root,e,btn,input,select,tbl,empty,num,time,span,text,timeInput,parseTime,
   get:()=>data,render,save,canPlan,run,announce,engines,
   choose:value=>change({id:'swMethod',value}),
-  simulate:(proposal,cmd)=>EngineBridge.dispatch({schema:'aps.workshop.v1',seed,method:proposal,
-    events:getLog().map(r=>r.command).concat(cmd?[cmd]:[])})
+  simulate:(proposal,cmd)=>replayLog(getLog(),cmd,{method:proposal})
 });
 const catalogUI=createCatalogUI({$,e,btn,input,select,tbl,empty,num,fmt,time,span,portName,text,units,role,
   arrivalOptions:deliveryUI.options,pendingSupply:mrpUI.pending,get:()=>({...data,page}),save,render,openPage,timeInput,parseTime,announce,workLink,capacity,
-  simulate:preview=>EngineBridge.dispatch({schema:'aps.workshop.v1',seed,events:getLog().map(r=>r.command),method,preview})
+  simulate:preview=>replayLog(getLog(),null,{preview})
 });
 root.addEventListener('keydown',ev=>{
   if(ev.target.id==='trImpact'&&ev.key==='Enter'&&!ev.isComposing){
@@ -652,16 +706,16 @@ root.addEventListener('click',event=>{
 root.addEventListener('change',ev=>{
   if(ev.target.tagName==='SELECT'||['swInclude','swImport','catFile'].includes(ev.target.id))run(()=>change(ev.target));
 });
-root.innerHTML=`<div class="swTop"><div class="brand">${document.querySelector('.brand svg').outerHTML} OpenFactoryAPS <small>0.24</small></div><div id="swTools"></div></div>
+root.innerHTML=`<div class="swTop"><div class="brand">${document.querySelector('.brand svg').outerHTML} OpenFactoryAPS <small>0.24.1</small></div><div id="swTools"></div></div>
   <nav id="swNav"></nav><datalist id="catNames"></datalist><div class="swMain"><section id="swSettings" class="card swPad" hidden></section>
   <div id="swMessage" role="status" hidden></div><div id="swContent"></div></div>`;
 $('legacy').hidden=true;root.hidden=false;$('returnShop').hidden=false;
 $('returnShop').onclick=()=>{root.hidden=false;$('legacy').hidden=true;window.scrollTo(0,0);};
 try{
-  const previous=localStorage.getItem('OpenFactoryAPS.v24.selected')??localStorage.getItem('OpenFactoryAPS.v23.selected')??localStorage.getItem('OpenFactoryAPS.v22.selected')??localStorage.getItem('OpenFactoryAPS.v21.selected')??localStorage.getItem('OpenFactoryAPS.v20.selected')??localStorage.getItem('OpenFactoryAPS.v19.selected')??localStorage.getItem('OpenFactoryAPS.v18.selected')??localStorage.getItem('OpenFactoryAPS.v17.selected')??localStorage.getItem('OpenFactoryAPS.v16.selected')??localStorage.getItem('OpenFactoryAPS.v15.selected')??localStorage.getItem('OpenFactoryAPS.v12.selected')??localStorage.getItem('OpenFactoryAPS.v11.selected')??localStorage.getItem('OpenFactoryAPS.v10.selected');
-  if(['blank','ready','line','service','cutting','cutcost','mrp','delivery','demo','dispatch','staff','workforce'].includes(previous))seed=previous;
+  const previous=WorkshopJournal.lookup('selected').raw;
+  if(Object.hasOwn(seeds,previous))seed=previous;
   if(['cutting','cutcost'].includes(seed))page='cutting';
   if(['mrp','delivery'].includes(seed))page=seed;
-}catch{storageOK=false;}
+}catch{/* Preference unavailable. */}
 run(reload);
 })();

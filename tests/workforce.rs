@@ -230,3 +230,66 @@ fn price_of_lateness_can_change_the_team_and_duration() {
     assert_eq!(cheap["workforce"]["regular"], 600);
     assert!(fast["workforce"]["late"].as_u64() < cheap["workforce"]["late"].as_u64());
 }
+
+#[test]
+fn live_crew_protects_each_member_and_allows_incremental_legacy_repairs() {
+    let rules = json!({"type":"rules","rules":{"labor":{},"workers":[
+        {"id":"A","skills":["Q"]},{"id":"B","skills":["Q"]},{"id":"C","skills":["Q"]}],
+        "processes":[{"code":"GAT","skill":"Q","crew":{"counts":[0,2,0]}}]}});
+    let v = run("ready", json!([rules]), "base").unwrap();
+    let work = row(&v, "G1");
+    let start = command(work);
+    let crew = work["team"]["duties"].as_array().unwrap();
+    assert_eq!(crew.len(), 2);
+    let remove = |ids: &[&Value]| {
+        let mut r = rules.clone();
+        r["rules"]["workers"]
+            .as_array_mut()
+            .unwrap()
+            .retain(|w| !ids.contains(&&w["id"]));
+        r
+    };
+    for duty in crew {
+        let worker = &duty["worker"];
+        let change = remove(&[worker]);
+        let err = run("ready", json!([rules, start, change]), "base").unwrap_err();
+        assert!(
+            err.contains("G1") && err.contains(worker.as_str().unwrap()),
+            "{err}"
+        );
+    }
+    let first = &crew[0]["worker"];
+    let second = &crew[1]["worker"];
+    let both = remove(&[first, second]);
+    let one = remove(&[first]);
+    let request = |events: Value| {
+        schedule_core::execute(&serde_json::to_vec(&json!({
+        "schema":"aps.workshop.v1","seed":"ready","method":"base","recorded":3,"events":events
+    })).unwrap())
+    };
+    let repaired = request(json!([rules, start, both, one])).unwrap();
+    assert_eq!(repaired["missing_workers"]["G1"], json!([first]));
+    assert_eq!(repaired["valid_forecasts"], false);
+    assert!(request(json!([rules, start, one, both])).is_err());
+    assert_eq!(
+        request(json!([rules, start, both, one, rules])).unwrap()["missing_workers"],
+        json!({})
+    );
+}
+#[test]
+fn shift_handover_keeps_the_next_operator_on_the_roster() {
+    let rules = json!({"type":"rules","rules":{"labor":{},"workers":[
+        {"id":"A","skills":["Q"],"shifts":[[0,15]]},{"id":"B","skills":["Q"],"shifts":[[15,180]]}],
+        "processes":[{"code":"GAT","skill":"Q","crew":{"counts":[0,1,0],"handover":true}}]}});
+    let v = run("ready", json!([rules]), "base").unwrap();
+    let start = command(row(&v, "G1"));
+    assert_eq!(start["assigned"]["worker"], "A");
+    assert_eq!(start["assigned"]["team"]["duties"][1]["worker"], "B");
+    let mut change = rules.clone();
+    change["rules"]["workers"].as_array_mut().unwrap().pop();
+    let result = run("ready", json!([rules, start, change]), "base").unwrap_err();
+    assert!(
+        result.contains("G1") && result.contains("担当者 B"),
+        "{result}"
+    );
+}

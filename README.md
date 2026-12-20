@@ -1,6 +1,8 @@
 # OpenFactoryAPS
 
-**人別・設備別の生産計画、材料所要量、顧客納期と製造履歴　v0.24.0**
+[開発ロードマップ](docs/roadmap.md) ・ [変更履歴](CHANGELOG.md) ・ [緊急修正の設計レビュー](docs/design-review-hotfix.md) ・ [開発手順](CONTRIBUTING.md)
+
+**人別・設備別の生産計画、材料所要量、顧客納期と製造履歴　v0.24.1**
 
 Rust の計算ライブラリを単体 HTML では WebAssembly、共有版ではサーバー上の実行ファイルとして使用する。架空の線材、エピ成長、チップ化、組立、検査を1つの計画で試せる。現場導入前の試作。
 

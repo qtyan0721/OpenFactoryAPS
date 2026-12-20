@@ -168,6 +168,11 @@ class WorkshopTests(unittest.TestCase):
         self.assertEqual(self.send(start, 1, key=key).json(), committed.json())
         self.assertEqual(self.request("GET", self.url).json()["schedule"], committed.json()["schedule"])
 
+        # QA02 protects the last duty even if its time window has not started.
+        rules["workers"] = [w for w in rules["workers"] if w["id"] != duty["worker"]]
+        self.assertEqual(self.send(edit, 2, "planner").status_code, 422)
+        self.assertEqual(self.request("GET", self.url).json()["revision"], 2)
+
     def test_staff_history_is_atomic_role_checked_and_revision_bound(self):
         self.url = "/api/v1/workshops/staff"
         before = self.request("GET", self.url, who="viewer").json()
@@ -189,7 +194,8 @@ class WorkshopTests(unittest.TestCase):
         self.assertEqual(self.send(undo, 2, "planner").status_code, 422)
         redo = self.send(dict(type="redo_plan", target=1), 2, "planner").json()
         self.assertEqual(redo["schedule"], edit.json()["schedule"])
-        self.assertEqual(self.send(dict(type="rules", rules={}), 3, "publisher").status_code, 200)
+        self.assertEqual(self.send(dict(type="rules", rules={}), 3, "publisher").status_code, 422)
+        self.assertEqual(self.send(dict(type="rules", rules={"workers": rules["workers"]}), 3, "publisher").status_code, 200)
         other = dict(undo, target=4)
         self.assertEqual(self.send(other, 4, "planner").status_code, 403)
         self.assertEqual(self.send(other, 4, "other").json()["schedule"], redo["schedule"])
@@ -406,11 +412,32 @@ class WorkshopTests(unittest.TestCase):
         self.assertEqual(self.request("GET", self.url).json()["state"]["lots"]["WAF-2"]["consumed"], 0)
         self.assertEqual(self.send({**start, "assigned": assigned}, rev=1).status_code, 200)
         self.assertEqual(self.send(event, rev=1, who="planner").status_code, 409)
-        self.assertEqual(self.send(dict(type="rules", rules={}), rev=2, who="planner").status_code, 200)
+        deletion = dict(type="rules", rules={})
+        self.assertEqual(self.send(deletion, rev=2, who="planner").status_code, 422)
+        forged = dict(command=deletion, revision=2, request_id=str(uuid4()), recorded=3)
+        self.assertEqual(self.request("POST", self.url + "/commands", forged, "planner").status_code, 422)
+        still_running = self.request("GET", self.url).json()
+        self.assertEqual(still_running["revision"], 2)
+        self.assertEqual(len(still_running["journal"]), 2)
+        keep = dict(type="rules", rules={"workers":event["rules"]["workers"]})
+        self.assertEqual(self.send(keep, rev=2, who="planner").status_code, 200)
         current = self.request("GET", self.url).json()
         self.assertEqual(next(w for w in current["state"]["work"] if w["id"]=="E2")["actual"], assigned)
         original = self.request("GET", self.url+"?revision=0").json()
         self.assertIsNone(original["state"]["rules"])
+
+    def test_quality_changes_delivery_without_rewriting_history(self):
+        finish = dict(type="finish", id="Q1", at=155, counts=[dict(good=0, scrap=0, hold=1)])
+        held = self.send(finish)
+        self.assertEqual(held.status_code, 200, held.text[:300])
+        self.assertIsNone(held.json()["delivery"]["orders"]["#M101"]["eta"])
+        release = dict(type="disposition", lot="Q1-1", at=215, good=1, scrap=0, reason="再検査")
+        self.assertEqual(self.send(release, rev=1).status_code, 403)
+        released = self.send(release, rev=1, who="publisher")
+        self.assertEqual(released.status_code, 200, released.text[:300])
+        self.assertEqual(released.json()["delivery"]["orders"]["#M101"]["eta"], 215)
+        old = self.request("GET", self.url + "?revision=1", who="viewer").json()
+        self.assertIsNone(old["delivery"]["orders"]["#M101"]["eta"])
 
     def test_issue_snapshot_and_invalid_running_forecast_roll_back(self):
         self.url = "/api/v1/workshops/ready"
