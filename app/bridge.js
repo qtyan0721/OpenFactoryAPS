@@ -13,7 +13,7 @@ const EngineBridge=(()=>{
     if(!api)throw Error('製造管理には WebAssembly 版が必要です。');
     const input=new TextEncoder().encode(JSON.stringify(request));
     const addr=api.reserve_input(input.length);
-    if(!addr)throw Error('入力サイズ上限を超えました。');
+    if(!addr)throw Error('計算データが4 MiBを超えました。入力を減らしてください。履歴を開けない場合は元の記録を退避してください。');
     new Uint8Array(api.memory.buffer,addr,input.length).set(input);
     const size=api.execute(),offset=api.read_output();
     const out=JSON.parse(new TextDecoder().decode(new Uint8Array(api.memory.buffer,offset,size)));

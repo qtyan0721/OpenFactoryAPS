@@ -87,8 +87,9 @@ def install(app, connect, actor):
                 "SELECT * FROM aps_event WHERE workshop=%s AND request_id=%s", (name, body.request_id)
             ).fetchone()
             if duplicate:
-                if (duplicate["actor"] != user[0] or duplicate["command"] != body.command
-                        or duplicate["revision"] != body.revision + 1):
+                # JSONB may reorder keys. Python equality also equates true, 1 and 1.0.
+                if (duplicate["actor"] != user[0] or duplicate["revision"] != body.revision + 1
+                        or json.dumps(duplicate["command"], sort_keys=True) != json.dumps(body.command, sort_keys=True)):
                     raise HTTPException(409, "同じ要求番号に異なる登録内容が指定されています。")
                 return render(name, entries(con, name, current), body.method, user)
             if current != body.revision:
