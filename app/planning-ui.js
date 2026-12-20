@@ -261,8 +261,9 @@ function createPlanningUI({$,root,e,btn,run,getLog,role,select,tbl,empty,time,sp
     const steps=[...Planning.chain(t,model.runs)].sort((a,b)=>(a.r.a??Infinity)-(b.r.a??Infinity));
     const route=steps.map(k=>`<button data-op="pl-locate" class="${k===t?'plStep':''}" title="${e(k.w.id)}　${e(k.w.spec.name)}　${span(k.r.a,k.r.b)}" data-id="${e(k.w.id)}">${e(k.w.spec.name)}</button>`).join('');
     return `<aside class="card plSide swSummary">
-      <div class="plCustomer"><div class="swBetween"><b>製番 ${e(printed(t))}</b>${margin(o)}</div>
-      ${(o.customer||o.ticket)!==printed(t)?'<strong>'+e(o.customer||o.ticket)+'</strong>':''}
+      <div class="plCustomer"><div class="swBetween"><b>製番 ${e(w.ticket)}</b>${margin(o)}</div>
+      ${w.order&&w.order!==w.ticket?'<div>指示番号 '+e(w.order)+'</div>':''}
+      ${o.customer&&o.customer!==w.ticket?'<strong>'+e(o.customer)+'</strong>':''}
       <div class="guiDue"><span>顧客納期 <b>${time(o.due)}</b></span><span>納入見込 <b>${o.eta==null?'未定':time(o.eta)}</b></span></div></div>
       <div class="plDetails">${summary(w,r)}
       ${ui.wait?waitSummary(t):''}

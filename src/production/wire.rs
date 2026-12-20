@@ -158,6 +158,7 @@ impl State {
                 + 1
         } else {
             self.apply(Command::Master {
+                copy_conditions_from: None,
                 previous: 0,
                 spec: spec.clone(),
             })?;

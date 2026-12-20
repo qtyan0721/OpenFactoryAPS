@@ -454,3 +454,18 @@
   #dlPage .swHeading{gap:12px}
   #dlPage .dlPanel button{flex:auto}
 }
+
+/* Version scope must remain visible next to the edited fields. */
+.revHint{flex:1 0 100%;padding:10px 14px;background:#e8f4ef;color:#185b4b;border-left:3px solid #26896d;line-height:1.6}
+.revCopy,.masterInfo,.revBom,.revIssued,.revDelta{line-height:1.65}
+.masterInfo p{margin:8px 0}
+.revImpact td,.revIssued td,.revCondition{white-space:normal!important;min-width:125px;max-width:300px;overflow-wrap:anywhere}
+.revBom h3,.revImpact h3,.revDelta h3{font-size:14px;margin:16px 0 8px;color:#154666}
+.revDelta{background:#f3f7fb;border-radius:6px;margin-top:16px;padding:1px 12px 12px}
+.revDelta b,.revIssued b{color:#90520b}
+.revIssued[open]{width:min(590px,75vw);white-space:normal}
+.revBom summary,.revIssued summary{color:#075f74;cursor:pointer;font-weight:600}
+.revBom details{margin-top:14px}
+.revBom select,#catWhere{max-width:min(69vw,430px)}
+.revBom #catBomSets{width:92px}
+.revBom .swLine label{display:grid;gap:5px}

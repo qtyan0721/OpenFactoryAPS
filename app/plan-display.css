@@ -133,6 +133,7 @@
 #guiIssue :is(td,th) {text-align:left;padding:7px 10px;font-size:13px;letter-spacing:0}
 #guiIssue thead {position:sticky;top:0;background:#eef4f8;z-index:1}
 #guiIssue tbody tr {cursor:default}
+#guiIssue tbody small {display:block;color:#3c586c;font-size:12px}
 #guiIssue form {display:flex;justify-content:flex-end;gap:12px;padding:14px 24px;background:#f4f8fb;border-top:1px solid var(--line)}
 #guiIssue form button {min-width:104px;min-height:42px;font-size:15px;padding:6px 12px}
 @media(max-width:540px) {

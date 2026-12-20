@@ -4,7 +4,7 @@
 const Gantt=(()=>{
   const engine=typeof module!=='undefined'&&module.exports?require('./planning.js'):Planning;
   function skill(v,t){
-    const p=v.state.rules?.processes.find(p=>p.code===t.w.spec.code);
+    const p=(t.w.frozen_condition??engine.requirement(v.state.rules,t.w.spec.code,t.w.revision));
     if(!p?.crew)return p?.skill;
     const i=p.crew.counts.findIndex(n=>n>0);
     return i<0?null:p.crew.skills[i]||p.skill;
@@ -25,8 +25,9 @@ const Gantt=(()=>{
     return spans;
   }
   function qualified(v,t){
-    const key=skill(v,t);
-    return key?v.state.rules.workers.filter(w=>w.skills.includes(key)&&(!v.state.rules.labor||v.state.rules.labor.support||!w.profile?.support)).map(w=>w.id):[];
+    const key=skill(v,t),crew=(t.w.frozen_condition??engine.requirement(v.state.rules,t.w.spec.code,t.w.revision))?.crew;
+    const minimum=crew?.min_efficiency?.[crew.counts.findIndex(n=>n>0)]??0;
+    return key?v.state.rules.workers.filter(w=>w.skills.includes(key)&&(w.profile?.efficiency?.[key]??100)>=minimum&&(!v.state.rules.labor||v.state.rules.labor.support||!w.profile?.support)).map(w=>w.id):[];
   }
   const movable=(v,t)=>!!(t&&t.r.status==='pending'&&!t.r.locked&&!t.w.run&&v.route_lanes[t.w.id]);
   function people(v,model,visible){

@@ -19,10 +19,10 @@ def check(page):
     page.goto(HTML.as_uri())
     page.select_option("#swSeed", "demo")
     old = json.dumps([record(1, dict(type="forecast", id="E2", eta=210))])
-    page.evaluate("s=>localStorage.setItem('OpenFactoryAPS.v23.demo',s)", old)
+    page.evaluate("s=>localStorage.setItem('OpenFactoryAPS.v24.demo',s)", old)
     page.add_init_script("""const put = Storage.prototype.setItem;
         Storage.prototype.setItem = function(k,v){
-          if(k==='OpenFactoryAPS.v24.demo') throw new DOMException('Full','QuotaExceededError');
+          if(k==='OpenFactoryAPS.v25.demo') throw new DOMException('Full','QuotaExceededError');
           return put.call(this,k,v);
         };""")
     page.reload()

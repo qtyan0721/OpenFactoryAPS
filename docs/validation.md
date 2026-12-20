@@ -1,5 +1,11 @@
 # 試験記録
 
+## 0.25.0
+
+- [工程版・BOMの設計判断と回帰試験](design-review-v0.25.md)。`tests/revisions.rs` で同時併産、未着手と着手済み、MRPと正式指示、炉ラン、固定済み工具、資格と最低能率、供給元重複、共通継承を検証する。
+- `tests/masters.test.js` でガントの有資格者、版別設定の複製、変更対象、使用先と消費の区別を確認。`tests/production.test.js` は4方式のネイティブ版とWebAssembly版を比較する。
+- `python scripts/check-revisions.py` で端末保存・オフラインの試算・再読込を確認。共有版では PostgreSQL 上で未登録版・権限・同時更新と発行時の記録を検証。対象のSHAと合否は [PR #4](https://github.com/qtyan0721/OpenFactoryAPS/pull/4) に記録する。
+
 ## 0.24.1
 
 2026年12月21日、合成データで検査。対象コミット、依存環境、共有版と各OSの合否は統合PRと GitHub Actions に記録する。

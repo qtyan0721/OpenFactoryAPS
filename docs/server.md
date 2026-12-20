@@ -1,22 +1,28 @@
 # 共有版の起動と検証
 
-製造管理の12個のデータ領域と、最適化比較用の2つの例題を提供する。両画面の接続と履歴は独立している。実設備の制御は行わない。専用の試験用 PostgreSQL を使用する。
+製造管理の13個のデータ領域と、最適化比較用の2つの例題を提供する。両画面の接続と履歴は独立している。実設備の制御は行わない。専用の試験用 PostgreSQL を使用する。
+
+## 工程版と経路・BOM
+
+`/api/v1/workshops/revisions` は新旧製品の併産例。サーバー起動時にデータ領域を追加する。旧領域のイベントも同じ核で再生する。更新前にDBを退避し、サーバー・実行ファイル・単体HTMLを同じ版にそろえる。旧クライアントは版別設定や明細を扱えない。
+
+`rules.processes[].revision` とマスタの `copy_conditions_from` は [版管理仕様](revisions.md) を参照。計画担当または管理担当が、最新の更新番号と要求IDを指定して登録する。未登録版は422、権限不足は403、古い更新番号は409。再取得して影響を再確認する。更新番号と工程版番号は異なる。
 
 ## 工程別人員と費用の比較
 
-`/api/v1/workshops/workforce` を追加。共有前にデータを退避し、全クライアントとサーバーを v0.24 にそろえる。人員案と勤務交換の比較は端末で試算し、採用した `rules` だけを計画権限で送る。`rules.labor`、`workers[].profile`、`processes[].crew` の意味は [人員ガイド](workforce.md) と [入力例](../examples/workforce.json) を参照。応答の `workforce` には通常時間分・残業時間分の費用、延べ人分、遅延・遊休・稼働が含まれる。すべての閲覧権限で単価を取得できるため、試行用の匿名ID・標準単価を使用する。
+`/api/v1/workshops/workforce` を追加。共有前にデータを退避し、全クライアントとサーバーを v0.25 にそろえる。人員案と勤務交換の比較は端末で試算し、採用した `rules` だけを計画権限で送る。`rules.labor`、`workers[].profile`、`processes[].crew` の意味は [人員ガイド](workforce.md) と [入力例](../examples/workforce.json) を参照。応答の `workforce` には通常時間分・残業時間分の費用、延べ人分、遅延・遊休・稼働が含まれる。すべての閲覧権限で単価を取得できるため、試行用の匿名ID・標準単価を使用する。
 
 着手時の `assigned` は区分別の `team` を含む。`issue` の各割付にも同じ情報を含める。サーバーは計算方式と開始時点の計画を再照合する。従来の5項目だけを送る旧クライアントで人員設定済み計画を操作しない。`start` と `start_run` の送信上限は作業者の引継ぎを含め192,000バイト。
 
 ## 人別ガントと変更の取り消し
 
-`/api/v1/workshops/staff` は [人員配置・勤務帯サンプル](gantt.md) の領域。更新前にデータを退避し、サーバーと全端末を v0.24 にそろえる。人別の勤務・不在は `rules.workers`、個別指定は `rules.overrides[].worker`、表示用の勤務外区間は `worker_closed`。設備別と人別は同じ割付結果を使う。
+`/api/v1/workshops/staff` は [人員配置・勤務帯サンプル](gantt.md) の領域。更新前にデータを退避し、サーバーと全端末を v0.25 にそろえる。人別の勤務・不在は `rules.workers`、個別指定は `rules.overrides[].worker`、表示用の勤務外区間は `worker_closed`。設備別と人別は同じ割付結果を使う。
 
 `plan_history.undo` と `plan_history.redo` は次に操作できる元の `rules` の更新番号（1起算）。対象がなければ null。例として `{"type":"undo_plan","target":1}` を command に入れ、現在の revision と新しい request_id を送る。やり直しは `redo_plan`。計画担当は元の変更が自分のとき、管理・確定担当は他者分も操作できる。サーバーは権限と版を検査し、Rust が履歴の順序と取り消せる範囲を再検証する。操作ごとに履歴を1件追加し、既存イベントは削除しない。
 
 ## 生産計画と納期回復
 
-`/api/v1/workshops/dispatch` が8製番の共有用サンプル。追加の行は起動時に登録する。更新前にDBを退避し、サーバーと端末を v0.24 にそろえる。画面の試算は取得した履歴と同じ計算方式を使い、端末内の WebAssembly で行う。反映時に `rules` または `mrp_rebind` を1件送る。サーバーは版、権限、設備の適合性と材料予約を再検証する。対象設備は `route_lanes`、指定は `state.rules.overrides[].lane`。表示方法は共有データに含めない。[納期回復案の使い方](planning.md) も参照。
+`/api/v1/workshops/dispatch` が8製番の共有用サンプル。追加の行は起動時に登録する。更新前にDBを退避し、サーバーと端末を v0.25 にそろえる。画面の試算は取得した履歴と同じ計算方式を使い、端末内の WebAssembly で行う。反映時に `rules` または `mrp_rebind` を1件送る。サーバーは版、権限、設備の適合性と材料予約を再検証する。対象設備は `route_lanes`、指定は `state.rules.overrides[].lane`。表示方法は共有データに含めない。[納期回復案の使い方](planning.md) も参照。
 
 ## 入荷時刻と納入見込み
 
@@ -72,7 +78,7 @@ export APS_USERS="$(.venv/bin/python -c 'import json,secrets; print(json.dumps({
 
 ## 材料所要量の共有
 
-`/api/v1/workshops/mrp` がハーネスの架空の例。全領域で利用できる。更新前に記録を退避し、クライアントとサーバーを v0.24 にそろえる。起動時にサンプル用の行を追加する。画面の試算は端末の WebAssembly に `mrp_preview` として渡す。試算は履歴に保存されない。保存時は Rust が再検証する。結果は `mrp.items`、保存済み条件と入荷記録は `state.mrp` にある。
+`/api/v1/workshops/mrp` がハーネスの架空の例。全領域で利用できる。更新前に記録を退避し、クライアントとサーバーを v0.25 にそろえる。起動時にサンプル用の行を追加する。画面の試算は端末の WebAssembly に `mrp_preview` として渡す。試算は履歴に保存されない。保存時は Rust が再検証する。結果は `mrp.items`、保存済み条件と入荷記録は `state.mrp` にある。
 
 |操作|内容|担当|
 |---|---|---|
@@ -90,7 +96,7 @@ export APS_USERS="$(.venv/bin/python -c 'import json,secrets; print(json.dumps({
 
 ## 線材の取り合わせの共有
 
-サーバーとクライアントを v0.24 にそろえ、更新前にデータの退避と履歴再生を確認する。起動時に `/api/v1/workshops/cutting` の試験領域を追加する。新機能は他の領域でも使用できる。試算は画面側の WebAssembly で履歴を再生し、[試算例](../examples/cutting.json) と同じ `cut_preview` で行う。試算専用の HTTP API は使用しない。
+サーバーとクライアントを v0.25 にそろえ、更新前にデータの退避と履歴再生を確認する。起動時に `/api/v1/workshops/cutting` の試験領域を追加する。新機能は他の領域でも使用できる。試算は画面側の WebAssembly で履歴を再生し、[試算例](../examples/cutting.json) と同じ `cut_preview` で行う。試算専用の HTTP API は使用しない。
 
 - 計画担当と確定権限者は `cut_plan` に採用案の `plan` をそのまま渡す。方法は外側の `method` と一致させる。サーバーは版と権限を確認し、Rust で入力の残長、注文、本数、作業と割付を再検査する。一部だけの登録は行わない。
 - 同権限で `{"type":"cancel_cuts","id":"NEST1"}` を送ると未着手分を一括取消する。着手と完了は通常の作業コマンドで扱う。詳細は [操作手順](cutting.md) を参照。

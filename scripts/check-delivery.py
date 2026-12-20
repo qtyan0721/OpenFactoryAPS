@@ -28,7 +28,7 @@ def check(page, width):
         assert not page.locator("#swMessage.swAlert").count(), page.inner_text("#swMessage")
 
     def log():
-        return page.evaluate("JSON.parse(localStorage.getItem('OpenFactoryAPS.v24.delivery')||'[]')")
+        return page.evaluate("JSON.parse(localStorage.getItem('OpenFactoryAPS.v25.delivery')||'[]')")
 
     def result():
         return page.inner_text("#dlResult")

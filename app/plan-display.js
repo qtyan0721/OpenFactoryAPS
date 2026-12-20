@@ -38,8 +38,10 @@ const PlanDisplay=(()=>{
     const byId=new Map(state.work.map(w=>[w.id,w]));
     const row=(r,group)=>{
       const w=byId.get(r.id);
-      return '<tr><td>'+group+'</td><th scope="row">'+e(r.id)+'</th><td>'+e(w.order||w.ticket)+'</td>'+
-        '<td>'+e(w.spec.name)+'</td><td>'+e(lanes[r.lane])+'</td><td>'+span(r.a,r.b)+'</td></tr>';
+      const order=w.order&&w.order!==w.ticket?'<small>指示番号 '+e(w.order)+'</small>':'';
+      const process=e(w.spec.name)+'<small>'+e(w.spec.code)+' 第'+e(w.revision)+'版</small>';
+      return '<tr><td>'+group+'</td><th scope="row">'+e(r.id)+'</th><td>'+e(w.ticket)+order+'</td>'+
+        '<td>'+process+'</td><td>'+e(lanes[r.lane])+'</td><td>'+span(r.a,r.b)+'</td></tr>';
     };
     const filtered=outside.length>0;
     dialog.innerHTML=`
@@ -56,7 +58,7 @@ const PlanDisplay=(()=>{
         <details ${filtered?'open':''}>
           <summary>確定対象の一覧（全${total}件）</summary>
           <div class="guiList" role="region" aria-label="確定する作業" tabindex="0">
-            <table><thead><tr><th>絞り込み</th><th>作業</th><th>製番</th><th>工程</th><th>設備</th><th>開始 ～ 終了</th></tr></thead>
+            <table><thead><tr><th>絞り込み</th><th>作業</th><th>製番</th><th>工程・版</th><th>設備</th><th>開始 ～ 終了</th></tr></thead>
             <tbody>${outside.map(r=>row(r,'不一致')).join('')}${inside.map(r=>row(r,'一致')).join('')}</tbody></table>
           </div>
         </details>

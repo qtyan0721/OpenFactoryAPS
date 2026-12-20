@@ -54,7 +54,7 @@ struct Day {
     day: u64,
     shifts: Vec<Period>,
 }
-#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
 #[serde(default, deny_unknown_fields)]
 pub(super) struct Crew {
     load: u64,
@@ -63,6 +63,13 @@ pub(super) struct Crew {
     skills: [Option<String>; 3],
     monitor: bool,
     handover: bool,
+    #[serde(skip_serializing_if = "no_minimum")]
+    min_efficiency: [u64; 3],
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    fixed_time: bool,
+}
+fn no_minimum(limits: &[u64; 3]) -> bool {
+    limits == &[0; 3]
 }
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -141,11 +148,12 @@ impl Requirement {
             .and_then(|c| c.skills[k].as_ref())
             .or(self.skill.as_ref())
     }
-    pub(super) fn lead_skill(&self) -> Option<&String> {
+    pub(super) fn lead_skill(&self) -> Option<(&String, u64)> {
         if let Some(c) = &self.crew {
-            self.skill_at(c.counts.iter().position(|&n| n > 0)?)
+            let k = c.counts.iter().position(|&n| n > 0)?;
+            Some((self.skill_at(k)?, c.min_efficiency[k]))
         } else {
-            self.skill.as_ref()
+            Some((self.skill.as_ref()?, 0))
         }
     }
 }
@@ -199,7 +207,7 @@ impl Worker {
     fn extra(&self) -> &[Period] {
         self.profile.as_ref().map_or(&[], |p| p.extra.as_slice())
     }
-    fn speed(&self, k: &str) -> u64 {
+    pub(super) fn speed(&self, k: &str) -> u64 {
         self.profile
             .as_ref()
             .and_then(|p| p.efficiency.get(k))
@@ -242,7 +250,11 @@ impl Rules {
                 self.processes.iter().all(|p| p.crew.is_none())
                     && self.workers.iter().all(|w| w.profile.is_none())
                     && !state.work.iter().any(|w| {
-                        w.end.is_none() && w.actual.as_ref().is_some_and(|a| a.team.is_some())
+                        w.end.is_none()
+                            && (w.actual.as_ref().is_some_and(|a| a.team.is_some())
+                                || w.frozen_condition
+                                    .as_ref()
+                                    .is_some_and(|p| p.crew.is_some()))
                     }),
                 "工程別の人員設定または着手中の人員計画があります",
             );
@@ -291,6 +303,13 @@ impl Rules {
         }
         for p in &self.processes {
             if let Some(c) = &p.crew {
+                check(
+                    (0..3).all(|k| {
+                        c.min_efficiency[k] == 0
+                            || (c.counts[k] > 0 && (25..=400).contains(&c.min_efficiency[k]))
+                    }),
+                    "最低能率は0（指定なし）または25〜400%で設定し、無人の区分は0にしてください",
+                )?;
                 check(c.load<=720&&c.unload<=720&&c.counts.iter().all(|&n|n<=8)
                     &&(0..3).all(|k|c.skills[k].as_deref().is_none_or(ident)&&(c.counts[k]==0||p.skill_at(k).is_some()))
                     &&(!c.monitor||c.counts[1]==1)&&(!c.handover||c.counts[1]>0)
