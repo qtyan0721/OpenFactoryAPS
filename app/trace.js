@@ -5,15 +5,16 @@ const Genealogy=(()=>{
   const kinds={gather:'集合',separate:'解束',split:'分割・切断',assemble:'組立',process:'加工',inspect:'検査',dice:'チップ化'};
   function walk(state,root,forward,includePlan=false){
     if(!Object.hasOwn(state.lots,root))throw Error('ロットがありません。');
-    const queue=[{key:root,channel:null,depth:0}],visited=new Set(),edges=[];
+    const queue=[{key:root,channel:null,ports:[],depth:0}],visited=new Set(),edges=[];
     const work=new Map(state.work.map(w=>[w.id,w]));
     const consumers=new Map();
+    const returns=new Set(Object.values(state.tracking?.owner||{}));
     for(const w of state.work)for(const input of w.inputs){
       if(!consumers.has(input))consumers.set(input,[]);
       consumers.get(input).push(w);
     }
     while(queue.length){
-      const {key,channel,depth}=queue.shift(),tag=key+':'+channel;
+      const {key,channel,ports,depth}=queue.shift(),tag=key+':'+channel+':'+ports.join(',');
       if(visited.has(tag))continue;
       visited.add(tag);
       const lot=state.lots[key];
@@ -23,13 +24,18 @@ const Genealogy=(()=>{
         const children=forward?w.outputs:w.inputs;
         const filter=forward?'separate':'gather';
         const remember=forward?'gather':'separate';
+        const pack=forward?(w.spec.kind==='assemble'&&returns.has(w.id)):w.spec.kind==='dismantle';
+        const unpack=w.spec.kind===(forward?'dismantle':'assemble');
         const part=forward?w.inputs.indexOf(key):lot.port;
         for(const [i,other] of children.entries()){
           if(w.spec.kind===filter&&channel!==null&&i!==channel)continue;
+          if(unpack&&ports.length&&ports.at(-1)!==i)continue;
           const from=forward?key:other,to=forward?other:key;
           const input=w.inputs.indexOf(from),output=w.outputs.indexOf(to);
           edges.push({from,to,w,depth:depth+1,input,output});
-          queue.push({key:other,channel:w.spec.kind===remember?part:null,depth:depth+1});
+          const next=w.spec.kind===remember?part:w.spec.kind===filter?null:channel;
+          const path=pack?[...ports,part]:unpack?ports.slice(0,-1):ports;
+          queue.push({key:other,channel:next,ports:path,depth:depth+1});
         }
       }
     }

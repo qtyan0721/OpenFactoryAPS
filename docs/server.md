@@ -1,6 +1,6 @@
 # 共有版の起動と検証
 
-製造管理の3つのデータ領域と、最適化比較用の2つの例題を提供する。両画面の接続と履歴は独立している。実設備の制御は行わない。専用の試験用 PostgreSQL を使用する。
+製造管理の4つのデータ領域と、最適化比較用の2つの例題を提供する。両画面の接続と履歴は独立している。実設備の制御は行わない。専用の試験用 PostgreSQL を使用する。
 
 ## 1. ビルド
 
@@ -52,14 +52,27 @@ export APS_USERS="$(.venv/bin/python -c 'import json,secrets; print(json.dumps({
 
 ## 製造管理 API
 
-- `GET /api/v1/workshops/{name}?method=base` で計画と履歴を取得する。name は demo、ready、blank。任意の `revision` で過去の更新番号までを再生する。method は base、ga、sa、mix。
+- `GET /api/v1/workshops/{name}?method=base` で計画と履歴を取得する。name は demo、ready、blank、line（線材と組立の例）。任意の `revision` で過去の更新番号までを再生する。method は base、ga、sa、mix。
 - `POST /api/v1/workshops/{name}/commands` の JSON は `revision`、操作ごとの UUID `request_id`、`method`、`command`。操作の例は [再計画入力](../examples/replan.json) の events を参照する。確定操作では command.method と method を一致させる。
 - `aps_workshop` の対象行をロックし、権限・版・要求IDを確認する。`aps_event` の追加、Rust による全件の再検証、版の増加を同一トランザクションで処理する。古い版は 409。入力の不整合は 422。重複した同一要求は再登録せず現在の版を返す。
 - 試作段階では各版が初期例と計算アルゴリズムに依存する。アプリと DB の版を一緒に管理し、更新前に控えを取る。別版への移行や監査用の改ざん防止は未実装。
 
+### 線材管理と個体組立
+
+[操作手順](tracking.md) と [入力例](../examples/line.json) を参照。`line` では初回組立までが初期状態となる。`blank` で同じ履歴を再現する場合は入力例の events を使う。
+
+|権限|操作|検査内容|
+|---|---|---|
+|planner|`register_coil`|受入ロット `lot` が未消費の mm 材であることと、先頭座標 `origin` を検査する。|
+|planner|`unit_rule`|組立工程の `code` と `revision` に対し、分解時間 `minutes` と位置別の代替品 `substitutes` を登録する。位置 `port` は1から。1件192,000バイトまで。|
+|planner|`unit_order`|`order` に `serial`、`action`、`id`、`due`、`inputs`、`reason` を指定する。分解 `disassemble` は空の投入配列、再組立 `rebuild` は位置順の投入ロット配列とする。|
+|operator|`start`、`finish`|現行ロット、引当、座標、代替条件と回収数量を検査する。分解後の回収ロットは位置ごとに判定する。|
+
+`publisher` は上記全操作と保留品の判定を行える。着手時の `offsets` は追跡対象の投入ロットIDと、ロット先頭から既に消費された長さ（mm）の対応表。元巻の絶対座標とは異なる。初回組立時は `serial` を指定し、代替品を使用する場合は `reason` も必要。`state.tracking` に長さ、投入区間、切断ロス、取付位置と個体別の履歴を返す。旧式のExcelひな形には刃幅の欄がない。必要な場合は「工程マスタ」で設定する。
+
 ### 炉ラン
 
-[操作手順](furnace.md) と [登録例](../examples/furnace.json) を参照。クライアントとサーバーをともに v0.12 に更新する。
+[操作手順](furnace.md) と [登録例](../examples/furnace.json) を参照。クライアントとサーバーをともに v0.15 に更新する。
 
 |権限|操作|検査内容|
 |---|---|---|

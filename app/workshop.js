@@ -5,8 +5,8 @@ const $=id=>document.getElementById(id),root=$('workshop');
 const {kinds,walk}=Genealogy;
 const stateNames={pending:'未着手',running:'着手中',done:'完了',blocked:'未割付'};
 const roles={operator:'現場',viewer:'閲覧',planner:'計画担当',publisher:'管理・確定'};
-const eventNames={furnace_recipe:'炉レシピ改訂',load_run:'ラン編成',unload_run:'ラン解除',start_run:'ラン着手',forecast_run:'ラン見込',finish_run:'ラン完了',rules:'計画条件',import:'一括登録',disposition:'保留品判定',master:'工程改訂',plan:'作業追加',start:'着手',finish:'完了',forecast:'見込変更',revise:'作業変更',receive:'材料受入',cancel:'作業取消',issue:'計画確定'};
-const nav={board:'生産計画',capacity:'計画条件',runs:'炉ラン',loads:'日別負荷',catalog:'品目・設備',master:'工程マスタ',routes:'経路・BOM',orders:'製造指示',work:'作業・実績',trace:'製造履歴',excel:'Excel取込',log:'更新履歴'};
+const eventNames={register_coil:'元巻登録',unit_rule:'個体管理の設定',unit_order:'分解・再組立指示',furnace_recipe:'炉レシピ改訂',load_run:'ラン編成',unload_run:'ラン解除',start_run:'ラン着手',forecast_run:'ラン見込',finish_run:'ラン完了',rules:'計画条件',import:'一括登録',disposition:'保留品判定',master:'工程改訂',plan:'作業追加',start:'着手',finish:'完了',forecast:'見込変更',revise:'作業変更',receive:'材料受入',cancel:'作業取消',issue:'計画確定'};
+const nav={board:'生産計画',capacity:'計画条件',wires:'線材管理',units:'個体組立',runs:'炉ラン',loads:'日別負荷',catalog:'品目・設備',master:'工程マスタ',routes:'経路・BOM',orders:'製造指示',work:'作業・実績',trace:'製造履歴',excel:'Excel取込',log:'更新履歴'};
 const engines={base:'登録順',ga:'遺伝的アルゴリズム',sa:'焼きなまし法',mix:'GA → SA'};
 const e=v=>String(v??'').replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x]));
 const options=(pairs,sel)=>pairs.map(([k,v])=>`<option value="${e(k)}" ${String(k)===String(sel)?'selected':''}>${e(v)}</option>`).join('');
@@ -42,7 +42,7 @@ const canAct=()=>['publisher','operator'].includes(role());
 const masterList=()=>Object.keys(state.masters);
 const byId=id=>state.work.find(w=>w.id===id);
 const rowFor=id=>rows.find(w=>w.id===id);
-const localKey=()=> 'OpenFactoryAPS.v12.'+seed;
+const localKey=()=> 'OpenFactoryAPS.v15.'+seed;
 const num=f=>{const x=f.value.trim();if(!/^\d+$/.test(x)||!Number.isSafeInteger(+x))throw Error('数量と分数には整数を指定してください。');return +x;};
 function announce(text,bad=false){
   $('swMessage').textContent=text;
@@ -54,7 +54,7 @@ function readLocal(){
   let old=null;
   try{
     storedRaw=localStorage.getItem(localKey());
-    if(storedRaw===null)old=localStorage.getItem('OpenFactoryAPS.v11.'+seed)??localStorage.getItem('OpenFactoryAPS.v10.'+seed)??localStorage.getItem('OpenFactoryAPS.v09.'+seed);
+    if(storedRaw===null)old=localStorage.getItem('OpenFactoryAPS.v12.'+seed)??localStorage.getItem('OpenFactoryAPS.v11.'+seed)??localStorage.getItem('OpenFactoryAPS.v10.'+seed)??localStorage.getItem('OpenFactoryAPS.v09.'+seed);
   }catch{storageOK=false;storedRaw=null;}
   if(old!==null){
     const records=JSON.parse(old);
@@ -75,9 +75,9 @@ async function remote(command){
   return value;
 }
 function load(value){
-  catalogUI.reset();capacityUI.reset();runUI.reset();
+  catalogUI.reset();capacityUI.reset();runUI.reset();trackingUI.reset();
   if(!token&&storageOK){
-    try{ localStorage.setItem('OpenFactoryAPS.v12.selected',seed); }catch{storageOK=false;}
+    try{ localStorage.setItem('OpenFactoryAPS.v15.selected',seed); }catch{storageOK=false;}
   }
   data=value;state=value.state;rows=value.schedule;lanes=value.lanes;
   if(!byId(workId))workId=state.work[0]?.id||'';
@@ -106,7 +106,7 @@ async function save(command,msg,after=()=>{}){
   load(value);after();render();announce(msg+(!token&&!storageOK?'　保存先を利用できないため、閉じる前に記録を保存してください。':''));
 }
 function top(){
-  const seeds={demo:'実績入りサンプル',ready:'着手前サンプル',blank:'新規データ'};
+  const seeds={demo:'実績入りサンプル',ready:'着手前サンプル',line:'線材・組立サンプル',blank:'新規データ'};
   const last=token?'共有 '+e(data.actor)+' ・ '+roles[data.role]:migrationReadOnly?'旧版の記録を読取専用で表示中　容量不足のため記録を保存してください':storageOK?'この端末に保存':'一時保存のみ';
   $('swNav').innerHTML=Object.entries(nav).map(([k,t])=>btn('tab',t,k,page===k?'picked':'')).join('')+
     btn('legacy','最適化の比較 ↗','','swOther');
@@ -122,7 +122,7 @@ function render(){
   top();
   announce('');
   catalogUI.invalidate();runUI.invalidate();
-  $('swContent').innerHTML=({ ...catalogUI.views,board,runs:runUI.view,capacity:capacityUI.view,loads:loadView,master:masterView,work:workView,trace:traceView,log:logView})[page]();
+  $('swContent').innerHTML=({ ...catalogUI.views,board,wires:trackingUI.wires,units:trackingUI.assemblies,runs:runUI.view,capacity:capacityUI.view,loads:loadView,master:masterView,work:workView,trace:traceView,log:logView})[page]();
   $('catNames').innerHTML=Object.values(state.catalog.items).map(i=>`<option value="${e(i.name)}">${e(i.code)}　${e(i.unit)}</option>`).join('');
   catalogUI.updateReferences();capacityUI.afterRender();
 }
@@ -242,8 +242,8 @@ function workTable(){
 const units=['mm','個','枚','本','台','組'].map(u=>[u,u]);
 const rules={
   gather:'同じ長さの線を2本以上投入します。束の長さは芯線1本の長さと同じです。',
-  separate:'元の集合工程と同じ順序、品目、長さで芯線を出力します。',
-  split:'1つのロットを複数に分けます。すべて同じ単位で、投入と出力の合計を一致させます。',
+  separate:'切断後も元の集合と同じ順序・品目で、投入した束と等長の芯線を出力します。',
+  split:'1つのロットを複数に分けます。すべて同じ単位で、刃幅分を含めて投入と出力を一致させます。',
   assemble:'2種類以上の投入欄に、各部品の使用量を指定します。完成品の出力は1つです。',
   process:'1品目を加工します。投入と出力の単位、数量を一致させます。',
   inspect:'1品目を検査します。良品・保留・不良の内訳は完了時に入力します。',
@@ -282,6 +282,7 @@ function masterView(){
     <div class="swFields">${input('swCode','工程コード',fresh?'':spec.code,'text',fresh?'maxlength="32"':'readonly')}
     ${input('swName','工程名',spec.name,'text','maxlength="48"')}${select('swKind','工程種別',Object.entries(kinds),spec.kind)}
     ${select('swLane','使用設備',lanes.map((v,i)=>[i,v]),spec.lane)}${input('swDuration','標準時間（分）',spec.minutes,'number','min="1" max="720"')}</div>
+    <div id="swSaw" ${spec.kind==='split'?'':'hidden'}>${input('swKerf','切断1回の刃幅（mm）',spec.kerf||0,'number','min="0"')}<p>投入長 ＝ 出力の合計 ＋ 刃幅 ×（出力数 − 1）。残材も出力に含めます。刃幅がある場合は座標管理を有効にします。</p></div>
     <p id="swRule" class="swHint">${rules[spec.kind]}</p>
     <div class="swPorts">${portEditor('swIn','投入品目',spec.inputs)}${portEditor('swOut','出力品目',spec.outputs)}</div>
     <p>${codeHelp}　数量は正の整数です。標準時間は1作業当たりの分数です。</p>
@@ -312,13 +313,13 @@ function needs(w,code,rev){
   const idx=w?state.work.indexOf(w):Infinity;
   const choices=s.inputs.map((p,i)=>{
     const list=Object.values(state.lots).filter(l=>{
-      if(l.material.item!==p.item||l.material.unit!==p.unit)return false;
+      if((l.material.item!==p.item&&!trackingUI.eligible(code,rev,i,l.material.item))||l.material.unit!==p.unit)return false;
       if(l.producer&&state.work.indexOf(byId(l.producer))>=idx)return false;
       const old=w?.inputs.indexOf(l.id)??-1;
       return capacity(l)+(old===-1?0:w.spec.inputs[old].qty)>=p.qty;
     });
     return select('swNeed'+i,'投入 '+(i+1)+'　'+p.item+' '+fmt(p.qty)+p.unit,
-      [['',list.length?'ロットを選択':'残量のある候補がありません'],...list.map(l=>[l.id,l.id+(l.counts?'　入庫済':'　予定')])],w?.inputs[i]||'');
+      [['',list.length?'ロットを選択':'残量のある候補がありません'],...list.map(l=>[l.id,l.id+(l.material.item!==p.item?'　代替 '+l.material.item:'')+(l.counts?'　入庫済':'　予定')])],w?.inputs[i]||'');
   }).join('');
   return `<div class="swHint">${e(s.name)}　／　${e(lanes[s.lane])}　／　${s.minutes} 分</div>
     <div class="swFields">${choices}</div><p>出力予定　${s.outputs.map(portName).join('　／　')}</p>`;
@@ -330,6 +331,11 @@ function receiptForm(){
     <div class="swLine swBlock">${btn('receive','受入を登録','','primary')+btn('back','戻る')}</div>`;
 }
 function countTable(w,edit){
+  if(edit&&w.spec.kind==='dismantle'){
+    return '<p>各位置の回収品を判定してください。線材は全長で判定します。判定待ちの部品は保留にします。</p>'+
+      tbl(['位置','回収ロット','回収品','判定'],w.outputs.map((k,i)=>`<tr><td>${i+1}</td><td>${jumpLot(k)}</td><td>${portName(w.spec.outputs[i])}</td>
+        <td>${select('trGrade'+i,'位置 '+(i+1),[['','判定を選択'],['good','良品'],['hold','保留'],['scrap','不良']],'')}</td></tr>`).join(''));
+  }
   return tbl(['ロット','品目','予定数','良品','保留','不良'],w.outputs.map((id,i)=>{
     const l=state.lots[id],m=l.material;
     const cells=['good','hold','scrap'].map((key,j)=>edit?`<td><input type="number" id="sw${key}${i}" value="${j?0:m.qty}" aria-label="${id} ${['良品','保留','不良'][j]}" min="0" max="${m.qty}"></td>`:`<td>${fmt(l.counts[key])}</td>`).join('');
@@ -352,13 +358,13 @@ function actuals(w,r){
     const waiting=w.inputs.filter(key=>!state.lots[key].counts);
     form=`<h2>作業を開始</h2>
     ${waiting.length?'<p>前工程の完了待ち　'+waiting.map(jumpLot).join(' ')+'</p>':''}
-    <div class="swLine swBlock">${timeInput('swAt','実績開始',r.a??state.clock)}${btn('start','着手を登録','','primary',!canAct()||!!waiting.length||r.status==='blocked')}</div>
+    <div class="swLine swBlock">${trackingUI.startFields(w)}</div><div class='swLine swBlock'>${timeInput('swAt','実績開始',r.a??state.clock)}${btn('start','着手を登録','','primary',!canAct()||!!waiting.length||r.status==='blocked')}</div>
     <p>${timeHelp}　着手時に材料を消費し、使用する工程版を固定します。
       ${state.rules?'開始下限、設備・担当・治工具と段取りを照合します。':'旧版互換のため開始下限は計画だけに使います。計画条件を保存すると着手時にも適用します。'}</p>
-    <div class="swLine swBlock">${btn('revise','版・投入元・時刻を変更','','',!canPlan()||r.locked)}
+    <div class="swLine swBlock">${btn('revise','版・投入元・時刻を変更','','',!canPlan()||r.locked||!!trackingUI.serial(w.id))}
     ${btn('cancel','作業取消','','swDanger',!canPlan()||r.locked||w.outputs.some(id=>state.lots[id].reserved))}</div>`;
   }
-  return `<div class="swSummary">${summary(w,r)}</div><div class="swDivider">${form}</div>`;
+  return `<div class="swSummary">${summary(w,r)}</div><div class="swDivider">${trackingUI.workLinks(w)}${form}</div>`;
 }
 function workView(){
   const w=byId(workId);
@@ -374,7 +380,7 @@ function historyTable(forward){
   if(!edges.length)return empty(forward?'該当する後工程はありません。':'該当する前工程はありません。');
   return tbl(['段','投入ロット','投入品目・数量','作業','工程と版','出力ロット','出力予定数','良品数','状態','実績・見込'],edges.map(({from,to,w,input,output,depth})=>{
     const r=rowFor(w.id),lot=state.lots[to];
-    return `<tr><td>${depth}</td><td>${jumpLot(from)}</td><td>${portName(w.spec.inputs[input])}</td>
+    return `<tr><td>${depth}</td><td>${jumpLot(from)}</td><td>${portName({...w.spec.inputs[input],item:state.lots[from].material.item})}${state.lots[from].material.item===w.spec.inputs[input].item?'':'<br><small>代替 ／ 標準 '+e(w.spec.inputs[input].item)+'</small>'}</td>
       <td>${workLink(w.id)}${runUI.inline(w)}</td><td>${e(w.spec.name)} v${w.revision}</td><td>${jumpLot(to)}</td><td>${amount(w.spec.outputs[output])}</td>
       <td>${fmt(lot.counts?.good)}</td><td>${tag(r.status)}</td><td>${span(r.a,r.b)}</td></tr>`;
   }).join(''));
@@ -400,7 +406,7 @@ function traceView(){
   const info=[['良品',counts?.good],['保留',counts?.hold],['不良',counts?.scrap],['消費済',lot.consumed],['未消費の予約',lot.reserved-lot.consumed],['予約可能',Math.max(0,capacity(lot))]];
   return head+`<section class="card swPad"><div class="swBetween"><h2>${lot.id}　${portName(lot.material)}</h2>
     <span>${lot.producer?'出力元　'+workLink(lot.producer):'受入材料'}　${runUI.isMonitor(lot)?'監視用・予約対象外':!counts?'未完成':capacity(lot)<0?'良品不足':'入庫済'}</span></div>
-    ${runUI.lotLinks(lot.id)}<div class="swLine swBlock">${info.map(([k,v])=>`<span>${k}　<b>${fmt(v)} ${lot.material.unit}</b></span>`).join('　')}</div>
+    ${trackingUI.lotLinks(lot.id)}${runUI.lotLinks(lot.id)}<div class="swLine swBlock">${info.map(([k,v])=>`<span>${k}　<b>${fmt(v)} ${lot.material.unit}</b></span>`).join('　')}</div>
     <p>未完成分は予定数で予約します。複数の経路で同じ出力ロットを表示する場合、数量は重複して集計しないでください。</p>${decisionForm(lot)}</section>
     <section class="card swBlock"><h2 class="swPad">前工程　｜　どこから作ったか</h2>${historyTable(false)}</section>
     <section class="card swBlock"><h2 class="swPad">後工程　｜　どこで使ったか</h2>${historyTable(true)}</section>
@@ -416,11 +422,12 @@ function logView(){
   return title+'<div class="card">'+tbl(['更新','登録日時','担当','操作','対象','内容'],list.map(v=>{
     const c=v.command;
     return `<tr><td>${e(v.revision)}</td><td>${e(new Date(v.recorded_at).toLocaleString('ja-JP'))}</td><td>${e(v.actor)}</td>
-      <td>${e(eventNames[c.type])}</td><td>${e(c.id??c.lot??c.run?.id??c.spec?.code??(c.batch?Object.values(c.batch).reduce((n,rows)=>n+rows.length,0)+' 件':engines[c.method]))}</td>
+      <td>${e(eventNames[c.type])}</td><td>${e(c.id??c.lot??c.order?.serial??c.rule?.code??c.run?.id??c.spec?.code??(c.batch?Object.values(c.batch).reduce((n,rows)=>n+rows.length,0)+' 件':engines[c.method]))}</td>
       <td><details><summary>登録内容</summary><pre>${e(JSON.stringify(c,null,2))}</pre></details></td></tr>`;
   }).join(''))+'</div>';
 }
 function openPage(p){
+  if(page!==p)trackingUI.reset();
   page=p;mode='edit';version=0;selectedRev=0;selectedCode='';render();window.scrollTo(0,0);
 }
 function backup(){
@@ -450,6 +457,7 @@ async function action(b){
     if(!confirm('未保存の計画条件を破棄して移動しますか？'))return;
     capacityUI.reset();render();
   }
+  if(op.startsWith('tr-'))return trackingUI.action(op.slice(3),id);
   if(op.startsWith('fr-'))return runUI.action(op.slice(3),id);
   if(op.startsWith('cat-'))return catalogUI.action(op.slice(4),id,b);
   const w=byId(workId);
@@ -487,6 +495,7 @@ async function action(b){
       const code=text('swCode'),previous=state.masters[code]?.length||0;
       if(previous&&(mode!=='edit'||masterCode!==code))throw Error('同じ工程コードが登録済みです。');
       const spec={code,name:text('swName'),kind:text('swKind'),lane:num($('swLane')),minutes:num($('swDuration')),inputs:readPorts('swIn'),outputs:readPorts('swOut')};
+      if(spec.kind==='split'&&num($('swKerf')))spec.kerf=num($('swKerf'));
       return save({type:'master',previous,spec},code+' の第 '+(previous+1)+' 版を登録しました。既存作業の版はそのままです。',()=>{masterCode=code;mode='edit';version=0;});
     }
     case 'back':mode='edit';return render();
@@ -518,19 +527,32 @@ async function action(b){
     case 'start':{
       const {lane,worker,tool,setup,family}=rowFor(w.id);
       const cmd={type:'start',id:w.id,at:parseTime('swAt')};
+      trackingUI.start(cmd,w);
       if(state.rules){cmd.assigned={lane,worker,tool,setup,family};cmd.method=method;}
       return save(cmd,w.id+' に着手し、投入ロットを消費しました。');
     }
     case 'forecast':return save({type:'forecast',id:w.id,eta:parseTime('swEta')},'完了見込を更新し、残りの作業を再計算しました。',()=>{page='board';});
     case 'finish':{
+      if(w.spec.kind==='dismantle'){
+        const names={good:'良品',hold:'保留',scrap:'不良'};
+        const grades=w.outputs.map((_,i)=>text('trGrade'+i));
+        if(grades.some(g=>!g))throw Error('取り外した部品を位置ごとに判定してください。');
+        const counts=grades.map((g,i)=>({good:0,hold:0,scrap:0,[g]:w.spec.outputs[i].qty}));
+        const at=parseTime('swEnd');
+        const details=w.spec.outputs.map((p,i)=>'位置 '+(i+1)+'　'+p.item+' '+fmt(p.qty)+p.unit+'　'+names[grades[i]]).join('\n');
+        if(confirm(trackingUI.serial(w.id)+' の分解 '+w.id+' を '+time(at)+' に完了しますか？\n'+details+'\n完了実績は訂正できません。'))
+          return save({type:'finish',id:w.id,at,counts},'回収した部品の判定を保存しました。',()=>{trackingUI.focusUnit(trackingUI.serial(w.id));page='units';});
+        return;
+      }
       const counts=w.outputs.map((_,i)=>({good:num($('swgood'+i)),hold:num($('swhold'+i)),scrap:num($('swscrap'+i))}));
       const at=parseTime('swEnd');
-      if(confirm(w.id+' の完了を '+time(at)+' で登録しますか？ 登録した実績の修正はできません。'))return save({type:'finish',id:w.id,at,counts},w.id+' の完了実績を反映しました。',()=>{page='board';});
+      if(confirm(w.id+' の完了を '+time(at)+' で登録しますか？ 登録した実績の修正はできません。'))return save({type:'finish',id:w.id,at,counts},w.id+' の完了実績を反映しました。',()=>{const sn=trackingUI.serial(w.id);if(sn)trackingUI.focusUnit(sn);page='board';});
       return;
     }
   }
 }
 async function change(el){
+  if(el.id.startsWith('tr'))return trackingUI.change(el);
   if(el.id.startsWith('fr'))return runUI.change(el);
   if(el.id.startsWith('cat'))return catalogUI.change(el);
   if(el.id.startsWith('c'))return capacityUI.change(el);
@@ -538,7 +560,7 @@ async function change(el){
   const w=mode==='revise'?byId(workId):undefined;
   switch(el.id){
     case 'swVersion':version=num(el);return render();
-    case 'swKind':$('swRule').textContent=rules[el.value];return;
+    case 'swKind':$('swSaw').hidden=el.value!=='split';$('swRule').textContent=rules[el.value];return;
     case 'swProc':{
       const code=el.value,rev=state.masters[code].length;
       $('swRevs').innerHTML=revisionField(code,rev);$('swNeeds').innerHTML=needs(w,code,rev);return;
@@ -559,7 +581,7 @@ async function change(el){
         el.value=el.id==='swSeed'?seed:method;throw err;
       }
       if(old.seed!==seed){workId='E2';lotId='A1-1';masterCode='GAT';filter='';}
-      load(value);return openPage('board');
+      load(value);return openPage(seed==='line'&&el.id==='swSeed'?'wires':'board');
     }
     case 'swImport':{
       const file=el.files[0];el.value='';
@@ -579,6 +601,11 @@ async function run(fn){
   catch(err){announce(err.message,true);$('swMessage').scrollIntoView({block:'nearest'});}
   finally{busy=false;root.inert=false;}
 }
+const trackingUI=createTrackingUI({$,e,btn,input,select,tbl,empty,time,span,fmt,timeInput,parseTime,num,text,workLink,jumpLot,tag,
+  get:()=>data,save,canPlan,render,openPage,byId,rowFor,capacity,
+  openWork:id=>{workId=id;mode='edit';page='work';},
+  simulate:cmd=>EngineBridge.dispatch({schema:'aps.workshop.v1',seed,method,events:getLog().map(r=>r.command).concat(cmd)})
+});
 const runUI=createRunsUI({$,e,btn,input,select,tbl,empty,time,span,delta,timeInput,parseTime,num,text,workLink,jumpLot,tag,
   get:()=>data,save,canPlan,canAct,render,openPage,byId,rowFor,
   simulate:cmd=>EngineBridge.dispatch({schema:'aps.workshop.v1',seed,method,events:getLog().map(r=>r.command).concat(cmd)})
@@ -593,9 +620,14 @@ const catalogUI=createCatalogUI({$,e,btn,input,select,tbl,empty,num,fmt,time,spa
   get:()=>({...data,page}),save,render,openPage,timeInput,parseTime,announce,workLink,capacity,
   simulate:preview=>EngineBridge.dispatch({schema:'aps.workshop.v1',seed,events:getLog().map(r=>r.command),method,preview})
 });
+root.addEventListener('keydown',ev=>{
+  if(ev.target.id==='trPoint'&&ev.key==='Enter'&&!ev.isComposing){
+    ev.preventDefault();run(()=>trackingUI.action('search',''));
+  }
+});
 root.addEventListener('input',ev=>{
   const el=ev.target;
-  catalogUI.inputChanged(el);runUI.inputChanged(el);
+  catalogUI.inputChanged(el);runUI.inputChanged(el);trackingUI.inputChanged(el);
   if(el.getAttribute('list')==='catNames'){
     const item=Object.values(state.catalog.items).find(x=>x.name===el.value);
     const unit=el.closest('.swPort')?.querySelector('select')||$('swUnit');
@@ -609,14 +641,14 @@ root.addEventListener('click',event=>{
 root.addEventListener('change',ev=>{
   if(ev.target.tagName==='SELECT'||['swInclude','swImport','catFile'].includes(ev.target.id))run(()=>change(ev.target));
 });
-root.innerHTML=`<div class="swTop"><div class="brand">${document.querySelector('.brand svg').outerHTML} OpenFactoryAPS <small>0.12</small></div><div id="swTools"></div></div>
+root.innerHTML=`<div class="swTop"><div class="brand">${document.querySelector('.brand svg').outerHTML} OpenFactoryAPS <small>0.15</small></div><div id="swTools"></div></div>
   <nav id="swNav"></nav><datalist id="catNames"></datalist><div class="swMain"><section id="swSettings" class="card swPad" hidden></section>
   <div id="swMessage" role="status" hidden></div><div id="swContent"></div></div>`;
 $('legacy').hidden=true;root.hidden=false;$('returnShop').hidden=false;
 $('returnShop').onclick=()=>{root.hidden=false;$('legacy').hidden=true;window.scrollTo(0,0);};
 try{
-  const previous=localStorage.getItem('OpenFactoryAPS.v12.selected')??localStorage.getItem('OpenFactoryAPS.v11.selected')??localStorage.getItem('OpenFactoryAPS.v10.selected');
-  if(['blank','ready','demo'].includes(previous))seed=previous;
+  const previous=localStorage.getItem('OpenFactoryAPS.v15.selected')??localStorage.getItem('OpenFactoryAPS.v12.selected')??localStorage.getItem('OpenFactoryAPS.v11.selected')??localStorage.getItem('OpenFactoryAPS.v10.selected');
+  if(['blank','ready','line','demo'].includes(previous))seed=previous;
 }catch{storageOK=false;}
 run(reload);
 })();

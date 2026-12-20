@@ -27,6 +27,8 @@ struct Part {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Recipe {
+    #[serde(default)]
+    kerf: u64,
     code: String,
     revision: usize,
     name: String,
@@ -223,6 +225,7 @@ impl State {
             .position(|m| m.code == r.machine)
             .ok_or_else(|| format!("設備 {} が未登録です", r.machine))?;
         let spec = Master {
+            kerf: r.kerf,
             code: r.code,
             name: r.name,
             kind: r.kind,
@@ -331,14 +334,6 @@ impl State {
                         *total <= out.qty,
                         &fail(&key, "前工程の出力数量が足りません"),
                     )?;
-                    if spec.kind == Kind::Separate {
-                        check(
-                            predecessor.kind == Kind::Gather
-                                && predecessor.inputs == spec.outputs
-                                && p == out,
-                            &fail(&key, "元の集合条件と解束が一致しません"),
-                        )?;
-                    }
                     before.insert(parent.into());
                 }
             }
@@ -354,6 +349,35 @@ impl State {
             let next = rest.remove(i);
             done.insert(next.key.clone());
             route.steps.push(next);
+        }
+        // Follow channel identities through cuts and length-preserving steps.
+        let mut bundles: BTreeMap<&str, &[Port]> = BTreeMap::new();
+        for step in &route.steps {
+            let spec = &specs[&step.key];
+            let prior = step.sources[0]
+                .split_once('.')
+                .and_then(|(k, _)| bundles.get(k).copied());
+            match spec.kind {
+                Kind::Gather => {
+                    bundles.insert(&step.key, &spec.inputs);
+                }
+                Kind::Process | Kind::Inspect | Kind::Split => {
+                    if let Some(ports) = prior {
+                        bundles.insert(&step.key, ports);
+                    }
+                }
+                Kind::Separate => check(
+                    prior.is_some_and(|ps| {
+                        ps.len() == spec.outputs.len()
+                            && ps
+                                .iter()
+                                .zip(&spec.outputs)
+                                .all(|(a, b)| a.item == b.item && a.unit == b.unit)
+                    }),
+                    &fail(&step.key, "元の集合条件と解束が一致しません"),
+                )?,
+                _ => {}
+            }
         }
         Ok(Definition { route, bom })
     }

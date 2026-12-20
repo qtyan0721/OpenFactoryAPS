@@ -5,9 +5,11 @@ use serde_json::{json, Value};
 mod capacity;
 mod catalog;
 mod runs;
+mod tracking;
 use capacity::{Assignment, Rules};
 use catalog::{Batch, Catalog};
 use runs::{FurnaceRecipe, ResultByWafer, Run};
+use tracking::{Tracking, UnitOrder, UnitRule};
 
 const MAX_MINUTE: u64 = 31 * 1440;
 pub const LANES: [&str; 8] = [
@@ -47,6 +49,7 @@ enum Kind {
     Separate,
     Split,
     Assemble,
+    Dismantle,
     Process,
     Inspect,
     Dice,
@@ -55,6 +58,8 @@ enum Kind {
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 struct Master {
+    #[serde(default, skip_serializing_if = "zero")]
+    kerf: u64,
     code: String,
     name: String,
     kind: Kind,
@@ -75,6 +80,16 @@ struct Count {
 #[derive(Deserialize, Debug)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 enum Command {
+    RegisterCoil {
+        lot: String,
+        origin: u64,
+    },
+    UnitRule {
+        rule: UnitRule,
+    },
+    UnitOrder {
+        order: UnitOrder,
+    },
     FurnaceRecipe {
         previous: usize,
         spec: FurnaceRecipe,
@@ -136,6 +151,10 @@ enum Command {
         id: String,
     },
     Start {
+        #[serde(default)]
+        offsets: BTreeMap<String, u64>,
+        serial: Option<String>,
+        reason: Option<String>,
         id: String,
         at: u64,
         assigned: Option<Assignment>,
@@ -204,6 +223,7 @@ struct Snapshot {
 
 #[derive(Default, Serialize, Clone)]
 struct State {
+    tracking: Tracking,
     #[serde(skip)]
     projected: bool,
     recipes: BTreeMap<String, Vec<FurnaceRecipe>>,
@@ -230,6 +250,9 @@ fn ident(id: &str) -> bool {
 fn label(s: &str) -> bool {
     !s.is_empty() && s.trim() == s && s.chars().count() <= 48 && !s.chars().any(char::is_control)
 }
+fn zero(v: &u64) -> bool {
+    *v == 0
+}
 fn valid_port(p: &Port) -> bool {
     label(&p.item)
         && matches!(p.unit.as_str(), "mm" | "個" | "枚" | "本" | "台" | "組")
@@ -252,6 +275,11 @@ impl Master {
                 && i.iter().chain(o).all(valid_port),
             "入出力の品目・単位・正の整数数量を指定してください",
         )?;
+        check(
+            self.kerf == 0
+                || (self.kind == Kind::Split && i[0].unit == "mm" && self.kerf <= i[0].qty),
+            "刃幅はmm単位の分割・切断で指定してください",
+        )?;
         let same = |a: &Port, b: &Port| a.unit == b.unit && a.qty == b.qty;
         let valid = match self.kind {
             Kind::Gather => {
@@ -270,15 +298,17 @@ impl Master {
                 i.len() == 1
                     && o.len() >= 2
                     && o.iter().all(|p| p.unit == i[0].unit)
-                    && o.iter().map(|p| p.qty).sum::<u64>() == i[0].qty
+                    && o.iter().map(|p| p.qty).sum::<u64>() + self.kerf * (o.len() - 1) as u64
+                        == i[0].qty
             }
+            Kind::Dismantle => false,
             Kind::Assemble => i.len() >= 2 && o.len() == 1,
             Kind::Process | Kind::Inspect => i.len() == 1 && o.len() == 1 && same(&i[0], &o[0]),
             Kind::Dice => i.len() == 1 && i[0].unit == "枚" && o.len() == 1 && o[0].unit == "個",
         };
         check(
             valid,
-            "工程種別と入出力数量が一致しません。集合・解束は等長、切断は数量保存です",
+            "工程種別と入出力数量が一致しません。集合・解束は等長、切断は出力合計＋刃幅×切断回数を投入長に合わせます",
         )
     }
 }
@@ -313,7 +343,7 @@ impl State {
             "投入ロット数が不正です",
         )?;
         let mut ids = BTreeSet::new();
-        for (key, port) in w.inputs.iter().zip(&w.spec.inputs) {
+        for (k, (key, port)) in w.inputs.iter().zip(&w.spec.inputs).enumerate() {
             check(
                 ids.insert(key),
                 "同じ投入ロットは一つの作業に一度だけ指定できます",
@@ -330,7 +360,8 @@ impl State {
                 )?;
             }
             check(
-                l.material.item == port.item && l.material.unit == port.unit,
+                (l.material.item == port.item || self.alternate(w, k, &l.material.item))
+                    && l.material.unit == port.unit,
                 "投入品目または単位が一致しません",
             )?;
             let possible = l.counts.as_ref().map(|c| c.good).unwrap_or(l.material.qty);
@@ -339,20 +370,7 @@ impl State {
                 "投入ロットの有効残量が足りません",
             )?;
         }
-        if w.spec.kind == Kind::Separate {
-            let bundle = &self.lots[&w.inputs[0]];
-            let origin = bundle
-                .producer
-                .as_ref()
-                .ok_or("解束には集合履歴が必要です")?;
-            let source = &self.work[self.position(origin)?];
-            check(
-                source.spec.kind == Kind::Gather
-                    && source.spec.inputs == w.spec.outputs
-                    && bundle.material == w.spec.inputs[0],
-                "元の集合工程と芯線の順序・品目・長さが一致しません",
-            )?;
-        }
+        self.check_bundle(w)?;
         for (key, port) in w.inputs.iter().zip(&w.spec.inputs) {
             self.lots.get_mut(key).unwrap().reserved += port.qty;
         }
@@ -364,12 +382,89 @@ impl State {
             self.lots.get_mut(key).unwrap().reserved -= p.qty;
         }
     }
+    #[allow(clippy::too_many_arguments)]
+    fn add_operation(
+        &mut self,
+        id: String,
+        ticket: String,
+        spec: Master,
+        revision: usize,
+        inputs: Vec<String>,
+        due: u64,
+        not_before: Option<u64>,
+    ) -> Result<()> {
+        check(
+            ident(&id)
+                && id.len() <= 28
+                && ident(&ticket)
+                && self.position(&id).is_err()
+                && !self.retired.contains(&id),
+            "製番・作業IDに英大文字、数字、ハイフン等を指定し、作業IDの再使用を避けてください",
+        )?;
+        check(
+            self.work.len() < 160
+                && due > 0
+                && due <= MAX_MINUTE
+                && not_before.unwrap_or(0) <= MAX_MINUTE,
+            "作業数または納期が範囲外です",
+        )?;
+
+        let outputs = (1..=spec.outputs.len())
+            .map(|k| format!("{id}-{k}"))
+            .collect::<Vec<_>>();
+        check(
+            outputs.iter().all(|x| !self.lots.contains_key(x)),
+            "出力ロットIDが重複します",
+        )?;
+        let w = Work {
+            run: None,
+            baseline_run: None,
+            member_due: vec![],
+            id: id.clone(),
+            ticket,
+            revision,
+            spec,
+            inputs,
+            outputs,
+            due,
+            not_before: not_before.unwrap_or(0),
+            start: None,
+            end: None,
+            eta: None,
+            baseline: None,
+            baseline_lane: None,
+            actual: None,
+            baseline_assignment: None,
+        };
+        self.reserve(&w, self.work.len())?;
+        for (k, (out, material)) in w.outputs.iter().zip(&w.spec.outputs).enumerate() {
+            self.lots.insert(
+                out.clone(),
+                Lot {
+                    id: out.clone(),
+                    material: material.clone(),
+                    producer: Some(id.clone()),
+                    port: k,
+                    counts: None,
+                    reserved: 0,
+                    consumed: 0,
+                    released: vec![],
+                },
+            );
+        }
+        self.work.push(w);
+        Ok(())
+    }
     fn apply(&mut self, cmd: Command) -> Result<()> {
         // Errors discard the entire temporary replay state. No partially applied command is persisted.
         if !matches!(cmd, Command::Issue { .. }) {
             self.issued = None;
         }
         match cmd {
+            Command::RegisterCoil { lot, origin } => self.register_coil(lot, origin)?,
+            Command::UnitRule { rule } => self.define_unit_rule(rule)?,
+            Command::UnitOrder { order } => self.unit_order(order)?,
+
             Command::FurnaceRecipe { previous, spec } => self.define_recipe(previous, spec)?,
             Command::LoadRun { run } => self.load_run(run)?,
             Command::UnloadRun { id } => self.unload_run(&id)?,
@@ -437,62 +532,8 @@ impl State {
                 due,
                 not_before,
             } => {
-                check(
-                    ident(&id) && id.len() <= 28 && ident(&ticket) && self.position(&id).is_err() && !self.retired.contains(&id),
-                    "製番・作業IDに英大文字、数字、ハイフン等を指定し、作業IDの再使用を避けてください",
-                )?;
-                check(
-                    self.work.len() < 160
-                        && due > 0
-                        && due <= MAX_MINUTE
-                        && not_before.unwrap_or(0) <= MAX_MINUTE,
-                    "作業数または納期が範囲外です",
-                )?;
                 let spec = self.spec(&code, revision)?;
-                let outputs = (1..=spec.outputs.len())
-                    .map(|k| format!("{id}-{k}"))
-                    .collect::<Vec<_>>();
-                check(
-                    outputs.iter().all(|x| !self.lots.contains_key(x)),
-                    "出力ロットIDが重複します",
-                )?;
-                let w = Work {
-                    run: None,
-                    baseline_run: None,
-                    member_due: vec![],
-                    id: id.clone(),
-                    ticket,
-                    revision,
-                    spec,
-                    inputs,
-                    outputs,
-                    due,
-                    not_before: not_before.unwrap_or(0),
-                    start: None,
-                    end: None,
-                    eta: None,
-                    baseline: None,
-                    baseline_lane: None,
-                    actual: None,
-                    baseline_assignment: None,
-                };
-                self.reserve(&w, self.work.len())?;
-                for (k, (out, material)) in w.outputs.iter().zip(&w.spec.outputs).enumerate() {
-                    self.lots.insert(
-                        out.clone(),
-                        Lot {
-                            id: out.clone(),
-                            material: material.clone(),
-                            producer: Some(id.clone()),
-                            port: k,
-                            counts: None,
-                            reserved: 0,
-                            consumed: 0,
-                            released: vec![],
-                        },
-                    );
-                }
-                self.work.push(w);
+                self.add_operation(id, ticket, spec, revision, inputs, due, not_before)?;
             }
             Command::Revise {
                 id,
@@ -502,6 +543,10 @@ impl State {
                 not_before,
             } => {
                 let i = self.position(&id)?;
+                check(
+                    self.unit_step(&id).is_none(),
+                    "個体の分解・再組立は未着手の指示を取り消してから再登録してください",
+                )?;
                 let mut w = self.work[i].clone();
                 self.single(i)?;
                 check(!self.locked(&w), "固定を解除してから変更してください")?;
@@ -531,6 +576,9 @@ impl State {
                 w.revision = revision;
                 self.reserve(&w, i)?;
                 self.work[i] = w;
+                for later in &self.work[i + 1..] {
+                    self.check_bundle(later)?;
+                }
                 if !self.runs.is_empty() {
                     self.projection()?;
                 }
@@ -548,6 +596,7 @@ impl State {
                 if let Some(r) = self.rules.as_mut() {
                     r.overrides.retain(|o| o.id != id);
                 }
+                self.cancel_unit_step(&id)?;
                 let w = self.work.remove(i);
                 self.retired.insert(id);
                 for key in w.outputs {
@@ -555,6 +604,9 @@ impl State {
                 }
             }
             Command::Start {
+                offsets,
+                serial,
+                reason,
                 id,
                 at,
                 assigned,
@@ -567,6 +619,9 @@ impl State {
                     w.start.is_none() && at < MAX_MINUTE,
                     "既に着手済みか、時刻が範囲外です",
                 )?;
+                if let Some(reason) = self.coordinate_errors().remove(&id) {
+                    return Err(reason);
+                }
                 let assignment = self.check_start(w, at, assigned)?;
                 let method = method.as_deref().unwrap_or("base");
                 check(
@@ -580,9 +635,9 @@ impl State {
                 };
                 let mut needed = BTreeMap::new();
                 for (key, port) in w.inputs.iter().zip(&w.spec.inputs) {
-                    *needed.entry(key).or_insert(0u64) += port.qty;
+                    *needed.entry(key.clone()).or_insert(0u64) += port.qty;
                 }
-                for (&key, &qty) in &needed {
+                for (key, &qty) in &needed {
                     let l = &self.lots[key];
                     let good = l.counts.as_ref().ok_or("投入ロットが未完成です")?.good;
                     let later: u64 = l
@@ -608,8 +663,9 @@ impl State {
                         )?;
                     }
                 }
+                self.track_start(i, at, offsets, serial, reason)?;
                 for (key, qty) in needed {
-                    self.lots.get_mut(key).unwrap().consumed += qty;
+                    self.lots.get_mut(&key).unwrap().consumed += qty;
                 }
                 self.work[i].actual = Some(assignment);
                 self.work[i].start = Some(at);
@@ -648,6 +704,9 @@ impl State {
                 )?;
                 check(counts.len() == w.outputs.len(), "出力ごとの数量が必要です")?;
                 for (key, c) in w.outputs.iter().zip(counts) {
+                    if self.tracking.lengths.contains_key(key) {
+                        check([c.good,c.hold,c.scrap].iter().filter(|&&v|v>0).count()==1,"座標管理中の線材はロット全長を同じ判定にしてください。区間別の判定には先に切断します")?;
+                    }
                     let lot = self.lots.get_mut(key).unwrap();
                     let total = c
                         .good
@@ -683,6 +742,12 @@ impl State {
                     total > 0 && total <= counts.hold,
                     "判定数は保留数以下の正の整数です",
                 )?;
+                if self.tracking.lengths.contains_key(&lot) {
+                    check(
+                        good == counts.hold || scrap == counts.hold,
+                        "座標管理中の保留線材は全長を同じ判定にしてください",
+                    )?;
+                }
                 counts.hold -= total;
                 counts.good += good;
                 counts.scrap += scrap;
@@ -775,6 +840,7 @@ impl State {
         if !self.projected && !self.runs.is_empty() {
             return self.schedule_runs(method);
         }
+        let mut material_errors = self.coordinate_errors();
         let mut result: Vec<ScheduleRow> = vec![];
         let mut available = vec![self.clock; self.catalog.machines.len()];
         let mut jobs = vec![];
@@ -818,7 +884,13 @@ impl State {
                 }
                 .max(w.not_before);
                 let mut pred = BTreeSet::new();
+                if let Some(reason) = material_errors.remove(&w.id) {
+                    row.reason = reason;
+                }
                 for key in &w.inputs {
+                    if !row.reason.is_empty() {
+                        break;
+                    }
                     let l = &self.lots[key];
                     if l.counts.as_ref().is_some_and(|c| c.good < l.reserved) {
                         row.reason = format!("{key} の良品が予約数に不足");
@@ -918,7 +990,7 @@ pub fn replay(input: Workshop) -> Result<Value> {
     let sections: &[&str] = match input.seed.as_str() {
         "demo" => &["masters", "orders", "actuals"],
         "ready" => &["masters", "orders"],
-        "blank" => &[],
+        "blank" | "line" => &[],
         _ => return Err("初期データがありません".into()),
     };
     for section in sections {
@@ -926,6 +998,13 @@ pub fn replay(input: Workshop) -> Result<Value> {
             serde_json::from_value(seed[*section].clone()).map_err(|e| e.to_string())?;
         for cmd in commands {
             state.apply(cmd)?;
+        }
+    }
+    if input.seed == "line" {
+        let example: Workshop = serde_json::from_str(include_str!("../examples/line.json"))
+            .map_err(|e| e.to_string())?;
+        for event in example.events {
+            state.apply(event)?;
         }
     }
     let version = input.events.len();

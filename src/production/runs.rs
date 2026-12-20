@@ -336,6 +336,9 @@ impl State {
             "未割付、着手済み、または表示中のランと異なる割付です",
         )?;
         p.apply(Command::Start {
+            offsets: BTreeMap::new(),
+            serial: None,
+            reason: None,
             id: leader,
             at,
             assigned: Some(assigned.clone()),

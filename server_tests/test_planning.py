@@ -319,6 +319,60 @@ class WorkshopTests(unittest.TestCase):
         self.assertEqual(old["state"]["lots"]["WAF-2"]["consumed"], 0)
         self.assertEqual(old["state"]["runs"]["RUN01"], load["run"])
 
+    def test_reel_registration_and_position_control(self):
+        self.url = "/api/v1/workshops/ready"
+        coil = dict(type="register_coil", lot="RED-1", origin=10000)
+        for who in ["operator", "viewer"]:
+            self.assertEqual(self.send(coil, who=who).status_code, 403)
+        self.assertEqual(self.send(coil, who="planner").status_code, 200)
+        self.assertEqual(self.send({**coil, "lot": "BLUE-1"}, 1, "planner").status_code, 200)
+        start = dict(type="start", id="G1", at=0, offsets={"RED-1": 0, "BLUE-1": 0})
+        self.assertEqual(self.send({**start, "offsets": {"RED-1": 0}}, 2).status_code, 422)
+        original = self.request("GET", self.url).json()
+        self.assertEqual(original["state"]["lots"]["RED-1"]["consumed"], 0)
+        self.assertEqual(self.send(start, 2, "planner").status_code, 403)
+        result = self.send(start, 2)
+        self.assertEqual(result.status_code, 200, result.text[:240])
+        self.assertEqual(len(result.json()["state"]["tracking"]["lengths"]["G1-1"]), 2)
+
+    def test_serialized_recovery_race_substitute_and_replay(self):
+        self.url = "/api/v1/workshops/line"
+        data = dict(serial="SN-1001", action="disassemble", id="R1", due=215, inputs=[], reason="端子交換")
+        remove = dict(type="unit_order", order=data)
+        for role in ["operator", "viewer"]:
+            self.assertEqual(self.send(remove, who=role).status_code, 403)
+        gate = threading.Barrier(2, timeout=10)
+
+        def race(who):
+            gate.wait()
+            return self.send(remove, who=who).status_code
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            self.assertEqual(sorted(pool.map(race, ["planner", "publisher"])), [200, 409])
+        self.assertEqual(self.send(remove, 1, "planner").status_code, 422)
+        self.assertEqual(self.send(dict(type="start", id="R1", at=75), 1).status_code, 200)
+        counts = [dict(good=q, hold=0, scrap=0) for q in (800, 800, 1)]
+        done = dict(type="finish", id="R1", at=85, counts=counts)
+        self.assertEqual(self.send(done, 2).status_code, 200)
+        data.update(action="rebuild", id="A2", inputs=["R1-1", "R1-2", "PIN-C"])
+        self.assertEqual(self.send(remove, 3, "planner").status_code, 422)
+        data["inputs"][-1] = "PIN-B"
+        self.assertEqual(self.send(remove, 3, "planner").status_code, 200)
+        start = dict(type="start", id="A2", at=85, offsets={"R1-1": 0, "R1-2": 0})
+        key = str(uuid4())
+        first = self.send(start, 4, key=key)
+        self.assertEqual(first.status_code, 200, first.text[:240])
+        self.assertEqual(first.json(), self.send(start, 4, key=key).json())
+        result = self.send(dict(type="finish", id="A2", at=105, counts=counts[-1:]), 5).json()
+        self.assertEqual(result["revision"], 6)
+        state = result["state"]
+        self.assertEqual(state["lots"]["PIN-B"]["consumed"], 1)
+        self.assertEqual(state["lots"]["PIN-C"]["consumed"], 0)
+        self.assertEqual(state["tracking"]["parts"]["A2"][2]["identity"], "PIN-B#1")
+        old = self.request("GET", self.url + "?revision=0").json()["state"]
+        self.assertEqual(len(old["tracking"]["units"]["SN-1001"]), 1)
+        self.assertNotIn("R1-1", old["lots"])
+
     def test_two_clients_only_one_consumption(self):
         self.url = "/api/v1/workshops/ready"
         event = dict(type="start",id="G1",at=5)

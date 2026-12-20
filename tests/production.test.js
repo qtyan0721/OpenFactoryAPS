@@ -111,3 +111,71 @@ test('a furnace cycle consumes one resource interval but keeps distinct wafer tr
     assert.deepEqual(done.schedule.filter(r=>r.status==='blocked').map(r=>r.id),['D2','A2','Q2']);
   }
 });
+
+const {segments,history:materialHistory}=require('../app/tracking.js');
+const removal={type:'unit_order',order:{serial:'SN-1001',action:'disassemble',id:'R1',due:300,inputs:[],reason:'定期点検'}};
+const accepted=good=>({good,hold:0,scrap:0});
+const replaced=[removal,{type:'start',id:'R1',at:75},
+  {type:'finish',id:'R1',at:85,counts:[accepted(800),accepted(800),accepted(1)]},
+  {type:'unit_order',order:{serial:'SN-1001',action:'rebuild',id:'A2',due:300,inputs:['R1-1','R1-2','PIN-B'],reason:'端子を交換'}},
+  {type:'start',id:'A2',at:85,offsets:{'R1-1':0,'R1-2':0}},
+  {type:'finish',id:'A2',at:105,counts:[accepted(1)]}];
+test('each reel has exactly one destination per mm across reservations, recovery and rebuilding',{skip},()=>{
+  for(let i=0;i<=replaced.length;i++){
+    const {state}=run('line',replaced.slice(0,i));
+    for(const [root,origin] of [['RED-01',10000],['BLUE-01',20000]]){
+      const spans=segments(state,root);
+      assert.deepEqual(spans.map(s=>s.from-origin),[0,800,805,2000]);
+      assert.deepEqual(spans.map(s=>s.to-origin),[800,805,2000,3000]);
+      assert.equal(spans[0].type,['built','built','active','piece','piece','active','built'][i]);
+      assert.equal(spans[1].type,'loss');
+      assert.equal(spans[2].free,1195);
+      assert.equal(spans[3].free,1000);
+      assert.equal(materialHistory(state,root,origin+804).at(-1).loss.to,805);
+      assert.equal(materialHistory(state,root,origin+805).at(-1).output,'C1-2');
+    }
+  }
+});
+test('downstream and upstream traces retain the recovered port and substitution history',{skip},()=>{
+  for(const method of ['base','ga','sa','mix']){
+    const {state}=run('line',replaced,method);
+    const trace=(id,forward)=>new Set(walk(state,id,forward).map(v=>forward?v.to:v.from));
+    assert.deepEqual(trace('R1-1',false),new Set(['A1-1','S1-1','C1-1','G1-1','RED-01']));
+    assert.deepEqual(trace('PIN-A',true),new Set(['A1-1','R1-3']));
+    assert(!trace('A2-1',false).has('PIN-A'));
+    assert(trace('A2-1',false).has('PIN-B'));
+    assert(!trace('RED-01',true).has('S1-2'));
+    assert(!trace('RED-01',true).has('R1-2'));
+    assert.deepEqual(materialHistory(state,'RED-01',10100).map(h=>h.w.id),['G1','C1','S1','A1','R1','A2']);
+  }
+});
+test('compact traversal on 8 cycles of ordinary split and merge gives exactly 32 edges',()=>{
+  const state={work:[],lots:{ROOT:{producer:null}}};
+  let prev='ROOT';
+  for(let n=0;n<8;n++){
+    const add=(id,kind,inputs,outputs)=>{
+      state.work.push({id,inputs,outputs,spec:{kind},end:1});
+      outputs.forEach((k,port)=>state.lots[k]={producer:id,port});
+    };
+    add('CUT'+n,'split',[prev],['L'+n,'R'+n]);
+    prev='P'+n;
+    add('JOIN'+n,'assemble',['L'+n,'R'+n],[prev]);
+  }
+  assert.equal(walk(state,'ROOT',true).length,32);
+  assert.equal(walk(state,prev,false).length,32);
+});
+test('reel history distinguishes mixed results and follows an inspection failure',{skip},()=>{
+  const {state}=run('line');
+  state.lots['A1-1'].counts={good:1,hold:0,scrap:1};
+  state.lots['A1-1'].material.qty=2;
+  assert.equal(segments(state,'RED-01')[0].type,'mixed');
+  const h={item:'ハーネス',qty:1,unit:'組'};
+  const qa=run('line',[
+    {type:'master',previous:0,spec:{code:'QA',kind:'inspect',name:'検査',minutes:10,lane:6,inputs:[h],outputs:[h]}},
+    {type:'plan',id:'Q1',code:'QA',revision:1,inputs:['A1-1'],ticket:'WO',due:180},
+    {type:'start',id:'Q1',at:75},{type:'finish',id:'Q1',at:85,counts:[{good:0,hold:0,scrap:1}]}
+  ]).state;
+  const s=segments(qa,'RED-01')[0];
+  assert.deepEqual([s.type,s.id],['scrap','Q1-1']);
+  assert.equal(materialHistory(qa,'RED-01',10300).at(-1).w.id,'Q1');
+});

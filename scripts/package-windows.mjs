@@ -17,6 +17,9 @@ const files={
   'OpenFactoryAPS.html':'dist/board.html',
   'examples/import.json':'examples/import.json',
   'OpenFactoryAPS_v0.10_import.xlsx':'examples/import.xlsx',
+  'examples/line.json':'examples/line.json',
+  'tracking.md':'docs/tracking.md',
+  'design-review-v0.15.md':'docs/design-review-v0.15.md',
   'examples/furnace.json':'examples/furnace.json',
   'furnace.md':'docs/furnace.md',
   'examples/shifts.json':'examples/shifts.json',
@@ -54,6 +57,13 @@ const tasks=JSON.parse(shifts.stdout).schedule;
 assert.equal(tasks.find(r=>r.id==='E2').lane,7);
 assert.equal(tasks.find(r=>r.id==='E1').setup,15);
 assert.equal(tasks.find(r=>r.id==='Q2').b,275);
+const line=spawnSync(resolve(dir,binary),['examples/line.json'],{cwd:dir,encoding:'utf8'});
+assert.equal(line.status,0,line.stderr);
+const tracking=JSON.parse(line.stdout).state.tracking;
+assert.equal(tracking.lengths['C1-2'][0].from,10805);
+assert.equal(tracking.units['SN-1001'][0].work,'A1');
+assert.equal(tracking.parts.A1[2].identity,'PIN-A#1');
+assert.equal(tracking.losses.C1[0].to,805);
 const furnace=spawnSync(resolve(dir,binary),['examples/furnace.json'],{cwd:dir,encoding:'utf8'});
 assert.equal(furnace.status,0,furnace.stderr);
 const batch=JSON.parse(furnace.stdout);
@@ -67,4 +77,4 @@ writeFileSync(resolve(dir,'BUILD.txt'),'OpenFactoryAPS\nhttps://github.com/qtyan
 const sums=[...Object.keys(files),'BUILD.txt'].sort().map(name=>
   createHash('sha256').update(readFileSync(resolve(dir,name))).digest('hex')+'  '+name);
 writeFileSync(resolve(dir,'SHA256SUMS.txt'),sums.join('\n')+'\n');
-console.log('Validated all six bundled examples on',process.platform,process.arch);
+console.log('Validated all seven bundled examples on',process.platform,process.arch);

@@ -1,0 +1,32 @@
+{
+  "schema": "aps.workshop.v1",
+  "seed": "blank",
+  "method": "base",
+  "events": [
+    {"type": "master", "previous": 0, "spec": {"code": "GAT", "name": "2芯の集合", "kind": "gather", "lane": 0, "minutes": 25, "inputs": [{"item": "赤線", "unit": "mm", "qty": 2000}, {"item": "青線", "unit": "mm", "qty": 2000}], "outputs": [{"item": "2芯束線", "unit": "mm", "qty": 2000}]}},
+    {"type": "master", "previous": 0, "spec": {"code": "CUT", "name": "束線の定寸切断", "kind": "split", "lane": 2, "minutes": 15, "inputs": [{"item": "2芯束線", "unit": "mm", "qty": 2000}], "outputs": [{"item": "2芯束線", "unit": "mm", "qty": 800}, {"item": "2芯束線", "unit": "mm", "qty": 1195}], "kerf": 5}},
+    {"type": "master", "previous": 0, "spec": {"code": "SEP", "name": "芯線の解束", "kind": "separate", "lane": 1, "minutes": 15, "inputs": [{"item": "2芯束線", "unit": "mm", "qty": 800}], "outputs": [{"item": "赤線", "unit": "mm", "qty": 800}, {"item": "青線", "unit": "mm", "qty": 800}]}},
+    {"type": "master", "previous": 0, "spec": {"code": "ASM", "name": "ハーネス組立", "kind": "assemble", "lane": 5, "minutes": 20, "inputs": [{"item": "赤線", "unit": "mm", "qty": 800}, {"item": "青線", "unit": "mm", "qty": 800}, {"item": "端子A", "unit": "個", "qty": 1}], "outputs": [{"item": "ハーネス", "unit": "組", "qty": 1}]}},
+    {"type": "receive", "lot": "RED-01", "material": {"item": "赤線", "unit": "mm", "qty": 3000}},
+    {"type": "register_coil", "lot": "RED-01", "origin": 10000},
+    {"type": "receive", "lot": "BLUE-01", "material": {"item": "青線", "unit": "mm", "qty": 3000}},
+    {"type": "register_coil", "lot": "BLUE-01", "origin": 20000},
+    {"type": "receive", "lot": "PIN-A", "material": {"item": "端子A", "unit": "個", "qty": 3}},
+    {"type": "receive", "lot": "PIN-B", "material": {"item": "端子B", "unit": "個", "qty": 3}},
+    {"type": "receive", "lot": "PIN-C", "material": {"item": "端子C", "unit": "個", "qty": 3}},
+    {"type": "unit_rule", "rule": {"code": "ASM", "revision": 1, "minutes": 10, "substitutes": [{"port": 3, "item": "端子B"}]}},
+    {"type": "plan", "id": "G1", "ticket": "WO-101", "code": "GAT", "revision": 1, "inputs": ["RED-01", "BLUE-01"], "due": 60},
+    {"type": "plan", "id": "C1", "ticket": "WO-101", "code": "CUT", "revision": 1, "inputs": ["G1-1"], "due": 90},
+    {"type": "plan", "id": "S1", "ticket": "WO-101", "code": "SEP", "revision": 1, "inputs": ["C1-1"], "due": 120},
+    {"type": "plan", "id": "A1", "ticket": "WO-101", "code": "ASM", "revision": 1, "inputs": ["S1-1", "S1-2", "PIN-A"], "due": 150},
+    {"type": "issue", "method": "base"},
+    {"type": "start", "id": "G1", "at": 0, "offsets": {"RED-01": 0, "BLUE-01": 0}},
+    {"type": "finish", "id": "G1", "at": 25, "counts": [{"good": 2000, "scrap": 0, "hold": 0}]},
+    {"type": "start", "id": "C1", "at": 25, "offsets": {"G1-1": 0}},
+    {"type": "finish", "id": "C1", "at": 40, "counts": [{"good": 800, "scrap": 0, "hold": 0}, {"good": 1195, "scrap": 0, "hold": 0}]},
+    {"type": "start", "id": "S1", "at": 40, "offsets": {"C1-1": 0}},
+    {"type": "finish", "id": "S1", "at": 55, "counts": [{"good": 800, "scrap": 0, "hold": 0}, {"good": 800, "scrap": 0, "hold": 0}]},
+    {"type": "start", "id": "A1", "at": 55, "offsets": {"S1-1": 0, "S1-2": 0}, "serial": "SN-1001"},
+    {"type": "finish", "id": "A1", "at": 75, "counts": [{"good": 1, "scrap": 0, "hold": 0}]}
+  ]
+}
