@@ -28,7 +28,7 @@ const MaterialTrace=(()=>{
   }
   function stock(state){
     return Object.keys(state.tracking.lengths).map(k=>state.lots[k]).filter(l=>
-      !state.tracking.kept[l.id]&&l.counts?.good===l.material.qty&&l.reserved===l.consumed&&l.consumed<l.material.qty);
+      state.cutting?.outputs[l.id]?.kind!=='order'&&!state.tracking.kept[l.id]&&l.counts?.good===l.material.qty&&l.reserved===l.consumed&&l.consumed<l.material.qty);
   }
   // One requested length from one continuous piece. Preserve whole rolls
   // on ties, without treating two separated remnants as a single input.
@@ -143,7 +143,8 @@ function createTrackingUI({$,e,btn,input,select,tbl,empty,time,span,fmt,timeInpu
     const lineages=material?links(material):'';
     const origin=t().recovered[id]||(t().external[id]?'EXT:'+t().external[id]:'');
     if(t().kept[id])return '<div class="swHint">取付維持　'+openUnit(t().kept[id])+'　再組立専用　'+e(origin)+' '+lineages+'</div>';
-    return !lineages&&!sn&&!origin?'':`<div class="swHint">${lineages?'元巻座標　'+lineages:''}
+    const cut=outputLabel(state(),id);
+    return !lineages&&!sn&&!origin&&!cut?'':`<div class="swHint">${e(cut)}　${lineages?'元巻座標　'+lineages:''}
      ${origin?'　識別番号　'+e(origin)+'　'+button('partLookup','影響先',origin,'swLink'):''}${sn?'　個体履歴　'+openUnit(sn):''}${parts?'　構成部品 '+parts.length+' 点':''}</div>`;
   }
   function workLinks(w){
@@ -204,7 +205,7 @@ function createTrackingUI({$,e,btn,input,select,tbl,empty,time,span,fmt,timeInpu
     const ids=roots();
     if(!ids.includes(reel)){reel=ids[0]||'';point=null;}
     const head=`<div class="swHeading"><div><h1>線材管理</h1><p>元巻の位置から切断後の行き先を確認します。座標は開始位置を含み、終了位置を含みません。</p></div>
-      <div class="swLine">${btn('tab','個体組立','units')}${wireUI.toolbar()}${canPlan()&&ids.length?button('coil',form==='coil'?'元巻に戻る':'＋ 元巻登録','','primary'):''}</div></div>`;
+      <div class="swLine">${btn('tab','個体組立','units')}${btn('tab','複数注文の取り合わせ','cutting')}${wireUI.toolbar()}${canPlan()&&ids.length?button('coil',form==='coil'?'元巻に戻る':'＋ 元巻登録','','primary'):''}</div></div>`;
     if(!ids.length||form==='coil')return head+registerCoil()+empty(hint);
     const ss=MaterialTrace.segments(state(),reel),whole=t().lengths[reel][0],m=lot(reel).material;
     const size=s=>s.to-s.from;

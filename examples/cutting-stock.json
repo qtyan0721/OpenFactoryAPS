@@ -1,0 +1,63 @@
+{
+  "schema": "aps.workshop.v1",
+  "seed": "blank",
+  "method": "base",
+  "events": [
+    {
+      "type": "receive",
+      "lot": "R-01",
+      "material": {
+        "item": "制御線",
+        "unit": "mm",
+        "qty": 2240
+      }
+    },
+    {
+      "type": "register_coil",
+      "lot": "R-01",
+      "origin": 10000
+    },
+    {
+      "type": "receive",
+      "lot": "R-02",
+      "material": {
+        "item": "制御線",
+        "unit": "mm",
+        "qty": 690
+      }
+    },
+    {
+      "type": "register_coil",
+      "lot": "R-02",
+      "origin": 20000
+    },
+    {
+      "type": "receive",
+      "lot": "R-03",
+      "material": {
+        "item": "制御線",
+        "unit": "mm",
+        "qty": 1645
+      }
+    },
+    {
+      "type": "register_coil",
+      "lot": "R-03",
+      "origin": 30000
+    },
+    {
+      "type": "receive",
+      "lot": "R-04",
+      "material": {
+        "item": "制御線",
+        "unit": "mm",
+        "qty": 960
+      }
+    },
+    {
+      "type": "register_coil",
+      "lot": "R-04",
+      "origin": 40000
+    }
+  ]
+}

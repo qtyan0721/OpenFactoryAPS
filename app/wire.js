@@ -107,13 +107,14 @@ function createWireUI({$,e,button,input,select,tbl,empty,time,span,fmt,timeInput
         bar.push(band('gap','ロス',spec.kerf));
         parts.push(row('切断ロス','—',spec.kerf,p.losses[i-1].strands));
       }
-      const target=i+1===p.target,q=spec.outputs[i].qty;
-      const label=target?(spec.kind==='split'?'切出材':'加工材'):'残材';
+      const k=w.outputs[i],part=v.cutting?.outputs[k];
+      const target=part?part.kind==='order':i+1===p.target,q=spec.outputs[i].qty;
+      const label=outputLabel(v,k)||(target?(spec.kind==='split'?'切出材':'加工材'):'残材');
       parts.push(row(label,w.outputs[i],q,ss));
       if(spec.kind==='split')bar.push(band(target?'goal':'offcut',label,q));
     });
     const title=spec.wire==='reverse'?'巻き方向を反転':spec.wire==='scale'?'現物長 '+fmt(n)+' → '+fmt(m)+' mm（'+pct(m,n)+'）':
-      '切断 '+(p.outputs.length-1)+' 回　合計ロス '+fmt((spec.kerf||0)*(p.outputs.length-1))+' mm';
+      '切断 '+(p.outputs.length-1)+' 回　刃幅計 '+fmt((spec.kerf||0)*(p.outputs.length-1))+' mm'+(v.cutting?.jobs[w.id]?'　端面・短尺廃材込み '+fmt((spec.kerf||0)*(p.outputs.length-1)+w.outputs.reduce((n,id)=>{const x=v.cutting.outputs[id];return n+(['trim','short'].includes(x.kind)?x.length:0);},0))+' mm':'');
     return `<div class="wfPlan"><div class="swBetween"><b>${title}</b><span>${e(p.reason)}</span></div>
       ${bar.length?'<p>送り方向　先頭から末尾へ →</p><div class="wfStrip" aria-hidden="true">'+bar.join('')+'</div>':''}
       ${tbl(['区分','出力ロット','現物長','芯別の元巻座標（mm）'],parts.join(''))}</div>`;

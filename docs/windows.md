@@ -1,5 +1,11 @@
 # OpenFactoryAPS for Windows x64
 
+## v0.18 の線材取り合わせを試す
+
+ZIP を新しいフォルダーに展開し、`OpenFactoryAPS.html` を Edge または Chrome で開く。単体版には Python のインストールやネットワーク接続は不要。右上の「取り合わせサンプル」で「取り合わせを比較」を選ぶ。3案から総合を選ぶと、ロス70 mm、納期遅れ2分となる。保管残材を除いた実質歩留まりは96.92%。換算値を変えて再計算するか、「この案を一括登録」で2巻を予約して実績を登録できる。
+
+[試算・実績登録・Excel 貼り付け](cutting.md) と [設計レビュー・異常系試験](design-review-v0.18.md) を参照。旧版を使っている場合は、先に「保存・接続」から履歴を退避する。
+
 ## v0.17 の組立・修理を試す
 
 ZIP を新しいフォルダーに展開し、`OpenFactoryAPS.html` を Edge または Chrome で開く。右上の「組立・修理サンプル」を選び、「個体組立」で SYS-1001 の位置2の基板を交換する。操作の詳細は [部分分解と影響先の手順](service.md)、検証内容は [設計と画面のレビュー](design-review-v0.17.md) を参照。サンプルは架空。社内共有には別途サーバーが必要。
@@ -35,6 +41,8 @@ ZIP を新しいフォルダーに展開し、`OpenFactoryAPS.html` を Edge ま
 コマンドライン用の `schedule-core.exe` を同梱する。HTML の閲覧だけなら実行する必要はない。PowerShell を展開したフォルダーで開いて実行する。
 
 ```powershell
+.\schedule-core.exe examples\cutting-stock.json
+.\schedule-core.exe examples\cutting.json
 .\schedule-core.exe examples\wire.json
 .\schedule-core.exe examples\service.json
 .\schedule-core.exe examples\repair.json
@@ -47,7 +55,7 @@ ZIP を新しいフォルダーに展開し、`OpenFactoryAPS.html` を Edge ま
 .\schedule-core.exe examples\tiny.json
 ```
 
-成功時は JSON を返す。service は P1 の基板が EXT:PCB-0742、repair は B1 で EXT:PCB-0801 に交換され、D1-2 で旧基板1点が保留になる。wire の END1-1 は現物長245 mmで赤線の元巻範囲は11,555以上11,805未満となる。line の `state.tracking` では、残材 C1-2 の赤線は10,805 mmから始まり、個体 SN-1001 の初回組立 A1 の端子は PIN-A#1 になる。furnace は E1 と E2 の a が0、b が60で、Q2 の b が165。shifts は E2 の lane が7、E1 の setup が15、Q2 の b が275。import は14作業で、登録順での最終完了は始業190分後となる。replan は schedule 内の E2 の b が 210、Q2 の b が 280 になる。以下の指標は残りの2つの例題に対応する。`score` の順は納期超過件数、遅れ合計分、段取り分、変更工程数、始業から最終完了までの分。初期データの期待値は factory が `[0,0,35,9,410]`、tiny が `[0,0,30,4,125]`。読めない入力や制約違反は標準エラーへ出力する。
+成功時は JSON を返す。cutting-stock は4巻を登録し、cutting は `cutting.choices` に総合・材料優先・納期優先の3案を返す。service は P1 の基板が EXT:PCB-0742、repair は B1 で EXT:PCB-0801 に交換され、D1-2 で旧基板1点が保留になる。wire の END1-1 は現物長245 mmで赤線の元巻範囲は11,555以上11,805未満となる。line の `state.tracking` では、残材 C1-2 の赤線は10,805 mmから始まり、個体 SN-1001 の初回組立 A1 の端子は PIN-A#1 になる。furnace は E1 と E2 の a が0、b が60で、Q2 の b が165。shifts は E2 の lane が7、E1 の setup が15、Q2 の b が275。import は14作業で、登録順での最終完了は始業190分後となる。replan は schedule 内の E2 の b が 210、Q2 の b が 280 になる。以下の指標は残りの2つの例題に対応する。`score` の順は納期超過件数、遅れ合計分、段取り分、変更工程数、始業から最終完了までの分。初期データの期待値は factory が `[0,0,35,9,410]`、tiny が `[0,0,30,4,125]`。読めない入力や制約違反は標準エラーへ出力する。
 
 ## 配布の範囲
 

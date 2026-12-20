@@ -1,0 +1,56 @@
+{
+  "schema": "aps.workshop.v1",
+  "seed": "cutting",
+  "method": "base",
+  "events": [],
+  "cut_preview": {
+    "id": "NEST1",
+    "item": "制御線",
+    "cores": 1,
+    "lane": 2,
+    "kerf": 5,
+    "trim": 20,
+    "min_keep": 100,
+    "setup": 6,
+    "per_cut": 5,
+    "mm_per_minute": 5,
+    "stock": [
+      {
+        "lot": "R-01",
+        "offset": 0
+      },
+      {
+        "lot": "R-02",
+        "offset": 0
+      },
+      {
+        "lot": "R-03",
+        "offset": 0
+      },
+      {
+        "lot": "R-04",
+        "offset": 0
+      }
+    ],
+    "orders": [
+      {
+        "ticket": "A-101",
+        "length": 600,
+        "qty": 1,
+        "due": 16
+      },
+      {
+        "ticket": "B-102",
+        "length": 800,
+        "qty": 1,
+        "due": 40
+      },
+      {
+        "ticket": "C-103",
+        "length": 400,
+        "qty": 2,
+        "due": 60
+      }
+    ]
+  }
+}

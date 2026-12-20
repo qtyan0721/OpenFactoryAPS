@@ -1,8 +1,24 @@
 # OpenFactoryAPS
 
-**工程マスタ、設備別の生産計画と製造履歴　v0.17.0**
+**工程マスタ、設備別の生産計画と製造履歴　v0.18.0**
 
 Rust の計算ライブラリを単体 HTML では WebAssembly、共有版ではサーバー上の実行ファイルとして使用する。架空の線材、エピ成長、チップ化、組立、検査を1つの計画で試せる。現場導入前の試作。
+
+## 複数注文をまとめて切り、材料歩留まりと納期を比較する
+
+右上の「取り合わせサンプル」→「取り合わせを比較」を押す。1芯の制御線4巻から、注文3件に必要な合計2,200 mmを切り出す。巻ごとの切断位置、残材、注文の完了時刻を見て採用案を選び、「この案を一括登録」で材料を予約する。注文は Excel の4列からも貼り付けられる。
+
+|試算案|実質歩留まり|材料ロス|保管残材|納期遅れの合計|
+|---|---:|---:|---:|---:|
+|材料優先|98.21%|40 mm|0 mm|10分|
+|総合|96.92%|70 mm|930 mm|2分|
+|納期優先|95.86%|95 mm|1,000 mm|0分|
+
+実質歩留まりは注文材を、保管残材を除く投入長で割った値。総合案は遅れ1分をロス5 mmに換算した初期設定での結果。設定値を変えて比較できる。候補を絞る探索のため、大域最適は保証しない。
+
+![総合案での注文3件の完了と2巻の切断位置](docs/cutting18.png)
+
+[操作と評価方法](docs/cutting.md)　／　[試算入力](examples/cutting.json)　／　[設計レビューと異常系試験](docs/design-review-v0.18.md)
 
 ## 装置の基板だけを交換し、使用先を追う
 
@@ -105,6 +121,7 @@ rustup target add wasm32-unknown-unknown
 cargo fmt --all --check
 cargo test --locked
 cargo build --release --locked
+cargo run --release --locked -- examples/cutting.json
 cargo run --release --locked -- examples/shifts.json
 cargo run --release --locked -- examples/import.json
 cargo run --release --locked -- examples/replan.json
@@ -121,6 +138,7 @@ node scripts/bench.cjs
 
 |場所|役割|
 |---|---|
+|`src/production/cutting.rs`|注文別の取り合わせ、日程評価、巻の一括予約と取消|
 |`src/production/capacity.rs`|設備別勤務帯、非稼働時間、固定予約と段取り、資格者・治工具の同時割付|
 |`src/production/catalog.rs`|品目・設備・版指定経路、材料所要量、製造指示の展開|
 |`src/production.rs`|工程版・ロット・実績の再生、再計画、保留判定|

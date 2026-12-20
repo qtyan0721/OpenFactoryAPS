@@ -331,3 +331,46 @@
   .auGrade label, .auGrade select { width:100%; max-width:100% }
   .auPanel .swScroll::before {content:"表を左右にスクロールできます"; display:block; padding:5px; color:#506578; font-size:12px }
 }
+
+/* Multi-order cutting workspace */
+.nx {display:grid;gap:16px;min-width:0;grid-template-columns:minmax(0,1fr)}
+.nx .swBlock{margin-top:14px}
+.nx>section, .nx>div,.nxInputs>div,.nxOrder>label,.nxFields>label{min-width:0}
+.nxInputs{display:grid;grid-template-columns:minmax(230px,25%) minmax(0,1fr);gap:26px;margin-top:16px}
+.nxInventory{border-right:1px solid #d9e4ea;padding-right:22px}
+.nxFields,.nxOrder{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.nxOrder{grid-template-columns:1.3fr 1fr .7fr 1.1fr auto;align-items:end;padding:7px 0;border-top:1px solid #e7edf1}
+.nxOrder label,.nxFields label,.nxInventory>label{font-weight:600;color:#425d71;font-size:13px}
+.nx label input:not([type=checkbox]),.nx select,.nx textarea{display:block;width:100%;min-width:0;max-width:100%;margin-top:5px}
+.nx small,.nxPick span,.nxMode{font-size:13px;color:#536b7e;font-weight:400}
+.nxPick{margin:16px 0 9px;gap:6px}.nxPick b{margin-right:auto}
+.nxPick button,.nxOrder button{padding:7px 10px}
+#nxLots{max-height:352px;overflow:auto;margin-bottom:8px}
+.nxStock{cursor:pointer;display:flex;flex-wrap:wrap;align-items:center;gap:9px;padding:12px 6px;border-top:1px solid #dfe9ee}
+.nxStock input{accent-color:#007666;width:17px;height:17px;margin:0}
+.nxStock small{display:block;margin-top:3px}.nxStock span{overflow-wrap:anywhere}
+.nxStock strong{margin-left:auto;font-size:14px;font-variant-numeric:tabular-nums}
+.nxStock:has(input:checked){background:#f1faf8}
+.nxPaste{margin-top:14px}.nxPaste textarea{margin:8px 0;font:14px monospace;padding:8px}
+.nxPaste summary{cursor:pointer;color:#075d87;font-weight:600}
+.nxFooter{border-top:1px solid #dfe7ed;display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;padding-top:16px;margin-top:20px;line-height:1.6;font-size:14px}
+.nxDemo{padding:4px 9px;color:#175776;background:#e8f1f9;font-size:13px;border-radius:4px}
+.nxChoices{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:14px;margin:14px 0}
+#workshop .nxChoices button{display:grid;gap:9px;border:1px solid #bfd0dc;border-radius:8px;color:#16354c;text-align:left;background:#fff;padding:16px;font-size:15px;white-space:normal;overflow-wrap:anywhere}
+#workshop .nxChoices button[aria-pressed=true]{border-color:#007765;box-shadow:inset 0 0 0 1px #007765;background:#edfaf6}
+#workshop .nxChoices button:hover{border-color:#007765}
+.nxChoices button>strong{font-size:28px;letter-spacing:-.025em}
+.nxChoices button>span:first-child{font-size:16px;font-weight:700;color:#005e55}
+.nxBalance{background:#eff4f8;color:#17344a;padding:14px;border-radius:5px;line-height:1.65}
+.nxReel{border-top:1px solid #dce5ea;padding:14px 0}.nxReel .swBetween{font-size:14px}
+.nxRail{display:flex;margin:12px 0;height:34px;border-radius:4px;overflow:hidden}
+.nxBand{display:flex;align-items:center;justify-content:center;min-width:0;overflow:hidden;white-space:nowrap;color:#fff;background:#145d89;font-weight:600;font-size:13px}
+.nxBand.order:nth-child(4n+3){background:#367dae}
+.nxBand.remnant{background:#087566}.nxBand.short,.nxBand.trim{background:#aa5306}
+.nxBand.saw{background:#c53439;box-shadow:0 0 0 .6px #c53439;z-index:1}
+.nxLegendRow{display:flex;gap:13px;flex-wrap:wrap}
+.nxLegend{padding-left:9px;border-left:4px solid #226995;font-size:14px;overflow-wrap:anywhere}
+.nxLegend.trim,.nxLegend.short{border-color:#aa5306}.nxLegend.remnant{border-color:#087566}
+.nxLegend small{display:block;margin-top:3px}
+@media(max-width:1020px){.nxInputs{grid-template-columns:minmax(0,1fr);gap:18px}.nxInventory{border:0;padding-right:0}#nxLots{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:5px}}
+@media(max-width:680px){.nxFields,.nxOrder{grid-template-columns:repeat(2,minmax(0,1fr))}.nxOrder button{grid-column:2}.nxFooter button{width:100%}.nx .swScroll:before{content:"表は左右にスクロールできます";font-size:12px;color:#516578}.nxPick b{width:100%}}

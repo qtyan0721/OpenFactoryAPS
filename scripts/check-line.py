@@ -29,7 +29,7 @@ def check(page):
         assert not errors, errors
 
     def log():
-        raw = page.evaluate("localStorage.getItem('OpenFactoryAPS.v17.line')")
+        raw = page.evaluate("localStorage.getItem('OpenFactoryAPS.v18.line')")
         return json.loads(raw or "[]")
 
     page.goto(HTML.as_uri())

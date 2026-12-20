@@ -17,6 +17,10 @@ const files={
   'OpenFactoryAPS.html':'dist/board.html',
   'examples/import.json':'examples/import.json',
   'OpenFactoryAPS_v0.10_import.xlsx':'examples/import.xlsx',
+  'examples/cutting-stock.json':'examples/cutting-stock.json',
+  'examples/cutting.json':'examples/cutting.json',
+  'cutting.md':'docs/cutting.md',
+  'design-review-v0.18.md':'docs/design-review-v0.18.md',
   'examples/wire.json':'examples/wire.json',
   'examples/service.json':'examples/service.json',
   'examples/repair.json':'examples/repair.json',
@@ -70,6 +74,21 @@ assert.equal(tracking.lengths['C1-2'][0].from,10805);
 assert.equal(tracking.units['SN-1001'][0].work,'A1');
 assert.equal(tracking.parts.A1[2].identity,'PIN-A#1');
 assert.equal(tracking.losses.C1[0].to,805);
+const rolls=spawnSync(resolve(dir,binary),['examples/cutting-stock.json'],{cwd:dir,encoding:'utf8'});
+assert.equal(rolls.status,0,rolls.stderr);
+assert.equal(Object.keys(JSON.parse(rolls.stdout).state.tracking.lengths).length,4);
+const preview=spawnSync(resolve(dir,binary),['examples/cutting.json'],{cwd:dir,encoding:'utf8'});
+assert.equal(preview.status,0,preview.stderr);
+const {choices}=JSON.parse(preview.stdout).cutting;
+assert.deepEqual(choices.map(c=>[c.cost.loss,c.cost.delay]),[[70,2],[40,10],[95,0]]);
+const register=spawnSync(resolve(dir,binary),[],{cwd:dir,encoding:'utf8',
+  input:JSON.stringify({schema:'aps.workshop.v1',seed:'cutting',method:'base',
+    events:[{type:'cut_plan',plan:choices[0].plan}]})});
+assert.equal(register.status,0,register.stderr);
+const planned=JSON.parse(register.stdout).state;
+assert.equal(planned.lots['R-04'].reserved,960);
+assert.equal(planned.lots['R-04'].consumed,0);
+assert.equal(planned.cutting.outputs['NEST1-01-2'].ticket,'A-101');
 const wire=spawnSync(resolve(dir,binary),['examples/wire.json'],{cwd:dir,encoding:'utf8'});
 assert.equal(wire.status,0,wire.stderr);
 const cut=JSON.parse(wire.stdout).state.tracking;
@@ -105,4 +124,4 @@ writeFileSync(resolve(dir,'BUILD.txt'),'OpenFactoryAPS\nhttps://github.com/qtyan
 const sums=[...Object.keys(files),'BUILD.txt'].sort().map(name=>
   createHash('sha256').update(readFileSync(resolve(dir,name))).digest('hex')+'  '+name);
 writeFileSync(resolve(dir,'SHA256SUMS.txt'),sums.join('\n')+'\n');
-console.log('Validated all ten bundled examples on',process.platform,process.arch);
+console.log('Validated all twelve bundled examples on',process.platform,process.arch);

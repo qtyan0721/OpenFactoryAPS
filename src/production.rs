@@ -4,6 +4,7 @@ use super::*;
 use serde_json::{json, Value};
 mod capacity;
 mod catalog;
+mod cutting;
 mod runs;
 mod tracking;
 mod wire;
@@ -33,6 +34,8 @@ pub struct Workshop {
     events: Vec<Command>,
     #[serde(default)]
     preview: Option<Batch>,
+    #[serde(default)]
+    cut_preview: Option<cutting::Query>,
     method: String,
 }
 
@@ -84,6 +87,12 @@ struct Count {
 #[derive(Deserialize, Debug)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 enum Command {
+    CutPlan {
+        plan: Box<cutting::Plan>,
+    },
+    CancelCuts {
+        id: String,
+    },
     WireOrder {
         order: WireOrder,
     },
@@ -232,6 +241,7 @@ struct Snapshot {
 #[derive(Default, Serialize, Clone)]
 struct State {
     tracking: Tracking,
+    cutting: cutting::Register,
     #[serde(skip)]
     projected: bool,
     recipes: BTreeMap<String, Vec<FurnaceRecipe>>,
@@ -365,6 +375,7 @@ impl State {
             )?;
             let l = self.lots.get(key).ok_or("投入ロットがありません")?;
             self.check_retained(key, w)?;
+            check(!self.cutting.waste(key), "端面材・短尺廃材は投入できません")?;
             check(
                 !self.monitor_lot(l),
                 "監視用ウェハの出力は製品工程へ投入できません",
@@ -473,10 +484,12 @@ impl State {
     }
     fn apply(&mut self, cmd: Command) -> Result<()> {
         // Errors discard the entire temporary replay state. No partially applied command is persisted.
-        if !matches!(cmd, Command::Issue { .. }) {
+        if !matches!(cmd, Command::Issue { .. } | Command::CutPlan { .. }) {
             self.issued = None;
         }
         match cmd {
+            Command::CutPlan { plan } => self.commit_cut(*plan)?,
+            Command::CancelCuts { id } => self.cancel_cuts(&id)?,
             Command::WireOrder { order } => self.wire_order(order)?,
             Command::RegisterCoil { lot, origin } => self.register_coil(lot, origin)?,
             Command::UnitRule { rule } => self.define_unit_rule(rule)?,
@@ -612,6 +625,10 @@ impl State {
                 }
             }
             Command::Cancel { id } => {
+                check(
+                    !self.cutting.contains(&id),
+                    "取り合わせは専用画面で未着手分をまとめて取り消してください",
+                )?;
                 let i = self.position(&id)?;
                 self.single(i)?;
                 let w = &self.work[i];
@@ -742,6 +759,10 @@ impl State {
                 let counts = self.complete_retained(w, counts)?;
                 check(counts.len() == w.outputs.len(), "出力ごとの数量が必要です")?;
                 for (key, c) in w.outputs.iter().zip(counts) {
+                    check(
+                        !self.cutting.waste(key) || c.scrap == self.lots[key].material.qty,
+                        "端面材・短尺廃材は全長を廃棄してください",
+                    )?;
                     if self.tracking.lengths.contains_key(key) {
                         check([c.good,c.hold,c.scrap].iter().filter(|&&v|v>0).count()==1,"座標管理中の線材はロット全長を同じ判定にしてください。区間別の判定には先に切断します")?;
                     }
@@ -796,7 +817,7 @@ impl State {
             }
             Command::Issue { method, snapshot } => {
                 let mut rows = self.schedule(&method)?;
-                check(self.can_issue(&rows),"着手中の見込が非稼働時間または計画期間外に重なります。停止予定や見込を確認してください")?;
+                check(self.can_issue(&rows),"着手中の見込が非稼働時間に重なるか、作業予定が計画期間の範囲外です。停止予定や見込を確認してください")?;
                 check(
                     rows.iter().any(|r| r.status == "pending"),
                     "計画を確定できる未着手作業がありません",
@@ -852,6 +873,13 @@ impl State {
     }
 
     fn can_issue(&self, rows: &[ScheduleRow]) -> bool {
+        if rows
+            .iter()
+            .any(|r| r.status == "pending" && r.b.is_none_or(|b| b > MAX_MINUTE))
+        {
+            return false;
+        }
+
         if self.rules.is_none() {
             return true;
         }
@@ -1046,7 +1074,7 @@ pub fn replay(input: Workshop) -> Result<Value> {
     let sections: &[&str] = match input.seed.as_str() {
         "demo" => &["masters", "orders", "actuals"],
         "ready" => &["masters", "orders"],
-        "blank" | "line" | "service" => &[],
+        "blank" | "line" | "service" | "cutting" => &[],
         _ => return Err("初期データがありません".into()),
     };
     for section in sections {
@@ -1070,12 +1098,28 @@ pub fn replay(input: Workshop) -> Result<Value> {
             state.apply(cmd)?;
         }
     }
+    if input.seed == "cutting" {
+        let example: Workshop =
+            serde_json::from_str(include_str!("../examples/cutting-stock.json"))
+                .map_err(|e| e.to_string())?;
+        for cmd in example.events {
+            state.apply(cmd)?;
+        }
+    }
     let version = input.events.len();
     for (seq, event) in input.events.into_iter().enumerate() {
         state
             .apply(event)
             .map_err(|e| format!("変更 {}　{e}", seq + 1))?;
     }
+    check(
+        input.cut_preview.is_none() || input.preview.is_none(),
+        "2種類の試算を同時に実行できません",
+    )?;
+    let cutting = input
+        .cut_preview
+        .map(|query| state.optimize_cuts(query, &input.method))
+        .transpose()?;
     if input.preview.is_some() {
         state.issued = None;
     }
@@ -1085,6 +1129,6 @@ pub fn replay(input: Workshop) -> Result<Value> {
     let closed = state.calendar();
     let lanes: Vec<_> = state.catalog.machines.iter().map(|s| &s.name).collect();
     Ok(
-        json!({"schema":"aps.workshop.v1","seed":input.seed,"revision":version,"state":state,"schedule":schedule,"lanes":lanes,"closed":closed,"valid_forecasts":valid_forecasts,"changes":changes,"method":input.method}),
+        json!({"schema":"aps.workshop.v1","cutting":cutting,"seed":input.seed,"revision":version,"state":state,"schedule":schedule,"lanes":lanes,"closed":closed,"valid_forecasts":valid_forecasts,"changes":changes,"method":input.method}),
     )
 }

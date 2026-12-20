@@ -14,6 +14,7 @@ from psycopg import sql
 from psycopg.conninfo import make_conninfo
 
 from server.api import create_app, user_list
+from server.core import execute
 
 FACTORY = "/api/v1/boards/factory"
 TINY = "/api/v1/boards/tiny"
@@ -364,6 +365,54 @@ class WorkshopTests(unittest.TestCase):
         self.assertNotIn("MID1", snapshot["tracking"]["losses"])
         self.assertEqual(snapshot["tracking"]["wire_plans"]["MID1"]["target"], 2)
         self.assertEqual(snapshot["lots"]["REV1-1"]["reserved"], 1195)
+
+    def cutting_plan(self):
+        self.url = "/api/v1/workshops/cutting"
+        sample = Path(__file__).resolve().parents[1] / "examples" / "cutting.json"
+        choice = execute(json.loads(sample.read_bytes()))["cutting"]["choices"][0]
+        return dict(type="cut_plan", plan=choice["plan"])
+
+    def test_cutting_roles_replay_quality_and_cancel(self):
+        action = self.cutting_plan()
+        for role in ["operator", "viewer"]:
+            self.assertEqual(self.send(action, who=role).status_code, 403)
+        key = str(uuid4())
+        first = self.send(action, who="planner", key=key)
+        self.assertEqual(first.status_code, 200, first.text[:220])
+        self.assertEqual(first.json(), self.send(action, who="planner", key=key).json())
+        self.assertEqual(first.json()["state"]["lots"]["R-04"]["reserved"], 960)
+        start = dict(type="start", id="NEST1-01", offsets={"R-04": 0}, at=0)
+        self.assertEqual(self.send(start, 1).status_code, 200)
+        finish = dict(type="finish", id="NEST1-01", at=16, counts=[
+            dict(good=q, hold=0, scrap=0) for q in [20, 600, 330]])
+        self.assertEqual(self.send(finish, 2).status_code, 422)
+        finish["counts"][0].update(good=0, scrap=20)
+        self.assertEqual(self.send(finish, 2).status_code, 200)
+        undo = dict(type="cancel_cuts", id="NEST1")
+        self.assertEqual(self.send(undo, 3).status_code, 403)
+        after = self.send(undo, 3, "planner").json()
+        self.assertEqual(after["revision"], 4)
+        self.assertEqual(after["state"]["lots"]["R-01"]["reserved"], 0)
+        self.assertEqual(after["state"]["lots"]["R-04"]["consumed"], 960)
+        old = self.request("GET", self.url + "?revision=1").json()["state"]
+        self.assertEqual(old["lots"]["R-01"]["reserved"], 2240)
+
+    def test_cutting_competing_reservations_and_invalid_payloads(self):
+        action = self.cutting_plan()
+        for plan in [None, dict(action["plan"], method="ga"), dict(action["plan"], slots=[]),
+                     dict(action["plan"], groups=[dict(stock=99, parts=[1])])]:
+            self.assertEqual(self.send(dict(type="cut_plan", plan=plan), who="planner").status_code, 422)
+        self.assertEqual(self.request("GET", self.url).json()["revision"], 0)
+        gate = threading.Barrier(2, timeout=10)
+
+        def race(role):
+            gate.wait()
+            return self.send(action, who=role).status_code
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            self.assertEqual(sorted(pool.map(race, ["planner", "publisher"])), [200, 409])
+        self.assertEqual(self.send(action, 1, "planner").status_code, 422)
+        self.assertEqual(self.request("GET", self.url).json()["revision"], 1)
 
     def test_partial_repair_shared_revision_conflict_and_retry(self):
         self.url = "/api/v1/workshops/service"

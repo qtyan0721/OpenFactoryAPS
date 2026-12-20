@@ -9,9 +9,9 @@ const cli=join(__dirname,'..','target','release','schedule-core'+(process.platfo
 const wasm=join(__dirname,'..','target','wasm32-unknown-unknown','web','schedule_browser.wasm');
 const skip=process.env.APS_REQUIRE_COMPARISON!=='true'&&(!fs.existsSync(cli)||!fs.existsSync(wasm));
 let api;
-function run(seed,events=[],method='base'){
+function run(seed,events=[],method='base',cut_preview){
   api??=new WebAssembly.Instance(new WebAssembly.Module(fs.readFileSync(wasm))).exports;
-  const input=Buffer.from(JSON.stringify({schema:'aps.workshop.v1',seed,events,method}));
+  const input=Buffer.from(JSON.stringify({schema:'aps.workshop.v1',seed,events,method,cut_preview}));
   const rust=spawnSync(cli,[],{input,encoding:'utf8'});
   assert.equal(rust.status,0,rust.stderr);
   const start=api.reserve_input(input.length);
@@ -289,4 +289,32 @@ test('dispatch modes agree between native and WebAssembly during board replaceme
     assert.equal(data.expand('B1').find(p=>p.position==='1.3').p.identity,'PIN-A#1');
     assert.equal(v.state.tracking.parts.B1[2].use_no,1);
   }
+});
+
+const cutExample=JSON.parse(fs.readFileSync(join(__dirname,'..','examples','cutting.json'),'utf8')).cut_preview;
+test('cut assignments and cost are reproducible between native and WebAssembly for every scheduler',{skip},()=>{
+  for(const method of ['base','ga','sa','mix']){
+    const preview=run('cutting',[],method,cutExample);
+    assert.equal(preview.state.lots['R-04'].reserved,0);
+    assert.equal(preview.revision,0);
+    for(const t of preview.cutting.choices){
+      const events=[{type:'cut_plan',plan:t.plan}];
+      const r=run('cutting',events,method);
+      assert.equal(r.revision,1);
+      assert.deepEqual(r.schedule.map(s=>[s.a,s.b,s.lane]),t.plan.slots);
+      assert.equal(t.cost.loss+t.cost.product+t.cost.remnant,t.cost.input);
+      assert.equal(t.cost.score,t.cost.loss+cutExample.mm_per_minute*(t.cost.delay+t.cost.extra_delay));
+    }
+  }
+});
+test('the same millimetre belongs to only one bucket after a cut',{skip},()=>{
+  const t=run('cutting',[],'base',cutExample).cutting.choices[0];
+  const events=[{type:'cut_plan',plan:t.plan},{type:'start',id:'NEST1-01',at:0,offsets:{'R-04':0}},
+    {type:'finish',id:'NEST1-01',at:16,counts:[{good:0,hold:0,scrap:20},{good:600,hold:0,scrap:0},{good:330,hold:0,scrap:0}]}];
+  const s=run('cutting',events).state,rows=segments(s,'R-04');
+  assert.deepEqual(rows.map(v=>[v.from,v.to,v.type]),[[40000,40020,'scrap'],[40020,40025,'loss'],[40025,40625,'piece'],[40625,40630,'loss'],[40630,40960,'piece']]);
+  const lots=stockOf(s);
+  function stockOf(state){return require('../app/tracking.js').stock(state).map(l=>l.id);}
+  assert(!lots.includes('NEST1-01-2'));
+  assert(lots.includes('NEST1-01-3'));
 });

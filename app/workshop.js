@@ -5,8 +5,8 @@ const $=id=>document.getElementById(id),root=$('workshop');
 const {kinds,walk}=Genealogy;
 const stateNames={pending:'未着手',running:'着手中',done:'完了',blocked:'未割付'};
 const roles={operator:'現場',viewer:'閲覧',planner:'計画担当',publisher:'管理・確定'};
-const eventNames={wire_order:'線材加工指示',register_coil:'元巻登録',unit_rule:'個体管理の設定',unit_order:'分解・再組立指示',furnace_recipe:'炉レシピ改訂',load_run:'ラン編成',unload_run:'ラン解除',start_run:'ラン着手',forecast_run:'ラン見込',finish_run:'ラン完了',rules:'計画条件',import:'一括登録',disposition:'保留品判定',master:'工程改訂',plan:'作業追加',start:'着手',finish:'完了',forecast:'見込変更',revise:'作業変更',receive:'材料受入',cancel:'作業取消',issue:'計画確定'};
-const nav={board:'生産計画',capacity:'計画条件',wires:'線材管理',units:'個体組立',runs:'炉ラン',loads:'日別負荷',catalog:'品目・設備',master:'工程マスタ',routes:'経路・BOM',orders:'製造指示',work:'作業・実績',trace:'製造履歴',excel:'Excel取込',log:'更新履歴'};
+const eventNames={cut_plan:'取り合わせ登録',cancel_cuts:'取り合わせ取消',wire_order:'線材加工指示',register_coil:'元巻登録',unit_rule:'個体管理の設定',unit_order:'分解・再組立指示',furnace_recipe:'炉レシピ改訂',load_run:'ラン編成',unload_run:'ラン解除',start_run:'ラン着手',forecast_run:'ラン見込',finish_run:'ラン完了',rules:'計画条件',import:'一括登録',disposition:'保留品判定',master:'工程改訂',plan:'作業追加',start:'着手',finish:'完了',forecast:'見込変更',revise:'作業変更',receive:'材料受入',cancel:'作業取消',issue:'計画確定'};
+const nav={board:'生産計画',capacity:'計画条件',wires:'線材管理',cutting:'取り合わせ',units:'個体組立',runs:'炉ラン',loads:'日別負荷',catalog:'品目・設備',master:'工程マスタ',routes:'経路・BOM',orders:'製造指示',work:'作業・実績',trace:'製造履歴',excel:'Excel取込',log:'更新履歴'};
 const engines={base:'登録順',ga:'遺伝的アルゴリズム',sa:'焼きなまし法',mix:'GA → SA'};
 const e=v=>String(v??'').replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x]));
 const options=(pairs,sel)=>pairs.map(([k,v])=>`<option value="${e(k)}" ${String(k)===String(sel)?'selected':''}>${e(v)}</option>`).join('');
@@ -42,7 +42,7 @@ const canAct=()=>['publisher','operator'].includes(role());
 const masterList=()=>Object.keys(state.masters);
 const byId=id=>state.work.find(w=>w.id===id);
 const rowFor=id=>rows.find(w=>w.id===id);
-const localKey=()=> 'OpenFactoryAPS.v17.'+seed;
+const localKey=()=> 'OpenFactoryAPS.v18.'+seed;
 const num=f=>{const x=f.value.trim();if(!/^\d+$/.test(x)||!Number.isSafeInteger(+x))throw Error('数量と分数には整数を指定してください。');return +x;};
 function announce(text,bad=false){
   $('swMessage').textContent=text;
@@ -54,7 +54,7 @@ function readLocal(){
   let old=null;
   try{
     storedRaw=localStorage.getItem(localKey());
-    if(storedRaw===null)old=localStorage.getItem('OpenFactoryAPS.v16.'+seed)??localStorage.getItem('OpenFactoryAPS.v15.'+seed)??localStorage.getItem('OpenFactoryAPS.v12.'+seed)??localStorage.getItem('OpenFactoryAPS.v11.'+seed)??localStorage.getItem('OpenFactoryAPS.v10.'+seed)??localStorage.getItem('OpenFactoryAPS.v09.'+seed);
+    if(storedRaw===null)old=localStorage.getItem('OpenFactoryAPS.v17.'+seed)??localStorage.getItem('OpenFactoryAPS.v16.'+seed)??localStorage.getItem('OpenFactoryAPS.v15.'+seed)??localStorage.getItem('OpenFactoryAPS.v12.'+seed)??localStorage.getItem('OpenFactoryAPS.v11.'+seed)??localStorage.getItem('OpenFactoryAPS.v10.'+seed)??localStorage.getItem('OpenFactoryAPS.v09.'+seed);
   }catch{storageOK=false;storedRaw=null;}
   if(old!==null){
     const records=JSON.parse(old);
@@ -75,9 +75,9 @@ async function remote(command){
   return value;
 }
 function load(value){
-  catalogUI.reset();capacityUI.reset();runUI.reset();trackingUI.reset();
+  cutUI.reset();catalogUI.reset();capacityUI.reset();runUI.reset();trackingUI.reset();
   if(!token&&storageOK){
-    try{ localStorage.setItem('OpenFactoryAPS.v17.selected',seed); }catch{storageOK=false;}
+    try{ localStorage.setItem('OpenFactoryAPS.v18.selected',seed); }catch{storageOK=false;}
   }
   data=value;state=value.state;rows=value.schedule;lanes=value.lanes;
   if(!byId(workId))workId=state.work[0]?.id||'';
@@ -106,7 +106,7 @@ async function save(command,msg,after=()=>{}){
   load(value);after();render();announce(msg+(!token&&!storageOK?'　保存先を利用できないため、閉じる前に記録を保存してください。':''));
 }
 function top(){
-  const seeds={demo:'実績入りサンプル',ready:'着手前サンプル',line:'線材・組立サンプル',service:'組立・修理サンプル',blank:'新規データ'};
+  const seeds={demo:'実績入りサンプル',ready:'着手前サンプル',line:'線材・組立サンプル',service:'組立・修理サンプル',cutting:'取り合わせサンプル',blank:'新規データ'};
   const last=token?'共有 '+e(data.actor)+' ・ '+roles[data.role]:migrationReadOnly?'旧版の記録を読取専用で表示中　容量不足のため記録を保存してください':storageOK?'この端末に保存':'一時保存のみ';
   $('swNav').innerHTML=Object.entries(nav).map(([k,t])=>btn('tab',t,k,page===k?'picked':'')).join('')+
     btn('legacy','最適化の比較 ↗','','swOther');
@@ -122,7 +122,7 @@ function render(){
   top();
   announce('');
   catalogUI.invalidate();runUI.invalidate();
-  $('swContent').innerHTML=({ ...catalogUI.views,board,wires:trackingUI.wires,units:trackingUI.assemblies,runs:runUI.view,capacity:capacityUI.view,loads:loadView,master:masterView,work:workView,trace:traceView,log:logView})[page]();
+  $('swContent').innerHTML=({ ...catalogUI.views,board,wires:trackingUI.wires,cutting:cutUI.view,units:trackingUI.assemblies,runs:runUI.view,capacity:capacityUI.view,loads:loadView,master:masterView,work:workView,trace:traceView,log:logView})[page]();
   $('catNames').innerHTML=Object.values(state.catalog.items).map(i=>`<option value="${e(i.name)}">${e(i.code)}　${e(i.unit)}</option>`).join('');
   catalogUI.updateReferences();capacityUI.afterRender();
 }
@@ -197,7 +197,7 @@ function board(){
   <div class="swLine">${select('swMethod','未着手の再計算',Object.entries(engines),method)}
   ${capacityUI.compareButton()}${btn('issue','基準計画を確定','','primary',role()!=='publisher'||!rows.some(r=>r.status==='pending')||!!blockers.length||!data.valid_forecasts)}</div></div>
   ${stats()}${capacityUI.comparison()}
-  ${!data.valid_forecasts?'<div class="swHold">着手中の見込が非稼働時間または計画期間外に重なります。確定前に見込と停止予定を確認してください。</div>':''}
+  ${!data.valid_forecasts?'<div class="swHold">着手中の見込が非稼働時間に重なるか、作業予定が計画期間の範囲外です。確定前に見込と停止予定を確認してください。</div>':''}
   ${overdue.length?'<div class="swHold">見込超過　'+overdue.map(v=>workLink(v.id)).join('　')+'　実績時点の1分後に仮置きしています。見込または完了を登録してください。</div>':''}
   ${blockers.length?'<div class="swHold swBlockers">未割付　'+blockers.map(r=>workLink(r.id)+' '+e(r.reason)).join('　')+'</div>':''}
   ${w?`<div class="swPair"><section class="card"><div class="swBetween swPad"><h2>設備別ガント</h2><div class="swLegend"><span>基準計画</span><span>完了</span><span>着手中</span><span>未着手</span><span>実績時点</span></div></div>${chart()}
@@ -297,7 +297,7 @@ function masterView(){
     ${fresh?'':btn('useMaster','この版で作業を追加',spec.code)}</div></fieldset></section></div>`;
 }
 let selectedCode='',selectedRev=0;
-const capacity=l=>runUI.isMonitor(l)||state.tracking.kept[l.id]?0:(l.counts?.good??l.material.qty)-l.reserved;
+const capacity=l=>runUI.isMonitor(l)||state.tracking.kept[l.id]||cutUI.waste(l.id)?0:(l.counts?.good??l.material.qty)-l.reserved;
 function jobForm(w){
   if(!masterList().length)return empty('先に工程マスタを登録してください。');
   const code=w?.spec.code||selectedCode||masterCode;
@@ -342,8 +342,8 @@ function countTable(w,edit){
   const wp=state.tracking.wire_plans?.[w.id];
   if(edit&&wp){
     return '<p>切出材と残材の判定を個別に選んでください。各ロットは全長を同一判定とします。</p>'+
-      tbl(['区分','ロット','品目・長さ','判定'],w.outputs.map((k,i)=>`<tr><td>${i+1===wp.target?'対象材':'残材'}</td><td>${jumpLot(k)}</td><td>${portName(w.spec.outputs[i])}</td>
-        <td>${select('trGrade'+i,k,[['','判定を選択'],['good','良品'],['hold','保留'],['scrap','不良']],'')}</td></tr>`).join(''));
+      tbl(['区分','ロット','品目・長さ','判定'],w.outputs.map((k,i)=>`<tr><td>${cutUI.label(k)||(i+1===wp.target?'対象材':'残材')}</td><td>${jumpLot(k)}</td><td>${portName(w.spec.outputs[i])}</td>
+        <td>${cutUI.waste(k)?'廃棄（固定）<input type="hidden" id="trGrade'+i+'" value="scrap">':select('trGrade'+i,k,[['','判定を選択'],['good','良品'],['hold','保留'],['scrap','不良']],'')}</td></tr>`).join(''));
   }
   if(edit&&w.spec.kind==='dismantle'){
     return '<p>各位置の回収品を判定してください。線材は全長で判定します。判定待ちの部品は保留にします。</p>'+
@@ -378,7 +378,7 @@ function actuals(w,r){
     <p>${timeHelp}　着手時に材料を消費し、使用する工程版を固定します。
       ${state.rules?'開始下限、設備・担当・治工具と段取りを照合します。':'旧版互換のため開始下限は計画だけに使います。計画条件を保存すると着手時にも適用します。'}</p>
     <div class="swLine swBlock">${btn('revise','版・投入元・時刻を変更','','',!canPlan()||r.locked||!!state.tracking.wire_plans?.[w.id]||!!trackingUI.serial(w.id))}
-    ${btn('cancel','作業取消','','swDanger',!canPlan()||r.locked||w.outputs.some(id=>state.lots[id].reserved))}</div>`;
+    ${state.cutting.jobs[w.id]?btn('tab','取り合わせを確認','cutting'):btn('cancel','作業取消','','swDanger',!canPlan()||r.locked||w.outputs.some(id=>state.lots[id].reserved))}</div>`;
   }
   return `<div class="swSummary">${summary(w,r)}</div><div class="swDivider">${trackingUI.workLinks(w)}${form}</div>`;
 }
@@ -438,7 +438,7 @@ function logView(){
   return title+'<div class="card">'+tbl(['更新','登録日時','担当','操作','対象','内容'],list.map(v=>{
     const c=v.command;
     return `<tr><td>${e(v.revision)}</td><td>${e(new Date(v.recorded_at).toLocaleString('ja-JP'))}</td><td>${e(v.actor)}</td>
-      <td>${e(eventNames[c.type])}</td><td>${e(c.id??c.lot??c.order?.serial??c.order?.id??c.rule?.code??c.run?.id??c.spec?.code??(c.batch?Object.values(c.batch).reduce((n,rows)=>n+rows.length,0)+' 件':engines[c.method]))}</td>
+      <td>${e(eventNames[c.type])}</td><td>${e(c.id??c.plan?.query?.id??c.lot??c.order?.serial??c.order?.id??c.rule?.code??c.run?.id??c.spec?.code??(c.batch?Object.values(c.batch).reduce((n,rows)=>n+rows.length,0)+' 件':engines[c.method]))}</td>
       <td><details><summary>登録内容</summary><pre>${e(JSON.stringify(c,null,2))}</pre></details></td></tr>`;
   }).join(''))+'</div>';
 }
@@ -468,6 +468,7 @@ function replaceLocal(log){
 function text(id){return $(id).value.trim();}
 async function action(b){
   const {op,id}=b.dataset;
+  if(op.startsWith('nest-')){announce('');return cutUI.action(op.slice(5),id);}
   if(op.startsWith('cap-'))return capacityUI.action(op.slice(4),id);
   if(capacityUI.staged()&&['tab','legacy','reload','logout','login','reset'].includes(op)){
     if(!confirm('未保存の計画条件を破棄して移動しますか？'))return;
@@ -563,7 +564,7 @@ async function action(b){
         if(wire){
           if(confirm(w.id+' の線材加工を '+time(at)+' に完了しますか？\n'+details+'\n完了実績は訂正できません。'))
             return save({type:'finish',id:w.id,at,counts},'線材加工の判定を保存しました。',()=>{
-              trackingUI.focusWire(wire.outputs[wire.target-1][0]);page='wires';
+              if(state.cutting.jobs[w.id])page='cutting';else{trackingUI.focusWire(wire.outputs[wire.target-1][0]);page='wires';}
             });
           return;
         }
@@ -581,6 +582,7 @@ async function action(b){
   }
 }
 async function change(el){
+  if(el.id.startsWith("nx"))return cutUI.change(el);
   if(el.id.startsWith('tr')||el.id.startsWith('wf'))return trackingUI.change(el);
   if(el.id.startsWith('fr'))return runUI.change(el);
   if(el.id.startsWith('cat'))return catalogUI.change(el);
@@ -610,7 +612,7 @@ async function change(el){
         el.value=el.id==='swSeed'?seed:method;throw err;
       }
       if(old.seed!==seed){workId='E2';lotId='A1-1';masterCode='GAT';filter='';}
-      load(value);return openPage(seed==='service'&&el.id==='swSeed'?'units':seed==='line'&&el.id==='swSeed'?'wires':'board');
+      load(value);return openPage(seed==='cutting'&&el.id==='swSeed'?'cutting':seed==='service'&&el.id==='swSeed'?'units':seed==='line'&&el.id==='swSeed'?'wires':'board');
     }
     case 'swImport':{
       const file=el.files[0];el.value='';
@@ -630,6 +632,10 @@ async function run(fn){
   catch(err){announce(err.message,true);$('swMessage').scrollIntoView({block:'nearest'});}
   finally{busy=false;root.inert=false;}
 }
+const cutUI=createCutUI({$,e,btn,input,select,tbl,empty,time,span,fmt,timeInput,parseTime,num,text,workLink,jumpLot,tag,
+  get:()=>data,save,canPlan,render,openPage,byId,rowFor,announce,
+  simulate:cut_preview=>EngineBridge.dispatch({schema:'aps.workshop.v1',seed,method,events:getLog().map(r=>r.command),cut_preview}).cutting
+});
 const trackingUI=createTrackingUI({$,e,btn,input,select,tbl,empty,time,span,fmt,timeInput,parseTime,num,text,workLink,jumpLot,tag,
   get:()=>data,save,canPlan,render,openPage,byId,rowFor,capacity,
   openWork:id=>{workId=id;mode='edit';page='work';},
@@ -659,7 +665,7 @@ root.addEventListener('keydown',ev=>{
 });
 root.addEventListener('input',ev=>{
   const el=ev.target;
-  catalogUI.inputChanged(el);runUI.inputChanged(el);trackingUI.inputChanged(el);
+  cutUI.invalidate(el);catalogUI.inputChanged(el);runUI.inputChanged(el);trackingUI.inputChanged(el);
   if(el.getAttribute('list')==='catNames'){
     const item=Object.values(state.catalog.items).find(x=>x.name===el.value);
     const unit=el.closest('.swPort')?.querySelector('select')||$('swUnit');
@@ -673,14 +679,15 @@ root.addEventListener('click',event=>{
 root.addEventListener('change',ev=>{
   if(ev.target.tagName==='SELECT'||['swInclude','swImport','catFile'].includes(ev.target.id))run(()=>change(ev.target));
 });
-root.innerHTML=`<div class="swTop"><div class="brand">${document.querySelector('.brand svg').outerHTML} OpenFactoryAPS <small>0.17</small></div><div id="swTools"></div></div>
+root.innerHTML=`<div class="swTop"><div class="brand">${document.querySelector('.brand svg').outerHTML} OpenFactoryAPS <small>0.18</small></div><div id="swTools"></div></div>
   <nav id="swNav"></nav><datalist id="catNames"></datalist><div class="swMain"><section id="swSettings" class="card swPad" hidden></section>
   <div id="swMessage" role="status" hidden></div><div id="swContent"></div></div>`;
 $('legacy').hidden=true;root.hidden=false;$('returnShop').hidden=false;
 $('returnShop').onclick=()=>{root.hidden=false;$('legacy').hidden=true;window.scrollTo(0,0);};
 try{
-  const previous=localStorage.getItem('OpenFactoryAPS.v17.selected')??localStorage.getItem('OpenFactoryAPS.v16.selected')??localStorage.getItem('OpenFactoryAPS.v15.selected')??localStorage.getItem('OpenFactoryAPS.v12.selected')??localStorage.getItem('OpenFactoryAPS.v11.selected')??localStorage.getItem('OpenFactoryAPS.v10.selected');
-  if(['blank','ready','line','service','demo'].includes(previous))seed=previous;
+  const previous=localStorage.getItem('OpenFactoryAPS.v18.selected')??localStorage.getItem('OpenFactoryAPS.v17.selected')??localStorage.getItem('OpenFactoryAPS.v16.selected')??localStorage.getItem('OpenFactoryAPS.v15.selected')??localStorage.getItem('OpenFactoryAPS.v12.selected')??localStorage.getItem('OpenFactoryAPS.v11.selected')??localStorage.getItem('OpenFactoryAPS.v10.selected');
+  if(['blank','ready','line','service','cutting','demo'].includes(previous))seed=previous;
+  if(seed==='cutting')page='cutting';
 }catch{storageOK=false;}
 run(reload);
 })();

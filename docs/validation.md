@@ -1,5 +1,17 @@
 # 試験記録
 
+## 0.18.0
+
+Rust 103件（取り合わせ専用17件を含む）、Node.js 29件、ブラウザー操作シナリオ1件、PostgreSQL の結合試験24件。ブラウザー操作はローカルでは Playwright で Chromium に同じ処理を実行させ、Linux CI で Chrome の試験を行う。Windows と Linux で共通の検査は重複して数えない。
+
+- `tests/cutting.rs` で重み付けによる採用案の変化、過大な本数、刃幅、保管境界、逆巻きと伸縮、二重予約、無効な計画、廃材、取消と計画期間を検査する。`tests/production.test.js` はネイティブと WebAssembly 双方の結果を突き合わせる。
+- `server_tests/test_planning.py` で権限、再送、同版からの競合、品質判定、取消、過去版の再生を検証する。別に共有版と2つのブラウザーセッションでも競合と実績の共有を確認した。
+- `python scripts/check-cutting-errors.py` はリリースビルド後に単独で実行できる。独立試験に使った異常・境界と正常の89件を再現し、4方式と固定乱数60件で得た108案の材料収支と日程を検算した。
+- `python scripts/check-cutting.py` は上記ビルドと単体 HTML、Python 版 Playwright、Chromium が必要。小規模の例で865通りを全列挙して3通りの換算値を検算し、Excel 貼付、条件変更、幅390 px、実績、保留解除と部分取消を確認した。HTML を引数で指定できる。必要なら `APS_CHROMIUM` にブラウザーのパスを設定する。
+- `scripts/package-windows.mjs` は12例の検査に加えて、総合案を取り込み直して巻の予約と注文材の対応を確認する。
+
+[設計レビューと品質保証の記録](design-review-v0.18.md)　／　[取り合わせの前提と手順](cutting.md)
+
 ## 0.17.0
 
 架空の組立・修理データで Rust 86件、Node.js 27件、ブラウザー内の操作シナリオ1件、PostgreSQLの結合試験22件を実行した。Chrome 用のシナリオはローカルの Node.js ではスキップし、同じ関数を Playwright から Chromium で実行した。複数OSの同一試験は重複計上しない。

@@ -28,7 +28,7 @@ async function exercise(){
     await settle();
   };
   window.confirm=()=>true;
-  const read=()=>JSON.parse(localStorage.getItem('OpenFactoryAPS.v17.line')||'[]');
+  const read=()=>JSON.parse(localStorage.getItem('OpenFactoryAPS.v18.line')||'[]');
   const op=s=>'tr-fab-'+s;
   await settle();
   await fill('swSeed','line');
@@ -135,9 +135,30 @@ async function exercise(){
   await click('tr-impact');
   await click('tr-exampleImpact');
   check($('#trResults').innerText.includes('取外済'),'old board removed');
+  await fill('swSeed','cutting');
+  await click('nest-compare');
+  check($('#nxOutput').innerText.includes('96.92%'),'net yield');
+  check(document.querySelectorAll('.nxChoices button').length===3,'three objectives');
+  await click('nest-pick','1');
+  check($('#nxOutput').innerText.includes('2,240 mm'),'material-efficient reel');
+  await fill('nxRate','5');
+  check(!$('[data-op="nest-apply"]'),'changed settings invalidate the cut plan');
+  await click('nest-compare');
+  await click('nest-apply');
+  await click('work','NEST1-01');
+  await click('start');
+  check($('#trGrade0').value==='scrap','trim is never inventory');
+  await click('finish',null,true);
+  await fill('trGrade1','good');
+  await fill('trGrade2','good');
+  await click('finish');
+  check(!$('#nxLots [data-lot="NEST1-01-2"]'),'cannot re-use a customer piece');
+  check(!!$('#nxLots [data-lot="NEST1-01-3"]'),'remnant available');
+  await click('nest-cancel','NEST1');
+  check($('#swContent').innerText.includes('取消分あり'),'unstarted job only');
 }
 
-test('wire processing, partial repair, grading and component tracing in Chrome',{
+test('wire processing, partial repair, grading and component tracing and cutting plans in Chrome',{
   skip:process.platform!=='linux'||(!process.env.APS_CHROMIUM&&process.env.GITHUB_ACTIONS!=='true')
 },()=>{
   const dir=mkdtempSync(join(tmpdir(),'aps-browser-'));

@@ -59,7 +59,8 @@ impl State {
         let l = self.lots.get(&lot).ok_or("線材がありません")?;
         let qty = l.material.qty;
         check(
-            !self.tracking.kept.contains_key(&lot)
+            !self.cutting.assigned(&lot)
+                && !self.tracking.kept.contains_key(&lot)
                 && self.tracking.lengths.contains_key(&lot)
                 && l.counts.as_ref().is_some_and(|c| c.good == qty)
                 && l.reserved == l.consumed
@@ -122,8 +123,34 @@ impl State {
             }
         }
 
+        self.register_wire(id, ticket, lot, offset, spec, due, reason, target, false)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn register_wire(
+        &mut self,
+        id: String,
+        ticket: String,
+        lot: String,
+        offset: u64,
+        spec: Master,
+        due: u64,
+        reason: String,
+        target: usize,
+        batch_only: bool,
+    ) -> Result<()> {
+        let code = spec.code.clone();
         // Never rewrite another product's master. Reuse identical versions.
-        let revision = if let Some(versions) = self.masters.get(&code) {
+        let revision = if batch_only {
+            // These ports have mandatory scrap grades and ticket bindings.
+            // Keep their recipe inside this work order, never in the reusable catalog.
+            check(!self.masters.contains_key(&code),"取り合わせの工程コードが既存マスタと重複します。別の取り合わせ番号を指定してください")?;
+            spec.validate(self.catalog.machines.len())?;
+            for p in spec.inputs.iter().chain(&spec.outputs) {
+                self.check_unit(p)?;
+            }
+            1
+        } else if let Some(versions) = self.masters.get(&code) {
             versions
                 .iter()
                 .rposition(|m| *m == spec)

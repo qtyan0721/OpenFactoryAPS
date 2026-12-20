@@ -44,7 +44,10 @@ impl Strand {
             });
         }
     }
-    fn slice(&self, from: u64, len: u64) -> Result<Self> {
+    pub(super) fn scaled(&self) -> bool {
+        self.grid.is_some()
+    }
+    pub(super) fn slice(&self, from: u64, len: u64) -> Result<Self> {
         let size = self.length();
         check(from + len <= size, "投入範囲が元の線材を超えています")?;
         let low = if self.reverse {

@@ -31,9 +31,9 @@ def check(page):
             page.screenshot(path=str(Path(out) / (name + ".png")), full_page=True)
 
     def journal():
-        return json.loads(page.evaluate("localStorage.getItem('OpenFactoryAPS.v17.ready')") or "[]")
+        return json.loads(page.evaluate("localStorage.getItem('OpenFactoryAPS.v18.ready')") or "[]")
 
-    page.evaluate("localStorage.setItem('OpenFactoryAPS.v16.ready','[]')")
+    page.evaluate("localStorage.setItem('OpenFactoryAPS.v17.ready','[]')")
     page.select_option("#swSeed", "ready")
     click("tab", "capacity")
     click("cap-sample")
@@ -93,7 +93,7 @@ def check(page):
     assert edited["family"] == "A"
     page.reload()
     assert page.locator(".swBar.done").count() == 1
-    assert page.evaluate("localStorage.getItem('OpenFactoryAPS.v16.ready')") == "[]"
+    assert page.evaluate("localStorage.getItem('OpenFactoryAPS.v17.ready')") == "[]"
     click("tab", "capacity")
     page.set_viewport_size({"width": 390, "height": 850})
     for key in ["calendar", "resources", "setup", "priority"]:
