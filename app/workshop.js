@@ -440,7 +440,7 @@ function logView(){
   }).join(''))+'</div>';
 }
 function openPage(p){
-  if(page!==p)trackingUI.reset();
+  if(page!==p||p==='wires')trackingUI.reset();
   page=p;mode='edit';version=0;selectedRev=0;selectedCode='';render();window.scrollTo(0,0);
 }
 function backup(){

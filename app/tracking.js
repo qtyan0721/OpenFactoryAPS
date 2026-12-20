@@ -221,9 +221,10 @@ function createTrackingUI({$,e,btn,input,select,tbl,empty,time,span,fmt,timeInpu
         <div class="mtStrip">${used}</div>
         ${ss.some(v=>v.type==='loss')?'<div class="mtCuts">'+ss.filter(v=>v.type==='loss').map(v=>button('spot','切断ロス '+fmt(size(v))+' mm　'+range(v),v.from)).join('')+'</div>':''}
         <div class="swBlock">${tbl(['区分','元巻座標（mm）','元巻換算','現物長','ロット・個体','予約可能',''],ss.map(s=>{
-          const sn=serial(s.work);
+          const sn=serial(s.work),l=lot(s.id);
+          const make=canPlan()&&['stock','piece'].includes(s.type)&&s.free>0&&l.reserved===l.consumed;
           return `<tr class="${s===hit?'sel':''}"><td>${pill(s.type)}</td><td>${range(s)}</td><td>${fmt(size(s))}</td><td>${fmt(s.local)}</td>
-            <td>${s.type==='loss'?workLink(s.work):jumpLot(s.id)} ${sn?openUnit(sn):''}</td><td>${fmt(s.free)}</td><td>${button('spot','区間を確認',s.from,'swLink')}</td></tr>`;
+            <td>${s.type==='loss'?workLink(s.work):jumpLot(s.id)} ${sn?openUnit(sn):''}</td><td>${fmt(s.free)}</td><td>${button('spot','区間を確認',s.from,'swLink')} ${make?button('fab-new','この材を加工',s.id,'swLink'):''}</td></tr>`;
         }).join(''))}</div>
         <p>単位は mm。上の帯と元巻換算は受入時の長さです。現物長と予約可能は加工後の長さです。切断ロスは各芯線に表示し、束のロスを芯数倍しません。</p></section>
         <section class="card swPad swBlock" id="trPath"><div class="swBetween"><h2>${reel}　${fmt(point)} mm の履歴</h2>${pill(hit.type)}</div>

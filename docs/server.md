@@ -63,6 +63,7 @@ export APS_USERS="$(.venv/bin/python -c 'import json,secrets; print(json.dumps({
 
 |権限|操作|検査内容|
 |---|---|---|
+|planner|`wire_order`|未消費の引当がない追跡材の残り全長を対象に、元巻ごとの向き、位置、残りの良品長、刃幅と設備を検査する。新規工程の保存と作業登録を一括で行う。|
 |planner|`register_coil`|受入ロット `lot` が未消費の mm 材であることと、先頭座標 `origin` を検査する。|
 |planner|`unit_rule`|組立工程の `code` と `revision` に対し、分解時間 `minutes` と位置別の代替品 `substitutes` を登録する。位置 `port` は1から。1件192,000バイトまで。|
 |planner|`unit_order`|`order` に `serial`、`action`、`id`、`due`、`inputs`、`reason` を指定する。分解 `disassemble` は空の投入配列、再組立 `rebuild` は位置順の投入ロット配列とする。|
@@ -70,9 +71,11 @@ export APS_USERS="$(.venv/bin/python -c 'import json,secrets; print(json.dumps({
 
 `publisher` は上記全操作と保留品の判定を行える。着手時の `offsets` は追跡対象の投入ロットIDと、ロット先頭から既に消費された長さ（mm）の対応表。元巻の絶対座標とは異なる。初回組立時は `serial` を指定し、代替品を使用する場合は `reason` も必要。`state.tracking` に長さ、投入区間、切断ロス、取付位置と個体別の履歴を返す。旧式のExcelひな形には刃幅の欄がない。必要な場合は「工程マスタ」で設定する。
 
+[線材指示の例](../examples/wire.json) は `line` の初期状態から実行する。`order.offset` は残長の先頭を表すロット内消費長。`job.kind` は `reverse`、`scale`、`cut` のいずれか。`scale` は仕上長 `length`、`cut` は残りの先頭からの距離 `begin`、切出長 `length` と刃幅 `kerf` を整数mmで指定する。`wire_plans` の `target` は1始まりの出力番号。指示の登録時は座標の試算のみを記録し、着手時に使用量と切断ロスを確定する。対応する通常工程版の `wire` は加工で `reverse` または `scale`、集合で `scale` を指定できる。旧版の省略値は等長・順送り。Excelひな形の項目は変更していない。
+
 ### 炉ラン
 
-[操作手順](furnace.md) と [登録例](../examples/furnace.json) を参照。クライアントとサーバーをともに v0.15 に更新する。
+[操作手順](furnace.md) と [登録例](../examples/furnace.json) を参照。クライアントとサーバーをともに v0.16 に更新する。
 
 |権限|操作|検査内容|
 |---|---|---|

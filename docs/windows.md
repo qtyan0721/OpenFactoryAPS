@@ -1,5 +1,11 @@
 # OpenFactoryAPS for Windows x64
 
+## v0.16 の逆巻きと中抜きを試す
+
+新しいフォルダーに展開し、`OpenFactoryAPS.html` を Edge または Chrome で開く。「線材・組立サンプル」→「線材管理」で「例を入力　逆巻き」を押す。1工程ずつ試算、指示登録、着手、出力判定と完了を行う。[4工程の手順と元巻座標の照合表](wire.md) を参照。
+
+初回に既存データを移す場合は旧版の「保存・接続」から記録を退避する。新版で同じ初期データを選んで読み込む。更新後の記録に新しい操作が入ると旧版では再生できない。
+
 ## 線材を追跡し、組立品の端子を交換する
 
 ZIP を新しいフォルダーに展開し、`OpenFactoryAPS.html` を Edge または Chrome で開く。右上で「線材・組立サンプル」を選ぶ。「線材管理」で RED-01 の 10800 mm を検索すると切断ロス、10805 mm なら残材が表示される。「個体組立」では SN-1001 の分解と端子交換を試せる。[操作ガイド](tracking.md) と [設計レビューの記録](design-review-v0.15.md) を同梱した。
@@ -25,6 +31,7 @@ ZIP を新しいフォルダーに展開し、`OpenFactoryAPS.html` を Edge ま
 コマンドライン用の `schedule-core.exe` を同梱する。HTML の閲覧だけなら実行する必要はない。PowerShell を展開したフォルダーで開いて実行する。
 
 ```powershell
+.\schedule-core.exe examples\wire.json
 .\schedule-core.exe examples\line.json
 .\schedule-core.exe examples\furnace.json
 .\schedule-core.exe examples\shifts.json
@@ -34,7 +41,7 @@ ZIP を新しいフォルダーに展開し、`OpenFactoryAPS.html` を Edge ま
 .\schedule-core.exe examples\tiny.json
 ```
 
-成功時は JSON を返す。line の `state.tracking` では、残材 C1-2 の赤線は10,805 mmから始まり、個体 SN-1001 の初回組立 A1 の端子は PIN-A#1 になる。furnace は E1 と E2 の a が0、b が60で、Q2 の b が165。shifts は E2 の lane が7、E1 の setup が15、Q2 の b が275。import は14作業で、登録順での最終完了は始業190分後となる。replan は schedule 内の E2 の b が 210、Q2 の b が 280 になる。以下の指標は残りの2つの例題に対応する。`score` の順は納期超過件数、遅れ合計分、段取り分、変更工程数、始業から最終完了までの分。初期データの期待値は factory が `[0,0,35,9,410]`、tiny が `[0,0,30,4,125]`。読めない入力や制約違反は標準エラーへ出力する。
+成功時は JSON を返す。wire の END1-1 は現物長245 mmで赤線の元巻範囲は11,555以上11,805未満となる。line の `state.tracking` では、残材 C1-2 の赤線は10,805 mmから始まり、個体 SN-1001 の初回組立 A1 の端子は PIN-A#1 になる。furnace は E1 と E2 の a が0、b が60で、Q2 の b が165。shifts は E2 の lane が7、E1 の setup が15、Q2 の b が275。import は14作業で、登録順での最終完了は始業190分後となる。replan は schedule 内の E2 の b が 210、Q2 の b が 280 になる。以下の指標は残りの2つの例題に対応する。`score` の順は納期超過件数、遅れ合計分、段取り分、変更工程数、始業から最終完了までの分。初期データの期待値は factory が `[0,0,35,9,410]`、tiny が `[0,0,30,4,125]`。読めない入力や制約違反は標準エラーへ出力する。
 
 ## 配布の範囲
 

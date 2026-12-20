@@ -49,6 +49,7 @@ function createWireUI({$,e,button,input,select,tbl,empty,time,span,fmt,timeInput
   }
   function form(){
     const o=draft,j=o.job,keys=stock().map(l=>[l.id,l.id+'　'+type(l)+'　'+fmt(left(l))+' mm']);
+    keys.unshift(['','加工するロットを選択']);
     return `<section class="card swPad wfBox" id="wfJob">
       <div class="swBetween"><h2>線材加工を指示</h2>${close()}</div>
       <div class="swFields">${select('wfLot','加工する線材',keys,o.lot)}
@@ -71,9 +72,14 @@ function createWireUI({$,e,button,input,select,tbl,empty,time,span,fmt,timeInput
       <div id="wfPreview" aria-live="polite"></div></section>`;
   }
   function redraw(){
-    const l=state().lots[text('wfLot')],kind=text('wfKind'),n=left(l);
+    const l=state().lots[text('wfLot')],kind=text('wfKind');
+    if(!l){
+      $('wfSource').innerHTML='<p>加工するロットを選ぶと、未消費の長さと元巻ごとの座標を表示します。</p>';
+    }else{
+      const n=left(l);
     $('wfSource').innerHTML=`<div class="wfStock"><b>残り ${fmt(n)} mm</b><span>ロット内 ${fmt(l.consumed)} – ${fmt(l.material.qty)} mm</span>
       <div>${links(available(l))}</div></div>`;
+    }
     $('wfStart').hidden=$('wfGap').hidden=kind!=='cut';
     $('wfLength').hidden=kind==='reverse';
     $('wfQty').parentElement.firstChild.nodeValue=kind==='scale'?'補正後の長さ（mm）':'切出長（mm）';
@@ -83,6 +89,7 @@ function createWireUI({$,e,button,input,select,tbl,empty,time,span,fmt,timeInput
   }
   function read(){
     const id=text('wfId'),lot=text('wfLot'),kind=text('wfKind'),job={kind};
+    if(!lot)throw Error('加工するロットを選択してください。');
     if(kind!=='reverse')job.length=num($('wfQty'));
     if(kind==='cut'){job.begin=num($('wfBegin'));job.kerf=num($('wfKerf'));}
     return {type:'wire_order',order:{id,lot,offset:state().lots[lot].consumed,job,reason:text('wfReason'),
@@ -125,9 +132,8 @@ function createWireUI({$,e,button,input,select,tbl,empty,time,span,fmt,timeInput
     if(op==='rank')return rank();
     if(!canPlan())throw Error('計画担当の権限が必要です。');
     if(['demo','new','pick'].includes(op)){
-      const l=stock().find(x=>x.id===id)||stock()[0];
-      if(!l)throw Error('予約可能な線材がありません。');
-      draft=op==='demo'?nextExample():{lot:l.id,job:{kind:'cut',begin:0,length:op==='pick'?num($('wfNeed')):'',kerf:op==='pick'?num($('wfBlade')):0},
+      if((id||op==='pick')&&!stock().some(x=>x.id===id))throw Error('ロットの予約状況を再確認してください。');
+      draft=op==='demo'?nextExample():{lot:id,job:{kind:'cut',begin:0,length:op==='pick'?num($('wfNeed')):'',kerf:op==='pick'?num($('wfBlade')):0},
         id:'',ticket:'',code:'',reason:'',minutes:15,lane:Math.min(2,get().lanes.length-1),due:Math.min(44640,state().clock+480)};
       if(!draft)throw Error('入力例の対象を確認してください。');
       preview=null;mode='job';render();redraw();$('wfJob').scrollIntoView({block:'start'});return;
@@ -136,7 +142,7 @@ function createWireUI({$,e,button,input,select,tbl,empty,time,span,fmt,timeInput
       preview=null;$('wfPreview').innerHTML='';
       const cmd=read(),o=cmd.order,v=simulate(cmd),r=v.schedule.find(t=>t.id===o.id),w=v.state.work.find(t=>t.id===o.id);
       const master=state().masters[o.code]?'既存版を使用':'工程を新規登録';
-      $('wfPreview').innerHTML=`<div class="swHint"><div class="swBetween"><b>${w.id}　${e(w.spec.name)}　${span(r.a,r.b)}　${e(v.lanes[r.lane])}</b>
+      $('wfPreview').innerHTML=`<div class="swHint"><div class="swBetween"><b>${w.id}　${e(w.spec.name)}　${o.lot}（${fmt(w.spec.inputs[0].qty)} mm）　${span(r.a,r.b)}　${e(v.lanes[r.lane])}</b>
        <span>${master}　${w.spec.code} 第${w.revision}版</span></div>
        ${r.reason?'<p class="bad">'+e(r.reason)+'</p>':''}${r.b>w.due?'<p class="bad">期限 '+time(w.due)+' より '+fmt(r.b-w.due)+' 分超過</p>':''}
        ${plan(w,v.state)}${trigger('save','この内容で指示を登録','','primary',r.status==='blocked')}</div>`;
