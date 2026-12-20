@@ -4,10 +4,10 @@ use super::*;
 
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq, Clone)]
 #[serde(deny_unknown_fields)]
-struct Item {
-    code: String,
-    name: String,
-    unit: String,
+pub(super) struct Item {
+    pub(super) code: String,
+    pub(super) name: String,
+    pub(super) unit: String,
 }
 
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq, Clone)]
@@ -42,26 +42,26 @@ struct Recipe {
 
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq, Clone)]
 #[serde(deny_unknown_fields)]
-struct Step {
-    key: String,
-    code: String,
-    revision: usize,
+pub(super) struct Step {
+    pub(super) key: String,
+    pub(super) code: String,
+    pub(super) revision: usize,
     // One reference per input port. @name = raw slot, step.1 = first output.
-    sources: Vec<String>,
+    pub(super) sources: Vec<String>,
 }
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq, Clone)]
 #[serde(deny_unknown_fields)]
-struct Route {
-    code: String,
-    revision: usize,
-    name: String,
-    steps: Vec<Step>,
+pub(super) struct Route {
+    pub(super) code: String,
+    pub(super) revision: usize,
+    pub(super) name: String,
+    pub(super) steps: Vec<Step>,
 }
 
 #[derive(Debug, Serialize, Clone)]
-struct Definition {
-    route: Route,
-    bom: BTreeMap<String, Port>,
+pub(super) struct Definition {
+    pub(super) route: Route,
+    pub(super) bom: BTreeMap<String, Port>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -97,9 +97,9 @@ pub(super) struct Batch {
 }
 #[derive(Serialize, Clone)]
 pub(super) struct Catalog {
-    items: BTreeMap<String, Item>,
+    pub(super) items: BTreeMap<String, Item>,
     pub(super) machines: Vec<Machine>,
-    routes: BTreeMap<String, Vec<Definition>>,
+    pub(super) routes: BTreeMap<String, Vec<Definition>>,
     orders: BTreeMap<String, Order>,
 }
 impl Default for Catalog {
@@ -146,6 +146,9 @@ fn fail(key: &str, msg: &str) -> String {
 }
 
 impl State {
+    pub(super) fn has_order(&self, id: &str) -> bool {
+        self.catalog.orders.contains_key(id)
+    }
     pub(super) fn check_unit(&self, p: &Port) -> Result<()> {
         if let Some(i) = self.catalog.items.values().find(|v| v.name == p.item) {
             check(i.unit == p.unit, "品目マスタと単位が一致しません")?;
@@ -506,6 +509,7 @@ impl State {
                 changes.jobs.push(work_id);
             }
         }
+        self.mrp.firm(&o.id, &o.route, o.revision, o.sets, o.due)?;
         self.catalog.orders.insert(o.id.clone(), o);
         Ok(true)
     }

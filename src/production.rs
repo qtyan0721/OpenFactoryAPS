@@ -5,6 +5,7 @@ use serde_json::{json, Value};
 mod capacity;
 mod catalog;
 mod cutting;
+mod mrp;
 mod runs;
 mod tracking;
 mod wire;
@@ -36,6 +37,8 @@ pub struct Workshop {
     preview: Option<Batch>,
     #[serde(default)]
     cut_preview: Option<cutting::Query>,
+    #[serde(default)]
+    mrp_preview: Option<mrp::Plan>,
     method: String,
 }
 
@@ -87,6 +90,28 @@ struct Count {
 #[derive(Deserialize, Debug)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 enum Command {
+    MrpPlan {
+        plan: mrp::Plan,
+    },
+    MrpSupply {
+        id: String,
+        item: String,
+        qty: u64,
+        at: u64,
+    },
+    MrpReschedule {
+        id: String,
+        at: u64,
+    },
+    MrpCancel {
+        id: String,
+    },
+    MrpReceive {
+        id: String,
+        lot: String,
+        qty: u64,
+        at: u64,
+    },
     CutPlan {
         plan: Box<cutting::Plan>,
     },
@@ -240,6 +265,7 @@ struct Snapshot {
 
 #[derive(Default, Serialize, Clone)]
 struct State {
+    mrp: mrp::Register,
     tracking: Tracking,
     cutting: cutting::Register,
     #[serde(skip)]
@@ -484,10 +510,23 @@ impl State {
     }
     fn apply(&mut self, cmd: Command) -> Result<()> {
         // Errors discard the entire temporary replay state. No partially applied command is persisted.
-        if !matches!(cmd, Command::Issue { .. } | Command::CutPlan { .. }) {
+        if !matches!(
+            cmd,
+            Command::Issue { .. }
+                | Command::CutPlan { .. }
+                | Command::MrpPlan { .. }
+                | Command::MrpSupply { .. }
+                | Command::MrpReschedule { .. }
+                | Command::MrpCancel { .. }
+        ) {
             self.issued = None;
         }
         match cmd {
+            Command::MrpPlan { plan } => self.set_mrp(plan)?,
+            Command::MrpSupply { id, item, qty, at } => self.add_supply(id, item, qty, at)?,
+            Command::MrpReschedule { id, at } => self.change_supply(&id, Some(at))?,
+            Command::MrpCancel { id } => self.change_supply(&id, None)?,
+            Command::MrpReceive { id, lot, qty, at } => self.receive_supply(&id, lot, qty, at)?,
             Command::CutPlan { plan } => self.commit_cut(*plan)?,
             Command::CancelCuts { id } => self.cancel_cuts(&id)?,
             Command::WireOrder { order } => self.wire_order(order)?,
@@ -1074,7 +1113,7 @@ pub fn replay(input: Workshop) -> Result<Value> {
     let sections: &[&str] = match input.seed.as_str() {
         "demo" => &["masters", "orders", "actuals"],
         "ready" => &["masters", "orders"],
-        "blank" | "line" | "service" | "cutting" | "cutcost" => &[],
+        "blank" | "line" | "service" | "cutting" | "cutcost" | "mrp" => &[],
         _ => return Err("初期データがありません".into()),
     };
     for section in sections {
@@ -1112,6 +1151,13 @@ pub fn replay(input: Workshop) -> Result<Value> {
                 .map_err(|e| e.to_string())?;
         state.apply(Command::Import { batch: machines })?;
     }
+    if input.seed == "mrp" {
+        let example: Workshop = serde_json::from_str(include_str!("../examples/mrp.json"))
+            .map_err(|e| e.to_string())?;
+        for cmd in example.events {
+            state.apply(cmd)?;
+        }
+    }
     let version = input.events.len();
     for (seq, event) in input.events.into_iter().enumerate() {
         state
@@ -1119,7 +1165,15 @@ pub fn replay(input: Workshop) -> Result<Value> {
             .map_err(|e| format!("変更 {}　{e}", seq + 1))?;
     }
     check(
-        input.cut_preview.is_none() || input.preview.is_none(),
+        [
+            input.cut_preview.is_some(),
+            input.preview.is_some(),
+            input.mrp_preview.is_some(),
+        ]
+        .into_iter()
+        .filter(|b| *b)
+        .count()
+            <= 1,
         "2種類の試算を同時に実行できません",
     )?;
     let cutting = input
@@ -1131,10 +1185,11 @@ pub fn replay(input: Workshop) -> Result<Value> {
     }
     let changes = input.preview.map(|batch| state.import(batch)).transpose()?;
     let schedule = state.schedule(&input.method)?;
+    let mrp = state.material_requirements(&schedule, input.mrp_preview.as_ref())?;
     let valid_forecasts = state.can_issue(&schedule);
     let closed = state.calendar();
     let lanes: Vec<_> = state.catalog.machines.iter().map(|s| &s.name).collect();
     Ok(
-        json!({"schema":"aps.workshop.v1","cutting":cutting,"seed":input.seed,"revision":version,"state":state,"schedule":schedule,"lanes":lanes,"closed":closed,"valid_forecasts":valid_forecasts,"changes":changes,"method":input.method}),
+        json!({"schema":"aps.workshop.v1","cutting":cutting,"mrp":mrp,"seed":input.seed,"revision":version,"state":state,"schedule":schedule,"lanes":lanes,"closed":closed,"valid_forecasts":valid_forecasts,"changes":changes,"method":input.method}),
     )
 }

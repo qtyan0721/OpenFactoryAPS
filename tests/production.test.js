@@ -9,9 +9,9 @@ const cli=join(__dirname,'..','target','release','schedule-core'+(process.platfo
 const wasm=join(__dirname,'..','target','wasm32-unknown-unknown','web','schedule_browser.wasm');
 const skip=process.env.APS_REQUIRE_COMPARISON!=='true'&&(!fs.existsSync(cli)||!fs.existsSync(wasm));
 let api;
-function run(seed,events=[],method='base',cut_preview){
+function run(seed,events=[],method='base',cut_preview,mrp_preview){
   api??=new WebAssembly.Instance(new WebAssembly.Module(fs.readFileSync(wasm))).exports;
-  const input=Buffer.from(JSON.stringify({schema:'aps.workshop.v1',seed,events,method,cut_preview}));
+  const input=Buffer.from(JSON.stringify({schema:'aps.workshop.v1',seed,events,method,cut_preview,mrp_preview}));
   const rust=spawnSync(cli,[],{input,encoding:'utf8'});
   assert.equal(rust.status,0,rust.stderr);
   const start=api.reserve_input(input.length);
@@ -348,5 +348,26 @@ test('on-time filter excludes a late baseline even with zero delay charge',{skip
       assert.equal(choice.cost.reels,3);
       assert.equal(choice.plan.estimate.total,6767500);
     }
+  }
+});
+
+test('MRP trial, supply, partial receipt and cancellation agree across native and WebAssembly',{skip},()=>{
+  for(const method of ['base','ga','sa','mix']){
+    const base=run('mrp',[],method);
+    const plan=base.state.mrp.plan;
+    plan.demands[0].sets=5;
+    const trial=run('mrp',[],method,undefined,plan);
+    assert.equal(trial.mrp.trial,true);
+    assert.equal(trial.state.mrp.plan.demands[0].sets,4);
+    assert.equal(trial.mrp.items.RED.suggested,3000);
+    const log=[{type:'mrp_plan',plan},{type:'mrp_supply',id:'N',item:'RED',qty:3000,at:180},
+      {type:'mrp_receive',id:'N',lot:'NEW',qty:1500,at:60}];
+    const received=run('mrp',log,method);
+    assert.equal(received.mrp.items.RED.suggested,0);
+    assert.equal(received.mrp.items.RED.free,4500);
+    assert.equal(received.mrp.items.RED.rows[1].single_lot_risk,true);
+    const cancelled=run('mrp',[...log,{type:'mrp_cancel',id:'N'}],method);
+    assert.equal(cancelled.mrp.items.RED.suggested,2000);
+    assert.equal(cancelled.state.lots.NEW.counts.good,1500);
   }
 });

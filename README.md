@@ -1,8 +1,24 @@
 # OpenFactoryAPS
 
-**工程マスタ、設備別の生産計画と製造履歴　v0.19.0**
+**材料所要量計画、設備別の生産計画と製造履歴　v0.20.0**
 
 Rust の計算ライブラリを単体 HTML では WebAssembly、共有版ではサーバー上の実行ファイルとして使用する。架空の線材、エピ成長、チップ化、組立、検査を1つの計画で試せる。現場導入前の試作。
+
+## 何を、いつまでに、どれだけ手配するか
+
+右上の「材料所要量サンプル」を選ぶ。2芯ハーネスの集合・組付け・検査を例に、未指示の製造予定から外部材料の必要時刻を逆算する。品目名を選ぶと、予約を除いた良品、入荷予定、作業の完成見込と不足量を時刻別に追える。
+
+|対象|必要時刻|正味所要|手配案|手配期限|
+|---|---|---:|---:|---|
+|H101 の圧着端子|11:30|8個|10個|07:30（始業前）|
+|H101 の赤線|11:00|1,500 mm|2,000 mm|09:30|
+|H102 の圧着端子|15:30|4個|10個|11:30|
+
+「需要・調達条件」で安全在庫、調達時間、最小手配数と手配単位を変えて試算できる。手配案をCSVに保存し、実際の入荷予定を登録して分納を記録できる。予定分の受入には「入荷管理」を使う。製造指示へ転記して登録すると予定からロット予約に移行する。設備の負荷や連続長は別途確認する。
+
+![材料の手配期限と数量、時刻別の端子在庫、指示への移行](docs/mrp20.png)
+
+[計算例と操作手順](docs/mrp.md)　／　[試算データ](examples/mrp.json)　／　[設計レビューと独立試験](docs/design-review-v0.20.md)
 
 ## 材料費と納期を見ながら、複数の切断機を使い分ける
 
@@ -136,6 +152,7 @@ rustup target add wasm32-unknown-unknown
 cargo fmt --all --check
 cargo test --locked
 cargo build --release --locked
+cargo run --release --locked -- examples/mrp.json
 cargo run --release --locked -- examples/cutting-cost.json
 cargo run --release --locked -- examples/cutting.json
 cargo run --release --locked -- examples/shifts.json
@@ -154,6 +171,7 @@ node scripts/bench.cjs
 
 |場所|役割|
 |---|---|
+|`src/production/mrp.rs`|経路・直接需要、時刻別所要量、手配案、入荷・分納と指示への移行|
 |`src/production/cutting/economics.rs`|複数切断機の割付、注文ごとの遅延費、登録時の見積再計算|
 |`src/production/cutting.rs`|注文別の取り合わせ、日程評価、巻の一括予約と取消|
 |`src/production/capacity.rs`|設備別勤務帯、非稼働時間、固定予約と段取り、資格者・治工具の同時割付|

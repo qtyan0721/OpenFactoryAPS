@@ -5,8 +5,8 @@ const $=id=>document.getElementById(id),root=$('workshop');
 const {kinds,walk}=Genealogy;
 const stateNames={pending:'未着手',running:'着手中',done:'完了',blocked:'未割付'};
 const roles={operator:'現場',viewer:'閲覧',planner:'計画担当',publisher:'管理・確定'};
-const eventNames={cut_plan:'取り合わせ登録',cancel_cuts:'取り合わせ取消',wire_order:'線材加工指示',register_coil:'元巻登録',unit_rule:'個体管理の設定',unit_order:'分解・再組立指示',furnace_recipe:'炉レシピ改訂',load_run:'ラン編成',unload_run:'ラン解除',start_run:'ラン着手',forecast_run:'ラン見込',finish_run:'ラン完了',rules:'計画条件',import:'一括登録',disposition:'保留品判定',master:'工程改訂',plan:'作業追加',start:'着手',finish:'完了',forecast:'見込変更',revise:'作業変更',receive:'材料受入',cancel:'作業取消',issue:'計画確定'};
-const nav={board:'生産計画',capacity:'計画条件',wires:'線材管理',cutting:'取り合わせ',units:'個体組立',runs:'炉ラン',loads:'日別負荷',catalog:'品目・設備',master:'工程マスタ',routes:'経路・BOM',orders:'製造指示',work:'作業・実績',trace:'製造履歴',excel:'Excel取込',log:'更新履歴'};
+const eventNames={mrp_plan:'所要量計画',mrp_supply:'入荷予定',mrp_cancel:'入荷残取消',mrp_receive:'予定分の受入',mrp_reschedule:'入荷予定変更',cut_plan:'取り合わせ登録',cancel_cuts:'取り合わせ取消',wire_order:'線材加工指示',register_coil:'元巻登録',unit_rule:'個体管理の設定',unit_order:'分解・再組立指示',furnace_recipe:'炉レシピ改訂',load_run:'ラン編成',unload_run:'ラン解除',start_run:'ラン着手',forecast_run:'ラン見込',finish_run:'ラン完了',rules:'計画条件',import:'一括登録',disposition:'保留品判定',master:'工程改訂',plan:'作業追加',start:'着手',finish:'完了',forecast:'見込変更',revise:'作業変更',receive:'材料受入',cancel:'作業取消',issue:'計画確定'};
+const nav={board:'生産計画',mrp:'材料所要量',capacity:'計画条件',wires:'線材管理',cutting:'取り合わせ',units:'個体組立',runs:'炉ラン',loads:'日別負荷',catalog:'品目・設備',master:'工程マスタ',routes:'経路・BOM',orders:'製造指示',work:'作業・実績',trace:'製造履歴',excel:'Excel取込',log:'更新履歴'};
 const engines={base:'登録順',ga:'遺伝的アルゴリズム',sa:'焼きなまし法',mix:'GA → SA'};
 const e=v=>String(v??'').replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x]));
 const options=(pairs,sel)=>pairs.map(([k,v])=>`<option value="${e(k)}" ${String(k)===String(sel)?'selected':''}>${e(v)}</option>`).join('');
@@ -42,7 +42,7 @@ const canAct=()=>['publisher','operator'].includes(role());
 const masterList=()=>Object.keys(state.masters);
 const byId=id=>state.work.find(w=>w.id===id);
 const rowFor=id=>rows.find(w=>w.id===id);
-const localKey=()=> 'OpenFactoryAPS.v19.'+seed;
+const localKey=()=> 'OpenFactoryAPS.v20.'+seed;
 const num=f=>{const x=f.value.trim();if(!/^\d+$/.test(x)||!Number.isSafeInteger(+x))throw Error('数量と分数には整数を指定してください。');return +x;};
 function announce(text,bad=false){
   $('swMessage').textContent=text;
@@ -54,7 +54,7 @@ function readLocal(){
   let old=null;
   try{
     storedRaw=localStorage.getItem(localKey());
-    if(storedRaw===null)old=localStorage.getItem('OpenFactoryAPS.v18.'+seed)??localStorage.getItem('OpenFactoryAPS.v17.'+seed)??localStorage.getItem('OpenFactoryAPS.v16.'+seed)??localStorage.getItem('OpenFactoryAPS.v15.'+seed)??localStorage.getItem('OpenFactoryAPS.v12.'+seed)??localStorage.getItem('OpenFactoryAPS.v11.'+seed)??localStorage.getItem('OpenFactoryAPS.v10.'+seed)??localStorage.getItem('OpenFactoryAPS.v09.'+seed);
+    if(storedRaw===null)old=localStorage.getItem('OpenFactoryAPS.v19.'+seed)??localStorage.getItem('OpenFactoryAPS.v18.'+seed)??localStorage.getItem('OpenFactoryAPS.v17.'+seed)??localStorage.getItem('OpenFactoryAPS.v16.'+seed)??localStorage.getItem('OpenFactoryAPS.v15.'+seed)??localStorage.getItem('OpenFactoryAPS.v12.'+seed)??localStorage.getItem('OpenFactoryAPS.v11.'+seed)??localStorage.getItem('OpenFactoryAPS.v10.'+seed)??localStorage.getItem('OpenFactoryAPS.v09.'+seed);
   }catch{storageOK=false;storedRaw=null;}
   if(old!==null){
     const records=JSON.parse(old);
@@ -75,9 +75,9 @@ async function remote(command){
   return value;
 }
 function load(value){
-  cutUI.reset();catalogUI.reset();capacityUI.reset();runUI.reset();trackingUI.reset();
+  mrpUI.reset();cutUI.reset();catalogUI.reset();capacityUI.reset();runUI.reset();trackingUI.reset();
   if(!token&&storageOK){
-    try{ localStorage.setItem('OpenFactoryAPS.v19.selected',seed); }catch{storageOK=false;}
+    try{ localStorage.setItem('OpenFactoryAPS.v20.selected',seed); }catch{storageOK=false;}
   }
   data=value;state=value.state;rows=value.schedule;lanes=value.lanes;
   if(!byId(workId))workId=state.work[0]?.id||'';
@@ -106,7 +106,7 @@ async function save(command,msg,after=()=>{}){
   load(value);after();render();announce(msg+(!token&&!storageOK?'　保存先を利用できないため、閉じる前に記録を保存してください。':''));
 }
 function top(){
-  const seeds={demo:'実績入りサンプル',ready:'着手前サンプル',line:'線材・組立サンプル',service:'組立・修理サンプル',cutting:'取り合わせサンプル',cutcost:'費用・複数切断機サンプル',blank:'新規データ'};
+  const seeds={demo:'実績入りサンプル',ready:'着手前サンプル',line:'線材・組立サンプル',service:'組立・修理サンプル',cutting:'取り合わせサンプル',cutcost:'費用・複数切断機サンプル',mrp:'材料所要量サンプル',blank:'新規データ'};
   const last=token?'共有 '+e(data.actor)+' ・ '+roles[data.role]:migrationReadOnly?'旧版の記録を読取専用で表示中　容量不足のため記録を保存してください':storageOK?'この端末に保存':'一時保存のみ';
   $('swNav').innerHTML=Object.entries(nav).map(([k,t])=>btn('tab',t,k,page===k?'picked':'')).join('')+
     btn('legacy','最適化の比較 ↗','','swOther');
@@ -122,7 +122,7 @@ function render(){
   top();
   announce('');
   catalogUI.invalidate();runUI.invalidate();
-  $('swContent').innerHTML=({ ...catalogUI.views,board,wires:trackingUI.wires,cutting:cutUI.view,units:trackingUI.assemblies,runs:runUI.view,capacity:capacityUI.view,loads:loadView,master:masterView,work:workView,trace:traceView,log:logView})[page]();
+  $('swContent').innerHTML=({ ...catalogUI.views,board,mrp:mrpUI.view,wires:trackingUI.wires,cutting:cutUI.view,units:trackingUI.assemblies,runs:runUI.view,capacity:capacityUI.view,loads:loadView,master:masterView,work:workView,trace:traceView,log:logView})[page]();
   $('catNames').innerHTML=Object.values(state.catalog.items).map(i=>`<option value="${e(i.name)}">${e(i.code)}　${e(i.unit)}</option>`).join('');
   catalogUI.updateReferences();capacityUI.afterRender();
 }
@@ -333,7 +333,8 @@ function needs(w,code,rev){
     <div class="swFields">${choices}</div><p>出力予定　${s.outputs.map(portName).join('　／　')}</p>`;
 }
 function receiptForm(){
-  return `<h2>材料の受入</h2><div class="swFields">${input('swLot','ロットID','','text','maxlength="32"')}
+  const notice=mrpUI.awaiting()?`<div class="swHint">未入荷の予定があります。予定分は入荷管理から受け入れてください。通常受入では入荷残が減りません。${btn('inbound','入荷管理を開く')}</div>`:'';
+  return `<h2>材料の受入</h2>${notice}<div class="swFields">${input('swLot','ロットID','','text','maxlength="32"')}
     ${input('swItem','品目','','text','list="catNames" maxlength="48"')+input('swQty','数量',1,'number','min="1"')+select('swUnit','単位',units,'個')+input('swExternal','外部シリアル（任意・1点受入）','','text','maxlength="64" placeholder="例　PCB-0801"')}</div>
     <p>${codeHelp}　品目と単位は工程マスタの投入品目に合わせてください。</p>
     <div class="swLine swBlock">${btn('receive','受入を登録','','primary')+btn('back','戻る')}</div>`;
@@ -438,11 +439,12 @@ function logView(){
   return title+'<div class="card">'+tbl(['更新','登録日時','担当','操作','対象','内容'],list.map(v=>{
     const c=v.command;
     return `<tr><td>${e(v.revision)}</td><td>${e(new Date(v.recorded_at).toLocaleString('ja-JP'))}</td><td>${e(v.actor)}</td>
-      <td>${e(eventNames[c.type])}</td><td>${e(c.id??c.plan?.query?.id??c.lot??c.order?.serial??c.order?.id??c.rule?.code??c.run?.id??c.spec?.code??(c.batch?Object.values(c.batch).reduce((n,rows)=>n+rows.length,0)+' 件':engines[c.method]))}</td>
+      <td>${e(eventNames[c.type])}</td><td>${e(c.id??c.plan?.query?.id??(c.plan?.demands?c.plan.demands.length+" 件":null)??c.lot??c.order?.serial??c.order?.id??c.rule?.code??c.run?.id??c.spec?.code??(c.batch?Object.values(c.batch).reduce((n,rows)=>n+rows.length,0)+' 件':engines[c.method]))}</td>
       <td><details><summary>登録内容</summary><pre>${e(JSON.stringify(c,null,2))}</pre></details></td></tr>`;
   }).join(''))+'</div>';
 }
 function openPage(p){
+  if(page==='mrp')mrpUI.reset();
   if(page!==p||p==='wires')trackingUI.reset();
   page=p;mode='edit';version=0;selectedRev=0;selectedCode='';render();window.scrollTo(0,0);
 }
@@ -468,6 +470,8 @@ function replaceLocal(log){
 function text(id){return $(id).value.trim();}
 async function action(b){
   const {op,id}=b.dataset;
+  if(op.startsWith('mrp-')){announce('');return mrpUI.action(op.slice(4),id);}
+  if(page==='mrp'&&['tab','legacy','reload','logout','login','reset','lot','work'].includes(op)&&!mrpUI.leave())return;
   if(op.startsWith('nest-')){announce('');return cutUI.action(op.slice(5),id);}
   if(op.startsWith('cap-'))return capacityUI.action(op.slice(4),id);
   if(capacityUI.staged()&&['tab','legacy','reload','logout','login','reset'].includes(op)){
@@ -521,9 +525,12 @@ async function action(b){
     case 'useMaster':case 'addWork':
       selectedCode=id||masterCode;selectedRev=id?version:0;
       page='work';mode='addWork';return render();
+    case 'inbound':page='mrp';mode='edit';mrpUI.reset();return mrpUI.action('tab','supply');
     case 'newLot':mode='receive';return render();
     case 'receive':{
       const lot=text('swLot'),material={item:text('swItem'),qty:num($('swQty')),unit:text('swUnit')};
+      const alert=mrpUI.pending(Object.values(state.catalog.items).filter(i=>i.name===material.item).map(i=>i.code));
+      if(alert&&!confirm(alert+'\n予定外の別の受入として登録しますか？'))return;
       return save({type:'receive',lot,material,external:text('swExternal')||undefined},'材料 '+lot+' を登録しました。',()=>{lotId=lot;mode='edit';});
     }
     case 'revise':selectedRev=0;mode='revise';return render();
@@ -582,6 +589,7 @@ async function action(b){
   }
 }
 async function change(el){
+  if(page==='mrp'&&['swSeed','swImport'].includes(el.id)&&!mrpUI.leave()){el.value=el.id==='swSeed'?seed:'';return;}
   if(el.id.startsWith("nx"))return cutUI.change(el);
   if(el.id.startsWith('tr')||el.id.startsWith('wf'))return trackingUI.change(el);
   if(el.id.startsWith('fr'))return runUI.change(el);
@@ -612,7 +620,7 @@ async function change(el){
         el.value=el.id==='swSeed'?seed:method;throw err;
       }
       if(old.seed!==seed){workId='E2';lotId='A1-1';masterCode='GAT';filter='';}
-      load(value);return openPage(['cutting','cutcost'].includes(seed)&&el.id==='swSeed'?'cutting':seed==='service'&&el.id==='swSeed'?'units':seed==='line'&&el.id==='swSeed'?'wires':'board');
+      load(value);return openPage(seed==='mrp'&&el.id==='swSeed'?'mrp':['cutting','cutcost'].includes(seed)&&el.id==='swSeed'?'cutting':seed==='service'&&el.id==='swSeed'?'units':seed==='line'&&el.id==='swSeed'?'wires':'board');
     }
     case 'swImport':{
       const file=el.files[0];el.value='';
@@ -632,6 +640,11 @@ async function run(fn){
   catch(err){announce(err.message,true);$('swMessage').scrollIntoView({block:'nearest'});}
   finally{busy=false;root.inert=false;}
 }
+const mrpUI=createMrpUI({$,e,btn,input,select,tbl,empty,time,fmt,timeInput,parseTime,num,text,jumpLot,
+  get:()=>data,save,canPlan,canAct,render,announce,
+  order:d=>catalogUI.fromDemand(d),
+  simulate:mrp_preview=>EngineBridge.dispatch({schema:'aps.workshop.v1',seed,method,events:getLog().map(r=>r.command),mrp_preview}).mrp
+});
 const cutUI=createCutUI({$,e,btn,input,select,tbl,empty,time,span,fmt,timeInput,parseTime,num,text,workLink,jumpLot,tag,
   get:()=>data,save,canPlan,render,openPage,byId,rowFor,announce,
   simulate:cut_preview=>EngineBridge.dispatch({schema:'aps.workshop.v1',seed,method,events:getLog().map(r=>r.command),cut_preview}).cutting
@@ -652,7 +665,7 @@ const capacityUI=createCapacityUI({$,root,e,btn,input,select,tbl,empty,num,time,
     events:getLog().map(r=>r.command).concat(cmd?[cmd]:[])})
 });
 const catalogUI=createCatalogUI({$,e,btn,input,select,tbl,empty,num,fmt,time,span,portName,text,units,role,
-  get:()=>({...data,page}),save,render,openPage,timeInput,parseTime,announce,workLink,capacity,
+  pendingSupply:mrpUI.pending,get:()=>({...data,page}),save,render,openPage,timeInput,parseTime,announce,workLink,capacity,
   simulate:preview=>EngineBridge.dispatch({schema:'aps.workshop.v1',seed,events:getLog().map(r=>r.command),method,preview})
 });
 root.addEventListener('keydown',ev=>{
@@ -665,7 +678,7 @@ root.addEventListener('keydown',ev=>{
 });
 root.addEventListener('input',ev=>{
   const el=ev.target;
-  cutUI.invalidate(el);catalogUI.inputChanged(el);runUI.inputChanged(el);trackingUI.inputChanged(el);
+  mrpUI.inputChanged(el);cutUI.invalidate(el);catalogUI.inputChanged(el);runUI.inputChanged(el);trackingUI.inputChanged(el);
   if(el.getAttribute('list')==='catNames'){
     const item=Object.values(state.catalog.items).find(x=>x.name===el.value);
     const unit=el.closest('.swPort')?.querySelector('select')||$('swUnit');
@@ -679,15 +692,16 @@ root.addEventListener('click',event=>{
 root.addEventListener('change',ev=>{
   if(ev.target.tagName==='SELECT'||['swInclude','swImport','catFile'].includes(ev.target.id))run(()=>change(ev.target));
 });
-root.innerHTML=`<div class="swTop"><div class="brand">${document.querySelector('.brand svg').outerHTML} OpenFactoryAPS <small>0.19</small></div><div id="swTools"></div></div>
+root.innerHTML=`<div class="swTop"><div class="brand">${document.querySelector('.brand svg').outerHTML} OpenFactoryAPS <small>0.20</small></div><div id="swTools"></div></div>
   <nav id="swNav"></nav><datalist id="catNames"></datalist><div class="swMain"><section id="swSettings" class="card swPad" hidden></section>
   <div id="swMessage" role="status" hidden></div><div id="swContent"></div></div>`;
 $('legacy').hidden=true;root.hidden=false;$('returnShop').hidden=false;
 $('returnShop').onclick=()=>{root.hidden=false;$('legacy').hidden=true;window.scrollTo(0,0);};
 try{
-  const previous=localStorage.getItem('OpenFactoryAPS.v19.selected')??localStorage.getItem('OpenFactoryAPS.v18.selected')??localStorage.getItem('OpenFactoryAPS.v17.selected')??localStorage.getItem('OpenFactoryAPS.v16.selected')??localStorage.getItem('OpenFactoryAPS.v15.selected')??localStorage.getItem('OpenFactoryAPS.v12.selected')??localStorage.getItem('OpenFactoryAPS.v11.selected')??localStorage.getItem('OpenFactoryAPS.v10.selected');
-  if(['blank','ready','line','service','cutting','cutcost','demo'].includes(previous))seed=previous;
+  const previous=localStorage.getItem('OpenFactoryAPS.v20.selected')??localStorage.getItem('OpenFactoryAPS.v19.selected')??localStorage.getItem('OpenFactoryAPS.v18.selected')??localStorage.getItem('OpenFactoryAPS.v17.selected')??localStorage.getItem('OpenFactoryAPS.v16.selected')??localStorage.getItem('OpenFactoryAPS.v15.selected')??localStorage.getItem('OpenFactoryAPS.v12.selected')??localStorage.getItem('OpenFactoryAPS.v11.selected')??localStorage.getItem('OpenFactoryAPS.v10.selected');
+  if(['blank','ready','line','service','cutting','cutcost','mrp','demo'].includes(previous))seed=previous;
   if(['cutting','cutcost'].includes(seed))page='cutting';
+  if(seed==='mrp')page='mrp';
 }catch{storageOK=false;}
 run(reload);
 })();

@@ -401,3 +401,31 @@
 .ncHistory summary{cursor:pointer;font-weight:600;color:#075d87}
 @media(max-width:1150px){.ncLedger{grid-template-columns:repeat(4,minmax(0,1fr))}.ncLedger>div{border-bottom:1px solid #e1eaf0}}
 @media(max-width:780px){.ncEnabled .nxOrder,.ncMachine{grid-template-columns:repeat(2,minmax(0,1fr))}.ncMachine button{grid-column:2}.ncTerms{padding:12px}.ncLedger{grid-template-columns:repeat(2,minmax(0,1fr))}.ncLedger>div:last-child{grid-column:1/-1}.ncLane{grid-template-columns:1fr auto;gap:4px}.ncTrack{grid-row:2;grid-column:1/-1}.ncChart{gap:14px}}
+
+/* Time-phased materials */
+#mrpPage .seg{flex-wrap:wrap;gap:3px}
+#mrpPage .seg .on{color:var(--green)}
+#mrpPage p{line-height:1.65}
+#mrpPage small{color:#536b80}
+#mrpPage td,#mrpPage th{white-space:nowrap;font-variant-numeric:tabular-nums}
+#mrpPage td button{min-height:30px}
+#mrpPage .mrpOn td{background:#e4f4f1}
+#mrpPage .mrpOn td:first-child{box-shadow:inset 4px 0 var(--green)}
+#mrpDetail{border-top:3px solid var(--green)}
+#mrpDetail .swBetween span,#mrpDirty{font-size:13px;color:#496279}
+#mrpPage .mrpWarn{background:#fff2d2;color:#724a03;border-radius:5px;padding:9px 12px;margin-top:9px}
+#mrpPage .mrpRow{margin-top:10px;padding:10px 0;border-bottom:1px solid var(--line)}
+#mrpPage .swLine{align-items:end}
+#mrpPage .swLine label{display:grid;gap:4px;min-width:0;font-size:12px;color:#445b70}
+#mrpPage .swLine input,#mrpPage .swLine select{max-width:100%;width:125px;color:#17314a}
+#mrpPage .swLine select{width:255px}
+#mrpForm{margin-bottom:16px;border-left:4px solid var(--green)}
+#mrpEdit p,#mrpForm p{margin-top:10px}
+#mrpSave{scroll-margin-top:20px}
+@media(max-width:620px){
+  #mrpPage .seg button{padding-inline:7px}
+  #mrpPage .swStats{grid-template-columns:repeat(2,1fr)}
+  #mrpPage .swLine label{max-width:100%}
+  #mrpPage .swLine input{width:116px}
+  #mrpPage .swPad{padding:13px}
+}

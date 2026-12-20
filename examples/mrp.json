@@ -1,0 +1,53 @@
+{
+  "schema": "aps.workshop.v1",
+  "seed": "blank",
+  "method": "base",
+  "events": [
+    {"type": "import", "batch": {
+      "items": [
+        {"code": "RED", "name": "赤線", "unit": "mm"},
+        {"code": "BLUE", "name": "青線", "unit": "mm"},
+        {"code": "PAIR", "name": "2芯束線", "unit": "mm"},
+        {"code": "TERM", "name": "圧着端子", "unit": "個"},
+        {"code": "CASE", "name": "コネクタ", "unit": "個"},
+        {"code": "UNIT", "name": "ハーネス", "unit": "本"},
+        {"code": "FIN", "name": "検査済ハーネス", "unit": "本"}
+      ],
+      "masters": [
+        {"code": "BUNDLE", "revision": 1, "name": "2芯集合", "kind": "gather", "machine": "MC01", "minutes": 30,
+         "inputs": [{"item": "RED", "qty": 1000}, {"item": "BLUE", "qty": 1000}], "outputs": [{"item": "PAIR", "qty": 1000}]},
+        {"code": "FIT", "revision": 1, "name": "端子圧着・組付け", "kind": "assemble", "machine": "MC06", "minutes": 20,
+         "inputs": [{"item": "PAIR", "qty": 1000}, {"item": "TERM", "qty": 4}, {"item": "CASE", "qty": 1}], "outputs": [{"item": "UNIT", "qty": 1}]},
+        {"code": "TEST", "revision": 1, "name": "導通検査", "kind": "inspect", "machine": "MC07", "minutes": 10,
+         "inputs": [{"item": "UNIT", "qty": 1}], "outputs": [{"item": "FIN", "qty": 1}]}
+      ],
+      "routes": [
+        {"code": "HNS", "revision": 1, "name": "2芯ハーネス", "steps": [
+          {"key": "G", "code": "BUNDLE", "revision": 1, "sources": ["@R", "@B"]},
+          {"key": "A", "code": "FIT", "revision": 1, "sources": ["G.1", "@T", "@C"]},
+          {"key": "I", "code": "TEST", "revision": 1, "sources": ["A.1"]}
+        ]}
+      ],
+      "receipts": [
+        {"lot": "R-01", "item": "RED", "qty": 3000},
+        {"lot": "B-01", "item": "BLUE", "qty": 7000},
+        {"lot": "T-01", "item": "TERM", "qty": 10},
+        {"lot": "C-01", "item": "CASE", "qty": 10}
+      ]
+    }},
+    {"type": "mrp_plan", "plan": {
+      "demands": [
+        {"kind": "route", "id": "H101", "route": "HNS", "revision": 1, "sets": 4, "due": 240},
+        {"kind": "route", "id": "H102", "route": "HNS", "revision": 1, "sets": 3, "due": 480}
+      ],
+      "policies": [
+        {"item": "RED", "lead": 90, "safety": 500, "min": 2000, "multiple": 1000},
+        {"item": "BLUE", "lead": 90, "safety": 0, "min": 1000, "multiple": 1000},
+        {"item": "TERM", "lead": 240, "safety": 2, "min": 10, "multiple": 10},
+        {"item": "CASE", "lead": 60, "safety": 1, "min": 1, "multiple": 1}
+      ]
+    }},
+    {"type": "mrp_supply", "id": "IN-001", "item": "RED", "qty": 4000, "at": 300},
+    {"type": "mrp_supply", "id": "IN-002", "item": "TERM", "qty": 6, "at": 360}
+  ]
+}

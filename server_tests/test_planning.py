@@ -141,6 +141,62 @@ class WorkshopTests(unittest.TestCase):
         return self.request("POST", self.url + "/commands",
                             dict(revision=rev, request_id=key or str(uuid4()), command=action), who)
 
+    def test_mrp_shared_forecast_and_receipts(self):
+        self.url = "/api/v1/workshops/mrp"
+        original = self.request("GET", self.url, who="viewer").json()
+        self.assertEqual(original["mrp"]["items"]["TERM"]["suggested"], 20)
+        plan = original["state"]["mrp"]["plan"]
+        plan["demands"][0]["sets"] = 5
+        proposal = dict(type="mrp_plan", plan=plan)
+        for role in ("viewer", "operator"):
+            self.assertEqual(self.send(proposal, who=role).status_code, 403)
+        result = self.send(proposal, who="planner")
+        self.assertEqual(result.status_code, 200, result.text)
+        self.assertEqual(result.json()["mrp"]["items"]["RED"]["suggested"], 3000)
+        supply = dict(type="mrp_supply", id="IN-003", item="RED", qty=3000, at=180)
+        self.assertEqual(self.send(supply, 1, "operator").status_code, 403)
+        saved = self.send(supply, 1, "planner").json()
+        self.assertEqual(saved["mrp"]["items"]["RED"]["suggested"], 0)
+        self.assertEqual(saved["mrp"]["items"]["RED"]["free"], 3000)
+        self.assertEqual(self.send(supply, 2, "planner").status_code, 422)
+        receipt = dict(type="mrp_receive", id="IN-003", lot="R-X", qty=2000, at=120)
+        for role in ("planner", "viewer"):
+            self.assertEqual(self.send(receipt, 2, role).status_code, 403)
+        self.assertEqual(self.send({**receipt, "qty": 3001}, 2).status_code, 422)
+        self.assertEqual(self.send({**receipt, "lot": "R-01"}, 2).status_code, 422)
+        key = str(uuid4())
+        actual = self.send(receipt, 2, key=key).json()
+        self.assertEqual(self.send(receipt, 2, key=key).json(), actual)
+        self.assertEqual(actual["mrp"]["items"]["RED"]["free"], 5000)
+        self.assertEqual(actual["state"]["mrp"]["supplies"]["IN-003"]["remaining"], 1000)
+        change = dict(type="mrp_reschedule", id="IN-003", at=210)
+        self.assertEqual(self.send(change, 3).status_code, 403)
+        self.assertEqual(self.send(change, 2, "planner").status_code, 409)
+        self.assertEqual(self.send(change, 3, "planner").status_code, 200)
+        cancel = dict(type="mrp_cancel", id="IN-003")
+        self.assertEqual(self.send(cancel, 4).status_code, 403)
+        self.assertEqual(self.send(cancel, 4, "planner").status_code, 200)
+        self.assertEqual(self.send({**receipt, "lot": "R-Y", "qty": 1}, 5).status_code, 422)
+        now = self.request("GET", self.url, who="viewer").json()
+        self.assertEqual(now["revision"], 5)
+        self.assertEqual(now["state"]["lots"]["R-X"]["counts"]["good"], 2000)
+        self.assertNotIn("R-X", self.request("GET", self.url + "?revision=2").json()["state"]["lots"])
+
+    def test_mrp_overlapping_receipts_from_two_clients(self):
+        self.url = "/api/v1/workshops/mrp"
+        barrier = threading.Barrier(2, timeout=10)
+
+        def attempt(lot):
+            barrier.wait()
+            return self.send(dict(type="mrp_receive", id="IN-002", lot=lot, qty=5, at=1)).status_code
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            self.assertEqual(sorted(pool.map(attempt, ["T-A", "T-B"])), [200, 409])
+        after = self.request("GET", self.url).json()
+        self.assertEqual(after["revision"], 1)
+        self.assertEqual(after["state"]["mrp"]["supplies"]["IN-002"]["remaining"], 1)
+        self.assertEqual(after["mrp"]["items"]["TERM"]["free"], 15)
+
     def test_idempotence_and_old_revision(self):
         action = dict(type="forecast", id="E2", eta=205)
         key = str(uuid4())

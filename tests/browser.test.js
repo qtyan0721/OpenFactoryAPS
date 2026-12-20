@@ -28,7 +28,7 @@ async function exercise(){
     await settle();
   };
   window.confirm=()=>true;
-  const read=()=>JSON.parse(localStorage.getItem('OpenFactoryAPS.v19.line')||'[]');
+  const read=()=>JSON.parse(localStorage.getItem('OpenFactoryAPS.v20.line')||'[]');
   const op=s=>'tr-fab-'+s;
   await settle();
   await fill('swSeed','line');
@@ -170,9 +170,34 @@ async function exercise(){
   await click('nest-apply');
   check($('.ncHistory').innerText.includes('6,390.25 円'),'retained estimate');
   check(document.documentElement.scrollWidth<=window.innerWidth,'cost layout must fit');
+  await fill('swSeed','mrp');
+  check($('#mrpResult').innerText.includes('1,500 mm'),'time-phased shortage');
+  await click('mrp-tab','edit');
+  await fill('mr1Qty','5');
+  await click('mrp-trial');
+  check($('#mrpTrial').innerText.includes('2,500 mm'),'trial uses new sets');
+  await fill('mr1Qty','0');
+  check($('#mrpSave').disabled&&!$('#mrpTrial').innerText,'invalidated trial');
+  await click('mrp-trial',null,true);
+  await fill('mr1Qty','5');
+  await click('mrp-trial');
+  await click('mrp-save');
+  await click('mrp-propose','RED|180');
+  check($('#mrpQty').value==='3000','rounded receipt');
+  await click('mrp-post');
+  await click('mrp-receive','IN-003');
+  await fill('mrpLot','MRP-L');
+  await fill('mrpQty','3001');
+  await click('mrp-post',null,true);
+  await fill('mrpQty','1000');
+  await click('mrp-post');
+  check($('#mrpPage').innerText.includes('一部受入'),'partial receipt');
+  await click('mrp-cancel','IN-003');
+  check($('#mrpPage').innerText.includes('取消 2,000'),'cancel balance only');
+  check(document.documentElement.scrollWidth<=window.innerWidth,'MRP layout must fit');
 }
 
-test('wire processing, partial repair, grading and component tracing and cutting plans in Chrome',{
+test('wire processing, partial repair, grading and component tracing cutting plans and MRP in Chrome',{
   skip:process.platform!=='linux'||(!process.env.APS_CHROMIUM&&process.env.GITHUB_ACTIONS!=='true')
 },()=>{
   const dir=mkdtempSync(join(tmpdir(),'aps-browser-'));

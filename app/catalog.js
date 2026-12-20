@@ -1,7 +1,7 @@
 'use strict';
 // Versioned master data, per-route BOM, production orders and XLSX preview.
 function createCatalogUI({$,e,btn,input,select,tbl,empty,num,fmt,time,span,portName,text,units,role,
-  get,save,simulate,render,openPage,timeInput,parseTime,announce,workLink,capacity}){
+  pendingSupply,get,save,simulate,render,openPage,timeInput,parseTime,announce,workLink,capacity}){
   const button=(op,label,id='',cls='',disabled=false)=>btn('cat-'+op,label,id,cls,disabled);
   const canEdit=()=>['publisher','planner'].includes(role());
   const line=s=>'<div class="swLine">'+s+'</div>';
@@ -146,6 +146,17 @@ function createCatalogUI({$,e,btn,input,select,tbl,empty,num,fmt,time,span,portN
       return `<tr><td>${e(o.id)}</td><td>${e(o.ticket)}</td><td>${e(o.route)} v${o.revision}</td><td>${o.sets}</td><td>${time(o.due)}</td><td>${active.filter(w=>w.end!==null).length} / ${ids.size}${active.length<ids.size?'　取消あり':''}</td><td>${active.length?workLink(active[0].id):'—'}</td></tr>`;
     }).join('')):empty('登録した製造指示はありません。'));
   }
+  function fromDemand(d){
+    if(!canEdit()||d?.kind!=='route')throw Error('製造予定と権限を確認してください。');
+    choose(d.route,d.revision);
+    openPage('orders');
+    $('catId').value=d.id;
+    $('catTicket').value=d.id;
+    $('catSets').value=d.sets;
+    $('catDue').value=time(d.due).replace(/日 /g,' ');
+    updateSlots();
+    announce('製造予定 '+d.id+' を転記しました。製番・投入ロット・開始下限を確認してください。');
+  }
   function readOrder(){
     const lots=Object.fromEntries(Object.keys(current().bom).map((k,i)=>[k,text('catLot'+i)]));
     if(Object.values(lots).includes(''))throw Error('すべての材料欄で投入ロットを指定してください。');
@@ -224,11 +235,13 @@ function createCatalogUI({$,e,btn,input,select,tbl,empty,num,fmt,time,span,portN
     const blocked=next.filter((_,i)=>view.schedule[oldWorkCount+i].reason).length;
     const issues=blocked?'未割付 '+blocked+' 件。材料の状態を確認してください。':!allowed?'現在の権限ではこの組合せを登録できません。取込先を絞るか管理担当者が登録してください。':
       !added.length?'すべて登録済みです。追加の作業や予約は発生しません。':'';
-    if(allowed&&added.length)pending={batch,jobs,revision:get().revision};
+    const warning=pendingSupply((batch.receipts||[]).filter(r=>!state().lots[r.lot]).map(r=>r.item));
+    if(allowed&&added.length)pending={batch,jobs,revision:get().revision,warning};
     $('catPreview').innerHTML=`<section class="card swBlock swPad">
       <div class="swBetween"><h2>登録前の確認　／　更新 ${get().revision}</h2>${button('commit','確認した内容を登録','','primary',!pending)}</div>
       <div class="catTotals"><span>追加　<b>${added.length}</b> 件</span><span>登録済み　<b>${skipped.length}</b> 件</span>
         <span>新しい作業　<b>${jobs.length}</b> 件</span><span>既存日程の変更　<b>${changed.length}</b> 件</span></div>
+      ${warning?'<div class="swAlert">'+e(warning)+' '+btn('inbound','入荷管理を開く')+'</div>':''}
       ${issues?'<p class="swHint">'+issues+'</p>':''}
       ${jobRows?tbl(['作業','工程','設備','投入元','試算時刻','期限'],jobRows):''}
       ${changeRows?'<h2 class="swPad">既存作業への影響</h2>'+tbl(['作業','現在','試算'],changeRows):''}
@@ -237,7 +250,8 @@ function createCatalogUI({$,e,btn,input,select,tbl,empty,num,fmt,time,span,portN
   }
   async function commit(){
     if(!pending||pending.revision!==get().revision)throw Error('もう一度内容を確認してください。');
-    const {batch,jobs}=pending;
+    const {batch,jobs,warning}=pending;
+    if(warning&&!confirm(warning+'\n予定外の別の受入として取り込みますか？'))return;
     const msg=jobs.length?'製造指示を '+jobs.length+' 作業に展開しました。基準計画は未確定です。':'登録が完了しました。';
     await save({type:'import',batch},msg,()=>{
       if(jobs.length)openPage('board');
@@ -317,5 +331,5 @@ function createCatalogUI({$,e,btn,input,select,tbl,empty,num,fmt,time,span,portN
       case 'commit':return commit();
     }
   }
-  return {reset,action,change,inputChanged,updateReferences,invalidate,views:{catalog:dictionary,routes,orders,excel}};
+  return {reset,action,change,inputChanged,updateReferences,invalidate,fromDemand,views:{catalog:dictionary,routes,orders,excel}};
 }
