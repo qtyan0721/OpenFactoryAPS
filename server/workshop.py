@@ -13,7 +13,7 @@ Method = Literal["base", "ga", "sa", "mix"]
 Seed = Literal["demo", "ready", "blank", "line"]
 PATH = "/api/v1/workshops/{name}"
 OPERATIONS = {"start", "forecast", "finish", "receive", "start_run", "forecast_run", "finish_run"}
-PLANNING = {"register_coil", "unit_rule", "unit_order", "plan", "cancel", "revise", "master", "rules", "furnace_recipe", "load_run", "unload_run"}
+PLANNING = {"wire_order", "register_coil", "unit_rule", "unit_order", "plan", "cancel", "revise", "master", "rules", "furnace_recipe", "load_run", "unload_run"}
 STALE = "他の端末から更新されました。最新版を取得して入力を確認してください。"
 
 

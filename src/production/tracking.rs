@@ -2,27 +2,83 @@
 //! commands. A reel advances only on Start. Coordinates are half-open mm ranges.
 use super::*;
 
+// A grid retains the phase of a length conversion through repeated cuts.
+// Each boundary is rounded once, measured from the low coordinate end.
+// Products fit u64 because port lengths are bounded by 1,000,000,000 mm.
+#[derive(Debug, Clone, Copy, Serialize)]
+struct Grid {
+    stock: u64,
+    length: u64,
+    start: u64,
+    size: u64,
+}
+impl Grid {
+    fn boundary(&self, pos: u64) -> u64 {
+        (pos * self.stock + self.length / 2) / self.length
+    }
+}
+fn forward(reverse: &bool) -> bool {
+    !reverse
+}
 #[derive(Debug, Clone, Serialize)]
 pub(super) struct Strand {
     root: String,
     from: u64,
     to: u64,
+    #[serde(skip_serializing_if = "forward")]
+    reverse: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    grid: Option<Grid>,
 }
 impl Strand {
+    fn length(&self) -> u64 {
+        self.grid.map_or(self.to - self.from, |g| g.size)
+    }
+    fn adjust(&mut self, length: u64) {
+        if self.length() != length {
+            self.grid = Some(Grid {
+                stock: self.to - self.from,
+                length,
+                start: 0,
+                size: length,
+            });
+        }
+    }
     fn slice(&self, from: u64, len: u64) -> Result<Self> {
-        check(
-            from + len <= self.to - self.from,
-            "投入範囲が元の線材を超えています",
-        )?;
-        Ok(Self {
-            root: self.root.clone(),
-            from: self.from + from,
-            to: self.from + from + len,
-        })
+        let size = self.length();
+        check(from + len <= size, "投入範囲が元の線材を超えています")?;
+        let low = if self.reverse {
+            size - from - len
+        } else {
+            from
+        };
+        let mut sub = self.clone();
+        if let Some(g) = self.grid {
+            let a = g.start + low;
+            let b = a + len;
+            let base = g.boundary(g.start);
+            sub.from = self.from + (g.boundary(a) - base);
+            sub.to = self.from + (g.boundary(b) - base);
+            check(
+                sub.to > sub.from
+                    && (low == 0 || sub.from > self.from)
+                    && (low + len == size || sub.to < self.to),
+                "補正後の区間を元巻で1mm以上に区別できません。切断位置や長さを変更してください",
+            )?;
+            sub.grid = Some(Grid {
+                start: a,
+                size: len,
+                ..g
+            });
+        } else {
+            sub.from += low;
+            sub.to = sub.from + len;
+        }
+        Ok(sub)
     }
 }
 #[derive(Debug, Clone, Serialize)]
-struct Draw {
+pub(super) struct Draw {
     lot: String,
     from: u64,
     to: u64,
@@ -73,9 +129,11 @@ struct Part {
 }
 #[derive(Default, Clone, Serialize)]
 pub(super) struct Tracking {
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub wire_plans: BTreeMap<String, super::wire::WirePlan>,
     pub lengths: BTreeMap<String, Vec<Strand>>,
     draws: BTreeMap<String, Vec<Draw>>,
-    losses: BTreeMap<String, Vec<Draw>>,
+    pub losses: BTreeMap<String, Vec<Draw>>,
     rules: BTreeMap<String, UnitRule>,
     units: BTreeMap<String, Vec<Event>>,
     live: BTreeMap<String, String>,
@@ -132,6 +190,8 @@ impl State {
         )?;
         let strand = Strand {
             root: lot.clone(),
+            reverse: false,
+            grid: None,
             from: origin,
             to: origin + l.material.qty,
         };
@@ -313,6 +373,7 @@ impl State {
         for w in self.work.iter().rev().filter(|w| w.start.is_none()) {
             if (w.spec.kind == Kind::Gather
                 && w.inputs.iter().any(|k| tracked.contains(k.as_str())))
+                || w.spec.wire.is_some()
                 || w.spec.kerf > 0
                 || serialized(w)
                 || w.outputs.iter().any(|k| needed.contains(k.as_str()))
@@ -450,7 +511,14 @@ impl State {
                     )?;
                     t.lengths.insert(
                         w.outputs[0].clone(),
-                        drawn.iter().map(|d| d.strands[0].clone()).collect(),
+                        drawn
+                            .iter()
+                            .map(|d| {
+                                let mut s = d.strands[0].clone();
+                                s.adjust(w.spec.outputs[0].qty);
+                                s
+                            })
+                            .collect(),
                     );
                 }
                 Kind::Separate => {
@@ -463,8 +531,14 @@ impl State {
                     }
                 }
                 Kind::Process | Kind::Inspect => {
-                    t.lengths
-                        .insert(w.outputs[0].clone(), first.strands.clone());
+                    let mut ss = first.strands.clone();
+                    for s in &mut ss {
+                        if w.spec.wire == Some(WireMode::Reverse) {
+                            s.reverse = !s.reverse;
+                        }
+                        s.adjust(w.spec.outputs[0].qty);
+                    }
+                    t.lengths.insert(w.outputs[0].clone(), ss);
                 }
                 Kind::Split => {
                     let mut pos = 0;

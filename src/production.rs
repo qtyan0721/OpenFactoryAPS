@@ -6,10 +6,12 @@ mod capacity;
 mod catalog;
 mod runs;
 mod tracking;
+mod wire;
 use capacity::{Assignment, Rules};
 use catalog::{Batch, Catalog};
 use runs::{FurnaceRecipe, ResultByWafer, Run};
 use tracking::{Tracking, UnitOrder, UnitRule};
+use wire::{WireMode, WireOrder};
 
 const MAX_MINUTE: u64 = 31 * 1440;
 pub const LANES: [&str; 8] = [
@@ -58,6 +60,8 @@ enum Kind {
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 struct Master {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    wire: Option<WireMode>,
     #[serde(default, skip_serializing_if = "zero")]
     kerf: u64,
     code: String,
@@ -80,6 +84,9 @@ struct Count {
 #[derive(Deserialize, Debug)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 enum Command {
+    WireOrder {
+        order: WireOrder,
+    },
     RegisterCoil {
         lot: String,
         origin: u64,
@@ -280,7 +287,14 @@ impl Master {
                 || (self.kind == Kind::Split && i[0].unit == "mm" && self.kerf <= i[0].qty),
             "刃幅はmm単位の分割・切断で指定してください",
         )?;
-        let same = |a: &Port, b: &Port| a.unit == b.unit && a.qty == b.qty;
+        let scale = self.wire == Some(WireMode::Scale);
+        check(
+            self.wire.is_none()
+                || ((self.kind == Kind::Process || (scale && self.kind == Kind::Gather))
+                    && i.iter().chain(o).all(|p| p.unit == "mm")),
+            "逆巻きは線材の加工、長さ補正は線材の加工・集合で指定してください",
+        )?;
+        let same = |a: &Port, b: &Port| a.unit == b.unit && (scale || a.qty == b.qty);
         let valid = match self.kind {
             Kind::Gather => {
                 i.len() >= 2
@@ -308,7 +322,7 @@ impl Master {
         };
         check(
             valid,
-            "工程種別と入出力数量が一致しません。集合・解束は等長、切断は出力合計＋刃幅×切断回数を投入長に合わせます",
+            "工程種別と入出力数量が一致しません。補正なしの集合・解束は等長、切断は出力合計＋刃幅×切断回数を投入長に合わせます",
         )
     }
 }
@@ -461,6 +475,7 @@ impl State {
             self.issued = None;
         }
         match cmd {
+            Command::WireOrder { order } => self.wire_order(order)?,
             Command::RegisterCoil { lot, origin } => self.register_coil(lot, origin)?,
             Command::UnitRule { rule } => self.define_unit_rule(rule)?,
             Command::UnitOrder { order } => self.unit_order(order)?,
@@ -547,6 +562,10 @@ impl State {
                     self.unit_step(&id).is_none(),
                     "個体の分解・再組立は未着手の指示を取り消してから再登録してください",
                 )?;
+                check(
+                    !self.tracking.wire_plans.contains_key(&id),
+                    "線材指示は取り消してから再登録してください",
+                )?;
                 let mut w = self.work[i].clone();
                 self.single(i)?;
                 check(!self.locked(&w), "固定を解除してから変更してください")?;
@@ -597,6 +616,7 @@ impl State {
                     r.overrides.retain(|o| o.id != id);
                 }
                 self.cancel_unit_step(&id)?;
+                self.tracking.wire_plans.remove(&id);
                 let w = self.work.remove(i);
                 self.retired.insert(id);
                 for key in w.outputs {

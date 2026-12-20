@@ -27,6 +27,7 @@ struct Part {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Recipe {
+    wire: Option<WireMode>,
     #[serde(default)]
     kerf: u64,
     code: String,
@@ -225,6 +226,7 @@ impl State {
             .position(|m| m.code == r.machine)
             .ok_or_else(|| format!("設備 {} が未登録です", r.machine))?;
         let spec = Master {
+            wire: r.wire,
             kerf: r.kerf,
             code: r.code,
             name: r.name,
