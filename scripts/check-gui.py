@@ -16,7 +16,7 @@ PREF = 'OpenFactoryAPS.board.density'
 
 def journal(page):
     return page.evaluate("""() => JSON.parse(localStorage.getItem(
-        'OpenFactoryAPS.v24.'+document.querySelector('#swSeed').value)||'[]')""")
+        WorkshopJournal.key(document.querySelector('#swSeed').value))||'[]')""")
 
 
 def snapshot(page):

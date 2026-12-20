@@ -177,6 +177,13 @@ function summary(w,r){
    <div class="swMaterial"><b>投入</b>${w.inputs.map(jumpLot).join(' ')}</div>
    <div class="swMaterial"><b>出力</b>${w.outputs.map(jumpLot).join(' ')}</div>`;
 }
+async function issueBaseline(){
+  const context=planningUI.issueContext();
+  const scope=PlanDisplay.scope(rows,context.matched);
+  if(!await PlanDisplay.confirmIssue(scope,context,data,engines[method],e,span))return;
+  const slots=scope.pending.map(({id,a,b,lane,family,setup,worker,tool,team})=>[id,a,b,{lane,family,setup,worker,tool,team}]);
+  return save({type:'issue',method,snapshot:{version:Object.keys(state.runs).length?'workshop-12':'workshop-11',slots}},'未着手の全'+slots.length+'件を基準計画として確定しました。');
+}
 function board(){
   const blockers=rows.filter(s=>s.reason);
   const overdue=state.work.filter(v=>v.start!==null&&v.end===null&&(v.eta??v.start+(v.actual?.team?.duration??(v.spec.minutes+(v.actual?.setup||0))))<=state.clock);
@@ -504,13 +511,9 @@ async function action(b,ev){
       mode='edit';if(await reload())announce('最新版を取得しました。');return;
     case 'export':return backup();
     case 'reset':return replaceLocal([]);
-    case 'issue':{
-      const context=planningUI.issueContext();
-      const scope=PlanDisplay.scope(rows,context.matched);
-      if(!await PlanDisplay.confirmIssue(scope,context,data,engines[method],e,span))return;
-      const slots=scope.pending.map(({id,a,b,lane,family,setup,worker,tool,team})=>[id,a,b,{lane,family,setup,worker,tool,team}]);
-      return save({type:'issue',method,snapshot:{version:Object.keys(state.runs).length?'workshop-12':'workshop-11',slots}},'未着手の全'+slots.length+'件を基準計画として確定しました。');
-    }
+    case 'issue':
+      await issueBaseline();
+      return;
     case 'master':masterCode=id;version=0;mode='edit';return render();
     case 'newMaster':mode='new';return render();
     case 'clone':mode='clone';return render();
