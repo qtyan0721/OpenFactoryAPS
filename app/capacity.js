@@ -5,10 +5,9 @@ function createCapacityUI({$,root,e,btn,input,select,tbl,empty,num,time,span,tex
   get,simulate,render,choose,save,canPlan,run,announce,engines}){
   const sample=/*rules*/null;
   const defaults=()=>({shifts:[],stops:[],holidays:[],workers:[],processes:[],changes:[],overrides:[],freeze:0});
-  const current=()=>structuredClone(get().state.rules||defaults());
   const groups={calendar:'操業時間・停止',resources:'設備・資格・治工具',setup:'段取り時間',priority:'特急・固定・開始下限'};
   const button=(op,title,id='',cls='',disabled=false)=>btn('cap-'+op,title,id,cls,disabled);
-  let draft=null,section='calendar',focus='',compared=null;
+  let person='',draft=null,section='calendar',focus='',compared=null;
   const row=(view,id)=>view.schedule.find(r=>r.id===id);
   const reset=()=>{draft=null;compared=null;focus='';};
   const card=(title,info,form,table='')=>`<section class="card swBlock capCard"><div class="swPad"><h2>${title}</h2>
@@ -36,12 +35,24 @@ function createCapacityUI({$,root,e,btn,input,select,tbl,empty,num,time,span,tex
       select('cHoliday','生産日',Array.from({length:31},(_,i)=>[i,day(i)]),1)+button('add','休日を追加','holidays'),
       list('holidays',['生産日','休止期間'],v=>[day(v),span(v*1440,(v+1)*1440)]));
   }
+  function staffing(){
+    const workers=rules().workers;
+    const w=workers.find(w=>w.id===person)||workers[0];
+    if(!w)return '';
+    const slots=[['shifts','勤務帯（毎日）'],['absences','不在（指定日）']];
+    const rows=slots.flatMap(([k,title])=>(w[k]||[]).map(([a,b],i)=>
+       `<tr><td>${e(w.id)}</td><td>${title}</td><td>${span(a,b)}</td><td>${canPlan()?button('off-remove','削除',w.id+'/'+k+'/'+i,'swLink'):''}</td></tr>`));
+    return card('個人別の勤務帯・不在','勤務帯は08:00から翌08:00までの範囲で毎日繰り返します。休憩は前後の勤務帯を分けてください。不在は日を指定します。勤務帯が空の人には時間制限を設けず、全員に休日を適用します。',
+      select('cPerson','作業者',workers.map(w=>[w.id,w.id]),w.id)+select('cPeriod','区分',slots,'shifts')+
+      timeInput('cOpen','開始',0)+timeInput('cClose','終了',240)+button('add','時間帯を追加','individual'),
+      rows.length?tbl(['作業者','区分','時間',''],rows.join('')):empty(w.id+' の勤務帯・不在は未設定です。'));
+  }
   function resources(){
     const processes=Object.keys(get().state.masters).map(k=>[k,k+'　'+get().state.masters[k].at(-1).name]);
     const machines=get().state.catalog.machines;
     return card('作業者と保有資格','資格コードを半角カンマで区切ります。氏名の代わりに作業者IDを使用します。同じIDを指定すると内容を置き換えます。',
       code('cWorker','作業者ID')+input('cSkills','資格コード（複数可）')+button('add','作業者を設定','workers'),
-      list('workers',['作業者','保有資格'],v=>[v.id,v.skills.join('、')]))+
+      list('workers',['作業者','保有資格','勤務帯','不在'],v=>[v.id,v.skills.join('、'),v.shifts?.map(t=>span(...t)).join(' ／ ')||'未設定',v.absences?.map(t=>span(...t)).join(' ／ ')||'—']))+staffing()+
     card('工程ごとの資源','全工程版に共通です。標準設備と代替設備から完了が早い設備を選びます。指定した資格者1名と治工具1点を作業中ずっと占有します。空欄は制約なしです。',
       processes.length?select('cProcess','工程',processes)+code('cSkill','必要資格')+code('cTool','治工具ID')+
       `<details class="capAlts"><summary>代替設備を選ぶ</summary>${machines.map((m,i)=>flag('cAlt'+i,e(m.code+'　'+m.name))).join('')}</details>`+
@@ -59,10 +70,11 @@ function createCapacityUI({$,root,e,btn,input,select,tbl,empty,num,time,span,tex
     const t=pending.find(w=>w.id===focus)||pending[0];
     const o=rules().overrides.find(v=>v.id===t?.id);
     const lanes=t&&(draft||get()).route_lanes[t.id];
+    const people=lanes?Gantt.qualified(draft||get(),{w:t}):[];
     return card('作業単位の調整','特急は前工程も優先します。ランの開始下限・特急・固定は全搭載作業に適用します。ランの品種はレシピコードです。固定は確定時刻・設備・担当・治工具・品種・段取りを守ります。開始下限には工程の指定とここでの指定のうち遅い方を使います。',
       t?select('cJob','未着手作業',pending.map(w=>[w.id,w.id+'　'+w.spec.name]),t.id)+code('cFamily','品種（省略可）',o?.family)+
-      timeInput('cEarliest','開始下限',o?.earliest||0)+(lanes?select('cLaneOverride','設備指定',[['','自動'],...lanes.map(m=>[m,lane(m)])],o?.lane??''):'')+flag('cUrgent','特急',o?.urgent)+flag('cPin','基準計画に固定',o?.pin)+button('add','作業条件を設定','overrides'):'',
-      t?list('overrides',['作業','品種','開始下限','設備','特急','固定'],v=>[v.id,v.family||'工程コード',time(v.earliest),v.lane==null?'自動':lane(v.lane),v.urgent?'特急':'—',v.pin?'固定':'—']):empty('未着手の作業がありません。'))+
+      timeInput('cEarliest','開始下限',o?.earliest||0)+(lanes?select('cLaneOverride','設備指定',[['','自動'],...lanes.map(m=>[m,lane(m)])],o?.lane??''):'')+(people.length?select('cAssignee','担当指定',[['','自動'],...people.map(k=>[k,k])],o?.worker??''):'')+flag('cUrgent','特急',o?.urgent)+flag('cPin','基準計画に固定',o?.pin)+button('add','作業条件を設定','overrides'):'',
+      t?list('overrides',['作業','品種','開始下限','設備','担当','特急','固定'],v=>[v.id,v.family||'工程コード',time(v.earliest),v.lane==null?'自動':lane(v.lane),v.worker||'自動',v.urgent?'特急':'—',v.pin?'固定':'—']):empty('未着手の作業がありません。'))+
     card('凍結期間','基準計画の開始が指定時刻より前の未着手作業をまとめて固定します。解除するには当日08:00を指定してください。',
       timeInput('cFreeze','凍結の終了',rules().freeze)+button('add','凍結を設定','freeze'),
       `<p class="swPad">${rules().freeze?'当日08:00 〜 '+time(rules().freeze)+' 未満':'凍結なし'}</p>`);
@@ -120,14 +132,24 @@ function createCapacityUI({$,root,e,btn,input,select,tbl,empty,num,time,span,tex
         const lane=n('cChange'),from=text('cFrom'),to=text('cTo');
         set({lane,from,to,minutes:n('cMinutes')},x=>x.lane===lane&&x.from===from&&x.to===to);break;
       }
-      case 'workers':set({id:text('cWorker'),skills:csv('cSkills')},x=>x.id===text('cWorker'));break;
+      case 'workers':{
+        person=text('cWorker');
+        const old=v.workers.find(x=>x.id===person);
+        if(old)old.skills=csv('cSkills');else v.workers.push({id:person,skills:csv('cSkills')});
+        break;
+      }
+      case 'individual':{
+        person=text('cPerson');
+        const w=v.workers.find(x=>x.id===person),k=text('cPeriod');
+        (w[k]??=[]).push([parseTime('cOpen'),parseTime('cClose')]);w[k].sort((a,b)=>a[0]-b[0]);break;
+      }
       case 'processes':{
         const alternatives=get().lanes.map((_,i)=>i).filter(i=>$('cAlt'+i).checked);
         set({code:text('cProcess'),alternatives,skill:text('cSkill')||null,tool:text('cTool')||null},x=>x.code===text('cProcess'));break;
       }
       case 'overrides':{
         focus=text('cJob');
-        set({id:focus,lane:$('cLaneOverride')?.value?+text('cLaneOverride'):null,family:text('cFamily')||null,earliest:parseTime('cEarliest'),urgent:$('cUrgent').checked,pin:$('cPin').checked},x=>x.id===focus);break;
+        set({id:focus,worker:$('cAssignee')?.value||null,lane:$('cLaneOverride')?.value?+text('cLaneOverride'):null,family:text('cFamily')||null,earliest:parseTime('cEarliest'),urgent:$('cUrgent').checked,pin:$('cPin').checked},x=>x.id===focus);break;
       }
     }
   }
@@ -144,6 +166,9 @@ function createCapacityUI({$,root,e,btn,input,select,tbl,empty,num,time,span,tex
     const v=structuredClone(rules());
     if(op==='sample')return stage(sample);
     if(op==='add'){add(v,id);return stage(v);}
+    if(op==='off-remove'){
+      const [p,k,i]=id.split('/');person=p;v.workers.find(w=>w.id===p)[k].splice(+i,1);return stage(v);
+    }
     if(op==='remove'){
       const [key,i]=id.split('/');v[key].splice(+i,1);return stage(v);
     }
@@ -154,6 +179,7 @@ function createCapacityUI({$,root,e,btn,input,select,tbl,empty,num,time,span,tex
     }
   }
   function change(el){
+    if(el.id==='cPerson'){person=el.value;render();}
     if(el.id==='cJob'){focus=el.value;render();}
     if(el.id==='cProcess'){
       const v=rules().processes.find(p=>p.code===el.value);
@@ -161,67 +187,6 @@ function createCapacityUI({$,root,e,btn,input,select,tbl,empty,num,time,span,tex
       get().lanes.forEach((_,i)=>$('cAlt'+i).checked=!!v?.alternatives.includes(i));
     }
   }
-  // Horizontal edits change a lower bound. Show the actual decoded result
-  // before accepting because a break, predecessor or setup can move it again.
-  let drag=null,suppress=false;
-  root.addEventListener('pointerdown',ev=>{
-    const b=ev.target.closest('.swBar[draggable="false"]');
-    if(!b||ev.button!==0||!ev.isPrimary||!canPlan())return;
-    const track=b.closest('.swTrack');
-    drag={b,id:b.dataset.id,x:ev.clientX,y:ev.clientY,track,unit:+track.dataset.minutes/track.clientWidth,pointer:ev.pointerId,revision:get().revision};
-    b.setPointerCapture(ev.pointerId);
-  });
-  function clear(){
-    if(drag){drag.b.style.transform='';drag.b.classList.remove('moving');
-      root.querySelectorAll('.plTarget,.plCanDrop').forEach(el=>el.classList.remove('plTarget','plCanDrop'));}
-    drag=null;
-  }
-  root.addEventListener('pointermove',ev=>{
-    if(drag?.pointer!==ev.pointerId)return;
-    const dx=ev.clientX-drag.x,dy=drag.track.hasAttribute('data-lane')?ev.clientY-drag.y:0;
-    if(!drag.moved&&Math.max(Math.abs(dx),Math.abs(dy))<5)return;
-    const allowed=get().route_lanes[drag.id];
-    if(!drag.moved)root.querySelectorAll('.swTrack[data-lane]').forEach(t=>t.classList.toggle('plCanDrop',allowed.includes(+t.dataset.lane)));
-    drag.moved=true;
-    drag.b.classList.add('moving');
-    drag.b.style.transform='translate('+dx+'px,'+dy+'px)';
-    root.querySelector('.plTarget')?.classList.remove('plTarget');
-    document.elementFromPoint(ev.clientX,ev.clientY)?.closest('.plCanDrop')?.classList.add('plTarget');
-  });
-  root.addEventListener('pointercancel',clear);
-  root.addEventListener('lostpointercapture',clear);
-  root.addEventListener('click',ev=>{if(suppress){ev.preventDefault();ev.stopImmediatePropagation();suppress=false;}},true);
-  root.addEventListener('pointerup',ev=>{
-    if(drag?.pointer!==ev.pointerId)return;
-    const d=drag,target=document.elementFromPoint(ev.clientX,ev.clientY)?.closest('.swTrack[data-minutes]');
-    clear();
-    if(!d.moved)return;
-    suppress=true;setTimeout(()=>{suppress=false;},150);
-    run(async()=>{
-      const v=get(),r=row(v,d.id);
-      if(!canPlan()||v.revision!==d.revision||!r||r.locked||r.status!=='pending')throw Error('対象作業を再確認してください。');
-      if(!target)return;
-      const edit={id:d.id},labels=[];
-      if(target!==d.track){
-        const m=+target.dataset.lane;
-        if(!v.route_lanes[d.id]?.includes(m))throw Error('この工程で使用できない設備です。計画は変更していません。');
-        edit.lane=m;labels.push('設備 '+lane(m));
-      }
-      if(Math.abs(ev.clientX-d.x)>=5){
-        edit.earliest=Math.max(0,Math.round((r.a+(ev.clientX-d.x)*d.unit)/5)*5);
-        labels.push('開始下限 '+time(edit.earliest));
-      }
-      if(!labels.length)return;
-      const cmd=Planning.condition(v,[edit]);
-      const after=simulate(v.method,cmd),next=row(after,d.id);
-      const a=Planning.score(v),b=Planning.score(after,v),diff=Planning.differences(v,after);
-      const msg=(v.state.rules?'':'初回の条件保存で、31日間の計画と開始下限の照合が有効になります。\n')+d.id+'　'+labels.join('　')+' を設定しますか？\n再計算後　'+
-        (next.reason||lane(next.lane)+'　'+span(next.a,next.b))+'\n変更 '+b.changed+' 作業　未割付 '+b.blocked+' 件\n納期超過 '+a.late+' → '+b.late+' 件　遅れ '+a.minutes+' → '+b.minutes+' 分'+
-        (diff.worse.length?'\n納期悪化　'+diff.worse.map(([,o])=>o.id).join('、'):'');
-      if(confirm(msg))await save(cmd,d.id+' の'+labels.join('　')+' を設定しました。');
-
-    });
-  });
   return {view,reset,action,change,staged:()=>!!draft,
     comparison:()=>compared?card('未着手作業の比較','同じ履歴を4方式で再計算しています。未割付は遅れの集計から除外します。','',''+metrics(compared,true)):'',
     compareButton:()=>button('compare',compared?'比較を閉じる':'4案を比較'),

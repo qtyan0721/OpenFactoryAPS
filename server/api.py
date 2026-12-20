@@ -101,7 +101,7 @@ def create_app(dsn: str | None = None, users: str | None = None) -> FastAPI:
                 solve(current, DEFAULTS)
         yield
 
-    app = FastAPI(title="OpenFactoryAPS", version="0.22.0", lifespan=startup)
+    app = FastAPI(title="OpenFactoryAPS", version="0.23.0", lifespan=startup)
 
     @app.exception_handler(psycopg.Error)
     async def db_error(_, __):

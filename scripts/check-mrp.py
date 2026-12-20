@@ -44,7 +44,7 @@ def check(page, width):
         assert bool(page.locator("#swMessage.swAlert").count()) == invalid, page.inner_text("#swMessage")
 
     def log():
-        return json.loads(page.evaluate("localStorage.getItem('OpenFactoryAPS.v22.mrp')") or "[]")
+        return json.loads(page.evaluate("localStorage.getItem('OpenFactoryAPS.v23.mrp')") or "[]")
 
     assert "1,500 mm" in page.inner_text("#mrpResult")
     assert "始業の30分前" in page.inner_text("#mrpResult")

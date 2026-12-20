@@ -44,6 +44,12 @@ struct Transition {
 struct Worker {
     id: String,
     skills: Vec<String>,
+    // Daily working intervals, from 08:00. Empty keeps the legacy calendar.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    shifts: Vec<[u64; 2]>,
+    // One-off exclusions on the absolute planning time axis.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    absences: Vec<[u64; 2]>,
 }
 #[derive(Default, Serialize, Deserialize, Debug, Clone)]
 #[serde(default, deny_unknown_fields)]
@@ -62,6 +68,8 @@ pub(super) struct Override {
     urgent: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     lane: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    worker: Option<String>,
     pin: bool,
 }
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
@@ -70,7 +78,7 @@ pub(super) struct Assignment {
     pub lane: usize,
     pub setup: u64,
     pub family: String,
-    worker: Option<String>,
+    pub(super) worker: Option<String>,
     tool: Option<String>,
 }
 impl Assignment {
@@ -95,22 +103,45 @@ impl Rules {
     }
     // An explicit lane restricts the solver. Only a route's approved machines
     // are eligible. Pricing a cut or loading a batch is a separate operation.
-    pub(super) fn validate_lane(&self, state: &State, w: &Work) -> Result<()> {
+    pub(super) fn validate_resources(&self, state: &State, w: &Work) -> Result<()> {
         let Some(o) = self.setting(w) else {
             return Ok(());
         };
-        let Some(m) = o.lane else { return Ok(()) };
+        if o.worker.is_none() && o.lane.is_none() {
+            return Ok(());
+        }
         check(
             w.run.is_none() && !state.cutting.contains(&w.id),
-            "炉ランと取り合わせの設備は専用の指示で変更してください",
+            "炉ランと取り合わせの設備・担当は専用の指示で変更してください",
         )?;
+        let locked = o.pin || w.baseline.is_some_and(|b| b[0] < self.freeze);
+        if let Some(id) = &o.worker {
+            check(
+                self.need(w)
+                    .and_then(|p| p.skill.as_ref())
+                    .is_some_and(|skill| {
+                        self.workers
+                            .iter()
+                            .any(|v| &v.id == id && v.skills.contains(skill))
+                    }),
+                "この作業に必要な資格を持つ担当者を指定してください",
+            )?;
+            check(
+                !locked
+                    || w.baseline_assignment
+                        .as_ref()
+                        .and_then(|a| a.worker.as_ref())
+                        == Some(id),
+                "固定・凍結した作業の担当者は変更できません",
+            )?;
+        }
+        let Some(m) = o.lane else { return Ok(()) };
         check(
             m == w.spec.lane || self.need(w).is_some_and(|p| p.alternatives.contains(&m)),
             "この工程の標準設備または登録済みの代替設備を指定してください",
         )?;
         check(
-            !(o.pin || w.baseline.is_some_and(|b| b[0] < self.freeze))
-                || w.baseline_lane == Some(m),
+            !locked || w.baseline_lane == Some(m),
             "固定・凍結した作業の設備は変更できません",
         )
     }
@@ -163,8 +194,25 @@ impl Rules {
                 "段取りは異なる品種の組を設備ごとに1回、720分以内で登録してください",
             )?;
         }
+        check(
+            self.workers
+                .iter()
+                .map(|v| v.shifts.len() + v.absences.len())
+                .sum::<usize>()
+                <= 512,
+            "勤務帯と不在は合計512件以内です",
+        )?;
         let mut workers = BTreeSet::new();
         for v in &self.workers {
+            for (periods, limit) in [(&v.shifts, 1440), (&v.absences, MAX_MINUTE)] {
+                let mut sorted = periods.clone();
+                sorted.sort_unstable();
+                check(
+                    sorted.iter().all(|[a, b]| a < b && *b <= limit)
+                        && sorted.windows(2).all(|p| p[0][1] <= p[1][0]),
+                    "勤務帯・不在の時間が重複または範囲外です",
+                )?;
+            }
             check(
                 ident(&v.id)
                     && workers.insert(&v.id)
@@ -189,7 +237,7 @@ impl Rules {
         let mut ids = BTreeSet::new();
         for o in &self.overrides {
             let w = &state.work[state.position(&o.id)?];
-            self.validate_lane(state, w)?;
+            self.validate_resources(state, w)?;
             check(
                 w.start.is_none()
                     && ids.insert(&o.id)
@@ -211,51 +259,78 @@ pub(super) fn fits(windows: &[[u64; 2]], mut a: u64, duration: u64) -> Option<u6
     }
     (a + duration <= MAX_MINUTE).then_some(a)
 }
+// Share interval semantics between equipment and people. The two calendars
+// remain separate so assigning another person never changes a machine's shift.
+fn closed_periods(
+    mut shifts: Vec<[u64; 2]>,
+    mut all: Vec<[u64; 2]>,
+    holidays: &[u64],
+) -> Vec<[u64; 2]> {
+    let mut stops: Vec<[u64; 2]> = Vec::new();
+    shifts.sort_unstable();
+    for day in 0..31 {
+        let t = day * 1440;
+        if holidays.contains(&day) {
+            all.push([t, t + 1440]);
+        } else if !shifts.is_empty() {
+            let mut previous = 0;
+            for &[a, b] in &shifts {
+                if previous < a {
+                    all.push([t + previous, t + a]);
+                }
+                previous = b;
+            }
+            if previous < 1440 {
+                all.push([t + previous, t + 1440]);
+            }
+        }
+    }
+    all.sort_unstable();
+    for [a, b] in all {
+        if let Some([_, end]) = stops.last_mut() {
+            if *end >= a {
+                *end = (*end).max(b);
+                continue;
+            }
+        }
+        stops.push([a, b]);
+    }
+
+    stops
+}
+impl Rules {
+    fn person_calendar(&self, worker: &Worker) -> Vec<[u64; 2]> {
+        closed_periods(
+            worker.shifts.clone(),
+            worker.absences.clone(),
+            &self.holidays,
+        )
+    }
+    pub(super) fn calendars(&self) -> BTreeMap<&str, Vec<[u64; 2]>> {
+        self.workers
+            .iter()
+            .map(|w| (w.id.as_str(), self.person_calendar(w)))
+            .collect()
+    }
+}
 impl State {
     pub(super) fn calendar(&self) -> Calendar {
         let mut lanes: Calendar = vec![vec![]; self.catalog.machines.len()];
         let Some(r) = &self.rules else { return lanes };
         for (m, stops) in lanes.iter_mut().enumerate() {
-            let mut shifts: Vec<_> = r
+            let shifts: Vec<_> = r
                 .shifts
                 .iter()
                 .filter(|w| w.lane == m)
                 .map(|w| [w.start, w.end])
                 .collect();
-            shifts.sort_unstable();
-            let mut all: Vec<_> = r
+            let all: Vec<_> = r
                 .stops
                 .iter()
                 .filter(|o| o.lane == m)
                 .map(|v| [v.start, v.end])
                 .collect();
-            for day in 0..31 {
-                let t = day * 1440;
-                if r.holidays.contains(&day) {
-                    all.push([t, t + 1440]);
-                } else if !shifts.is_empty() {
-                    let mut previous = 0;
-                    for &[a, b] in &shifts {
-                        if previous < a {
-                            all.push([t + previous, t + a]);
-                        }
-                        previous = b;
-                    }
-                    if previous < 1440 {
-                        all.push([t + previous, t + 1440]);
-                    }
-                }
-            }
-            all.sort_unstable();
-            for [a, b] in all {
-                if let Some([_, end]) = stops.last_mut() {
-                    if *end >= a {
-                        *end = (*end).max(b);
-                        continue;
-                    }
-                }
-                stops.push([a, b]);
-            }
+            *stops = closed_periods(shifts, all, &r.holidays);
         }
         lanes
     }
@@ -341,13 +416,21 @@ impl State {
             )?;
             let valid = match (need.and_then(|p| p.skill.as_ref()), &a.worker) {
                 (None, None) => true,
-                (Some(skill), Some(id)) => r
-                    .workers
-                    .iter()
-                    .any(|v| v.id == *id && v.skills.contains(skill)),
+                (Some(skill), Some(id)) => r.workers.iter().any(|v| {
+                    v.id == *id
+                        && v.skills.contains(skill)
+                        && a.setup <= 720
+                        && fits(&r.person_calendar(v), at, a.setup + w.spec.minutes) == Some(at)
+                        && r.setting(w)
+                            .and_then(|o| o.worker.as_ref())
+                            .is_none_or(|worker| worker == id)
+                }),
                 _ => false,
             };
-            check(valid, "作業者の資格が一致しません")?;
+            check(
+                valid,
+                "作業者の資格・担当指定・勤務帯・不在を確認してください",
+            )?;
             let earliest = w.not_before.max(r.setting(w).map_or(0, |o| o.earliest));
             check(
                 at >= earliest
@@ -436,6 +519,7 @@ struct Dispatch<'a> {
     tasks: Vec<Task<'a>>,
     rules: &'a Rules,
     closed: Calendar,
+    off_duty: Calendar,
     tools: Vec<&'a str>,
     resources: Free<'a>,
     reservations: Vec<Reservation<'a>>,
@@ -512,7 +596,13 @@ impl State {
                     .workers
                     .iter()
                     .enumerate()
-                    .filter(|(_, v)| v.skills.contains(skill))
+                    .filter(|(_, v)| {
+                        v.skills.contains(skill)
+                            && rules
+                                .setting(w)
+                                .and_then(|o| o.worker.as_ref())
+                                .is_none_or(|id| id == &v.id)
+                    })
                     .map(|(k, _)| Some(k))
                     .collect()
             } else {
@@ -554,6 +644,11 @@ impl State {
             resources,
             tools,
             closed: self.calendar(),
+            off_duty: rules
+                .workers
+                .iter()
+                .map(|w| rules.person_calendar(w))
+                .collect(),
             reservations,
             transitions: rules
                 .changes
@@ -599,6 +694,14 @@ impl Dispatch<'_> {
             .copied()
             .unwrap_or(0)
     }
+    fn next_open(&self, m: usize, person: Option<usize>, a: u64, duration: u64) -> Option<u64> {
+        let machine = fits(&self.closed[m], a, duration)?;
+        // gap() recomputes setup and both calendars after every jump.
+        match person {
+            Some(k) => fits(&self.off_duty[k], machine, duration),
+            None => Some(machine),
+        }
+    }
     // Only movable jobs advance the serial cursor. Reserved jobs already
     // occupy the timelines, even if their position in the search order is late.
     fn gap(
@@ -624,7 +727,7 @@ impl Dispatch<'_> {
             let duration = s + j.ops[0].min;
             // A later fixed family can shorten the setup even if the current
             // duration fits no remaining shift. Re-evaluate at that boundary.
-            let open = fits(&self.closed[m], a, duration);
+            let open = self.next_open(m, person, a, duration);
             let change = self
                 .reservations
                 .iter()
@@ -694,7 +797,7 @@ impl Dispatch<'_> {
                     let s = prior.setup;
                     if a < earliest
                         || a + s + j.ops[0].min != b
-                        || fits(&self.closed[m], a, b - a) != Some(a)
+                        || self.next_open(m, worker, a, b - a) != Some(a)
                     {
                         continue;
                     }
@@ -839,8 +942,9 @@ impl Dispatch<'_> {
 impl Rules {
     pub(super) fn validate_family(&self, w: &Work, code: &str) -> Result<()> {
         check(
-            self.setting(w).is_none_or(|o| o.lane.is_none()),
-            "炉ランにまとめる前に個別の設備指定を解除してください",
+            self.setting(w)
+                .is_none_or(|o| o.lane.is_none() && o.worker.is_none()),
+            "炉ランにまとめる前に個別の設備・担当指定を解除してください",
         )?;
         check(
             self.setting(w)

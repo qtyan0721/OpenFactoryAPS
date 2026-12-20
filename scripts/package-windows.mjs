@@ -15,6 +15,8 @@ assert(!existsSync(dir),'Use a fresh build directory.');
 const files={
   [binary]:'target/release/'+binary,
   'OpenFactoryAPS.html':'dist/board.html',
+  'gantt.md':'docs/gantt.md',
+  'examples/staff.json':'examples/staff.json',
   'examples/dispatch.json':'examples/dispatch.json',
   'planning.md':'docs/planning.md',
   'examples/delivery.json':'examples/delivery.json',
@@ -68,6 +70,13 @@ for(const [name,expected] of [['delivery',[60,105,130]],['delivery-delay',[-90,-
   assert.deepEqual(['H101','H102','H103'].map(id=>impact.orders[id].margin),expected);
   assert.equal(impact.operations.length,9);
 }
+const personnel=spawnSync(resolve(dir,binary),['examples/staff.json'],{cwd:dir,encoding:'utf8'});
+assert.equal(personnel.status,0,personnel.stderr);
+const staff=JSON.parse(personnel.stdout);
+assert.equal(Object.keys(staff.worker_closed).length,6);
+assert.equal(staff.schedule.length,40);
+assert.equal(staff.schedule.filter(r=>r.worker).length,35);
+assert.equal(staff.schedule.find(r=>r.id==='H104-1-A').a-staff.schedule.find(r=>r.id==='H104-1-C').b,65);
 const dispatch=spawnSync(resolve(dir,binary),['examples/dispatch.json'],{cwd:dir,encoding:'utf8'});
 assert.equal(dispatch.status,0,dispatch.stderr);
 const board=JSON.parse(dispatch.stdout);
@@ -169,4 +178,4 @@ writeFileSync(resolve(dir,'BUILD.txt'),'OpenFactoryAPS\nhttps://github.com/qtyan
 const sums=[...Object.keys(files),'BUILD.txt'].sort().map(name=>
   createHash('sha256').update(readFileSync(resolve(dir,name))).digest('hex')+'  '+name);
 writeFileSync(resolve(dir,'SHA256SUMS.txt'),sums.join('\n')+'\n');
-console.log('Validated all seventeen bundled examples on',process.platform,process.arch);
+console.log('Validated all eighteen bundled examples on',process.platform,process.arch);

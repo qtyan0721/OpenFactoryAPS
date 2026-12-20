@@ -10,10 +10,10 @@ from pydantic import BaseModel, ConfigDict, Field
 from .core import execute
 
 Method = Literal["base", "ga", "sa", "mix"]
-Seed = Literal["demo", "ready", "blank", "line", "service", "cutting", "cutcost", "mrp", "delivery", "dispatch"]
+Seed = Literal["demo", "ready", "blank", "line", "service", "cutting", "cutcost", "mrp", "delivery", "dispatch", "staff"]
 PATH = "/api/v1/workshops/{name}"
 OPERATIONS = {"mrp_receive", "start", "forecast", "finish", "receive", "start_run", "forecast_run", "finish_run"}
-PLANNING = {"mrp_delivery", "mrp_time", "mrp_rebind", "mrp_plan", "mrp_supply", "mrp_cancel", "mrp_reschedule", "cut_plan", "cancel_cuts", "wire_order", "register_coil", "unit_rule", "unit_order", "plan", "cancel", "revise", "master", "rules", "furnace_recipe", "load_run", "unload_run"}
+PLANNING = {"undo_plan", "redo_plan", "mrp_delivery", "mrp_time", "mrp_rebind", "mrp_plan", "mrp_supply", "mrp_cancel", "mrp_reschedule", "cut_plan", "cancel_cuts", "wire_order", "register_coil", "unit_rule", "unit_order", "plan", "cancel", "revise", "master", "rules", "furnace_recipe", "load_run", "unload_run"}
 STALE = "他の端末から更新されました。最新版を取得して入力を確認してください。"
 
 
@@ -91,6 +91,17 @@ def install(app, connect, actor):
                 return render(name, entries(con, name, current), body.method, user)
             if current != body.revision:
                 raise HTTPException(409, STALE)
+            if kind in {"undo_plan", "redo_plan"}:
+                target = body.command.get("target")
+                if type(target) is not int or not 1 <= target <= current:
+                    raise HTTPException(422, "変更番号を確認してください。")
+                if user[1] != "publisher":
+                    owner = con.execute(
+                        "SELECT actor FROM aps_event WHERE workshop=%s AND revision=%s",
+                        (name, target),
+                    ).fetchone()
+                    if not owner or owner["actor"] != user[0]:
+                        raise HTTPException(403, "他の担当者の計画変更を戻すには管理・確定権限が必要です。")
             if current >= 1000:
                 raise HTTPException(409, "試行版の履歴上限に達しました。")
             con.execute(

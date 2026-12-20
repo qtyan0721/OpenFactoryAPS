@@ -141,6 +141,32 @@ class WorkshopTests(unittest.TestCase):
         return self.request("POST", self.url + "/commands",
                             dict(revision=rev, request_id=key or str(uuid4()), command=action), who)
 
+    def test_staff_history_is_atomic_role_checked_and_revision_bound(self):
+        self.url = "/api/v1/workshops/staff"
+        before = self.request("GET", self.url, who="viewer").json()
+        rules = before["state"]["rules"]
+        rules["overrides"].extend([dict(id="H104-1-A", worker="P01"), dict(id="H104-1-I", earliest=480)])
+        cmd = dict(type="rules", rules=rules)
+        edit = self.send(cmd, 0, "planner")
+        self.assertEqual(edit.status_code, 200, edit.text)
+        self.assertNotEqual(edit.json()["schedule"], before["schedule"])
+        undo = dict(type="undo_plan", target=1)
+        for who in ["viewer", "operator"]:
+            self.assertEqual(self.send(undo, 1, who).status_code, 403)
+        self.assertEqual(self.send(dict(undo, target=True), 1, "planner").status_code, 422)
+        key = str(uuid4())
+        restored = self.send(undo, 1, "planner", key).json()
+        self.assertEqual(restored["schedule"], before["schedule"])
+        self.assertEqual(self.send(undo, 1, "planner", key).json(), restored)
+        self.assertEqual(self.send(undo, 1, "planner").status_code, 409)
+        self.assertEqual(self.send(undo, 2, "planner").status_code, 422)
+        redo = self.send(dict(type="redo_plan", target=1), 2, "planner").json()
+        self.assertEqual(redo["schedule"], edit.json()["schedule"])
+        self.assertEqual(self.send(dict(type="rules", rules={}), 3, "publisher").status_code, 200)
+        other = dict(undo, target=4)
+        self.assertEqual(self.send(other, 4, "planner").status_code, 403)
+        self.assertEqual(self.send(other, 4, "other").json()["schedule"], redo["schedule"])
+
     def test_dispatch_shared_recovery_and_lane_override(self):
         self.url = "/api/v1/workshops/dispatch"
         def fetch():

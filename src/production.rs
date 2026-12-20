@@ -6,6 +6,7 @@ mod capacity;
 mod catalog;
 mod cutting;
 mod mrp;
+mod plan_history;
 mod runs;
 mod tracking;
 mod wire;
@@ -169,6 +170,12 @@ enum Command {
         id: String,
         at: u64,
         results: Vec<ResultByWafer>,
+    },
+    UndoPlan {
+        target: usize,
+    },
+    RedoPlan {
+        target: usize,
     },
     Rules {
         rules: Box<Rules>,
@@ -608,6 +615,9 @@ impl State {
             } => self.start_run(&id, at, assigned, method)?,
             Command::ForecastRun { id, eta } => self.forecast_run(&id, eta)?,
             Command::FinishRun { id, at, results } => self.finish_run(&id, at, results)?,
+            Command::UndoPlan { .. } | Command::RedoPlan { .. } => {
+                return Err("計画変更の履歴が必要です".into())
+            }
             Command::Rules { rules } => {
                 rules.validate(self)?;
                 self.rules = Some(*rules);
@@ -717,7 +727,7 @@ impl State {
                 w.not_before = not_before.unwrap_or(w.not_before);
                 w.revision = revision;
                 if let Some(r) = &self.rules {
-                    r.validate_lane(self, &w)?;
+                    r.validate_resources(self, &w)?;
                 }
                 self.release(i, Some(&w));
                 self.reserve(&w, i)?;
@@ -985,13 +995,20 @@ impl State {
             return false;
         }
 
-        if self.rules.is_none() {
+        let Some(rules) = &self.rules else {
             return true;
-        }
+        };
+        let off_duty = rules.calendars();
         let closed = self.calendar();
         rows.iter().filter(|r| r.status == "running").all(|r| {
             let end = r.b.unwrap();
             end <= MAX_MINUTE
+                && !r
+                    .assignment
+                    .worker
+                    .as_deref()
+                    .and_then(|id| off_duty.get(id))
+                    .is_some_and(|stops| stops.iter().any(|&[a, b]| a < end && b > self.clock))
                 && !closed[r.assignment.lane]
                     .iter()
                     .any(|&[a, b]| a < end && b > self.clock)
@@ -1211,9 +1228,8 @@ pub fn replay(input: Workshop) -> Result<Value> {
     let sections: &[&str] = match input.seed.as_str() {
         "demo" => &["masters", "orders", "actuals"],
         "ready" => &["masters", "orders"],
-        "blank" | "line" | "service" | "cutting" | "cutcost" | "mrp" | "delivery" | "dispatch" => {
-            &[]
-        }
+        "blank" | "line" | "service" | "cutting" | "cutcost" | "mrp" | "delivery" | "dispatch"
+        | "staff" => &[],
         _ => return Err("初期データがありません".into()),
     };
     for section in sections {
@@ -1265,13 +1281,21 @@ pub fn replay(input: Workshop) -> Result<Value> {
             state.apply(cmd)?;
         }
     }
-    if input.seed == "dispatch" {
+    if matches!(input.seed.as_str(), "dispatch" | "staff") {
         let example: Workshop = serde_json::from_str(include_str!("../examples/dispatch.json"))
             .map_err(|e| e.to_string())?;
         for cmd in example.events {
             state.apply(cmd)?;
         }
     }
+    if input.seed == "staff" {
+        let example: Workshop = serde_json::from_str(include_str!("../examples/staff.json"))
+            .map_err(|e| e.to_string())?;
+        for cmd in example.events {
+            state.apply(cmd)?;
+        }
+    }
+    let mut history = plan_history::History::default();
     let version = input.events.len();
     let change = input.events.iter().rposition(Command::changes_arrival);
     let mut previous = None;
@@ -1279,8 +1303,8 @@ pub fn replay(input: Workshop) -> Result<Value> {
         if change == Some(seq) {
             previous = Some((state.clone(), seq, event.change_label()));
         }
-        state
-            .apply(event)
+        history
+            .apply(&mut state, seq + 1, event)
             .map_err(|e| format!("変更 {}　{e}", seq + 1))?;
     }
     check(
@@ -1320,8 +1344,14 @@ pub fn replay(input: Workshop) -> Result<Value> {
         .filter(|w| w.start.is_none() && w.run.is_none() && !state.cutting.contains(&w.id))
         .map(|w| (&w.id, state.route_lanes(w)))
         .collect();
+    let worker_closed = state
+        .rules
+        .as_ref()
+        .map(Rules::calendars)
+        .unwrap_or_default();
+    let plan_history = history.summary();
     let lanes: Vec<_> = state.catalog.machines.iter().map(|s| &s.name).collect();
     Ok(
-        json!({"schema":"aps.workshop.v1","cutting":cutting,"mrp":mrp,"delivery":delivery,"seed":input.seed,"revision":version,"state":state,"schedule":schedule,"lanes":lanes,"route_lanes":route_lanes,"closed":closed,"valid_forecasts":valid_forecasts,"changes":changes,"method":input.method}),
+        json!({"schema":"aps.workshop.v1","cutting":cutting,"mrp":mrp,"delivery":delivery,"seed":input.seed,"revision":version,"state":state,"schedule":schedule,"lanes":lanes,"route_lanes":route_lanes,"plan_history":plan_history,"worker_closed":worker_closed,"closed":closed,"valid_forecasts":valid_forecasts,"changes":changes,"method":input.method}),
     )
 }

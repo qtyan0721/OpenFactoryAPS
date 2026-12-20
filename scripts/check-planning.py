@@ -35,7 +35,7 @@ def check(page, width):
         assert page.evaluate("document.documentElement.scrollWidth<=innerWidth"), width
 
     def log():
-        return page.evaluate("JSON.parse(localStorage.getItem('OpenFactoryAPS.v22.dispatch')||'[]')")
+        return page.evaluate("JSON.parse(localStorage.getItem('OpenFactoryAPS.v23.dispatch')||'[]')")
 
     def drag(job, target):
         page.evaluate("document.getElementById('plScroll').scrollIntoView({block:'center'})")

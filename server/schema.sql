@@ -33,7 +33,7 @@ CREATE TABLE IF NOT EXISTS aps_workshop (
     name text PRIMARY KEY,
     revision bigint NOT NULL DEFAULT 0 CHECK (revision >= 0)
 );
-INSERT INTO aps_workshop(name) VALUES ('demo'),('ready'),('blank'),('line'),('service'),('cutting'),('cutcost'),('mrp'),('delivery'),('dispatch') ON CONFLICT DO NOTHING;
+INSERT INTO aps_workshop(name) VALUES ('demo'),('ready'),('blank'),('line'),('service'),('cutting'),('cutcost'),('mrp'),('delivery'),('dispatch'),('staff') ON CONFLICT DO NOTHING;
 CREATE TABLE IF NOT EXISTS aps_event (
     workshop text NOT NULL REFERENCES aps_workshop(name),
     revision bigint NOT NULL CHECK (revision > 0),

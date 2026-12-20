@@ -28,7 +28,7 @@ async function exercise(){
     await settle();
   };
   window.confirm=()=>true;
-  const read=()=>JSON.parse(localStorage.getItem('OpenFactoryAPS.v22.line')||'[]');
+  const read=()=>JSON.parse(localStorage.getItem('OpenFactoryAPS.v23.line')||'[]');
   const op=s=>'tr-fab-'+s;
   await settle();
   await fill('swSeed','line');
@@ -199,7 +199,7 @@ async function exercise(){
   await click('dl-plus');
   const impact=()=>$('#dlResult').innerText;
   check(impact().includes('90 分遅れ')&&impact().includes('35 分遅れ')&&impact().includes('余裕なし'),'direct and capacity delays');
-  check(!localStorage.getItem('OpenFactoryAPS.v22.delivery'),'trial must not persist');
+  check(!localStorage.getItem('OpenFactoryAPS.v23.delivery'),'trial must not persist');
   await fill('dlAt','11:99');
   check($('[data-op=dl-save]').disabled,'invalidated arrival preview');
   await click('dl-trial',null,true);
@@ -223,11 +223,29 @@ async function exercise(){
   await click('pl-clear');
   await click('pl-solve');
   for(let i=0;i<100&&!$('[data-op=pl-apply]');i++)await settle();
-  check(!localStorage.getItem('OpenFactoryAPS.v22.dispatch'),'recovery must be a preview');
+  check(!localStorage.getItem('OpenFactoryAPS.v23.dispatch'),'recovery must be a preview');
   check(document.querySelectorAll('.plProposal').length===25,'proposed change overlay');
   check(document.documentElement.scrollWidth<=window.innerWidth,'planning board layout must fit');
   await click('pl-apply');
   check($('.plCustomer').innerText.includes('余裕 5 分'),'material recovery applied');
+  await fill('swSeed','staff');
+  const journal=()=>JSON.parse(localStorage.getItem('OpenFactoryAPS.v23.staff')||'[]');
+  check($('#plScroll').dataset.mode==='person','staff view');
+  check(document.querySelectorAll('#plScroll .swBar').length===35,'person projection');
+  check($('.gtUnassigned').innerText.includes('担当記録なし 5件'),'actuals without an assignment');
+  await click('pl-switch','split');
+  check(document.querySelectorAll('#plSecond .swBar').length===40,'equipment projection');
+  await click('pl-switch','wait');
+  check($('.gtGapInfo').innerText.includes('65'),'wait for assembly');
+  await click('pl-mark','H104-1-A');
+  await click('pl-mark','H104-1-I');
+  await click('pl-shift','1');
+  check(!journal().length&&$('[data-op=pl-apply]'),'batch is a trial');
+  check(document.documentElement.scrollWidth<=window.innerWidth,'dual pane layout');
+  await click('pl-apply');
+  await click('pl-undo');
+  await click('pl-redo');
+  check(journal().length===3,'one event per batch / undo / redo');
 }
 
 test('wire processing, partial repair, grading and component tracing cutting plans, MRP and replanning in Chrome',{

@@ -1,0 +1,209 @@
+{
+  "schema": "aps.workshop.v1",
+  "seed": "dispatch",
+  "method": "base",
+  "events": [
+    {
+      "type": "rules",
+      "rules": {
+        "processes": [
+          {
+            "code": "FIT",
+            "alternatives": [
+              9
+            ],
+            "skill": "FIT"
+          },
+          {
+            "code": "TEST",
+            "tool": "TEST01",
+            "skill": "QA"
+          },
+          {
+            "code": "BUNDLE",
+            "skill": "WIRE"
+          },
+          {
+            "code": "CRIMP",
+            "skill": "PRESS"
+          },
+          {
+            "code": "PACK",
+            "skill": "PACK"
+          }
+        ],
+        "workers": [
+          {
+            "id": "P01",
+            "skills": [
+              "FIT"
+            ],
+            "shifts": [
+              [
+                0,
+                240
+              ],
+              [
+                285,
+                660
+              ]
+            ]
+          },
+          {
+            "id": "P02",
+            "skills": [
+              "FIT",
+              "PACK"
+            ],
+            "shifts": [
+              [
+                60,
+                285
+              ],
+              [
+                330,
+                660
+              ]
+            ],
+            "absences": [
+              [
+                400,
+                445
+              ]
+            ]
+          },
+          {
+            "id": "P03",
+            "skills": [
+              "WIRE"
+            ],
+            "shifts": [
+              [
+                0,
+                240
+              ],
+              [
+                285,
+                620
+              ]
+            ]
+          },
+          {
+            "id": "P04",
+            "skills": [
+              "PRESS",
+              "WIRE"
+            ],
+            "shifts": [
+              [
+                0,
+                285
+              ],
+              [
+                330,
+                660
+              ]
+            ]
+          },
+          {
+            "id": "P05",
+            "skills": [
+              "QA"
+            ],
+            "shifts": [
+              [
+                0,
+                240
+              ],
+              [
+                285,
+                660
+              ]
+            ]
+          },
+          {
+            "id": "P06",
+            "skills": [
+              "PACK",
+              "QA"
+            ],
+            "shifts": [
+              [
+                120,
+                360
+              ],
+              [
+                400,
+                700
+              ]
+            ]
+          }
+        ],
+        "stops": [
+          {
+            "lane": 0,
+            "start": 120,
+            "end": 145,
+            "reason": "芯線切替"
+          },
+          {
+            "lane": 5,
+            "start": 210,
+            "end": 260,
+            "reason": "治具点検"
+          },
+          {
+            "lane": 6,
+            "start": 360,
+            "end": 380,
+            "reason": "校正"
+          }
+        ],
+        "changes": [
+          {
+            "lane": 8,
+            "from": "X",
+            "to": "Y",
+            "minutes": 10
+          },
+          {
+            "lane": 8,
+            "from": "Y",
+            "to": "X",
+            "minutes": 10
+          }
+        ],
+        "overrides": [
+          {
+            "id": "H103-1-C",
+            "family": "Y"
+          },
+          {
+            "id": "H104-1-C",
+            "family": "Y"
+          },
+          {
+            "id": "H105-1-C",
+            "family": "Y"
+          },
+          {
+            "id": "H106-1-C",
+            "family": "X"
+          },
+          {
+            "id": "H107-1-C",
+            "family": "X"
+          },
+          {
+            "id": "H108-1-C",
+            "family": "Y"
+          }
+        ]
+      }
+    },
+    {
+      "type": "issue",
+      "method": "base"
+    }
+  ]
+}

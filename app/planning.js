@@ -4,7 +4,7 @@
 const Planning = (() => {
   const end=44640;
   const overlap=(a,b,x,y)=>Math.max(0,Math.min(b,y)-Math.max(a,x));
-  const movement=(w,r)=>!!w.baseline&&(r.a!==w.baseline[0]||r.b!==w.baseline[1]||r.lane!==w.baseline_lane);
+  const movement=(w,r)=>!!w.baseline&&(r.a!==w.baseline[0]||r.b!==w.baseline[1]||r.lane!==w.baseline_lane||(r.worker??null)!==(w.baseline_assignment?.worker??null));
   function index(view){
     const orders=view.delivery.orders;
     const by=new Map(), groups=new Map(), runs=new Map(), machines=new Map();
@@ -52,9 +52,10 @@ const Planning = (() => {
   // Half-open intervals. Leave closed time out of the denominator, but show
   // real work during a stop as a conflict rather than painting it idle.
   function utilization(model,closed,lane,from,to){
-    const jobs=model.machines.get(lane)||[];
+    return usage(model.machines.get(lane)||[],closed[lane]||[],from,to);
+  }
+  function usage(jobs,outages,from,to){
     let used=0,setup=0,conflict=false;
-    const outages=closed[lane]||[];
     let available=to-from;
     for(const [a,b] of outages)available-=overlap(a,b,from,to);
     for(const {r} of jobs){
@@ -158,6 +159,6 @@ const Planning = (() => {
     }
     return tracks.length?tracks:[[]];
   }
-  return {end,overlap,index,chain,utilization,score,compare,condition,candidates,differences,pack};
+  return {end,overlap,index,chain,utilization,usage,score,compare,condition,candidates,differences,pack};
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=Planning;

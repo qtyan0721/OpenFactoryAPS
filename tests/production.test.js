@@ -412,3 +412,44 @@ test('dispatch recovery uses available material once and agrees in native and We
     assert.equal(out.schedule.find(r=>r.id==='H104-1-A').lane,9);
   }
 });
+
+test('people, waits and batch edits agree in Rust and the offline build',{skip},()=>{
+  const G=require('../app/gantt.js'),P=require('../app/planning.js');
+  const v=run('staff'),model=P.index(v),by=id=>model.by.get(id);
+  const visible=new Set([by('H104-1-A')]);
+  const {rows,notAssigned}=G.people(v,model,new Set(model.tasks));
+  assert.deepEqual(rows.map(r=>r.person),['P01','P02','P03','P04','P05','P06']);
+  assert.equal(notAssigned.record.length,5);
+  assert.equal(notAssigned.blocked.length+notAssigned.automatic.length,0);
+  assert.equal(rows.flatMap(r=>r.bars).length,35);
+  const p=G.people(v,model,visible).rows[0];
+  assert.equal(p.bars.length,0);
+  assert.deepEqual(G.utilization(p,0,1440),{used:420,available:615,setup:0,pct:68,conflict:false});
+  const open=G.openings(p,0,1440,v.state.clock);
+  assert.equal(open.reduce((sum,[a,b])=>sum+b-a,0),120);
+  assert.deepEqual(G.openings(p,0,30,80),[]);
+  assert.deepEqual(G.openings({hasShift:true,closed:[[0,5],[40,60],[80,200]],all:[{r:{a:35,b:42}}]},0,100,20),[[20,35],[60,80]]);
+  assert.deepEqual(G.qualified(v,by('H104-1-A')),['P01','P02']);
+  const links=G.waits(model.tasks);
+  assert.equal(links.length,32);
+  assert.equal(links.find(l=>l.t===by('H104-1-A')).minutes,65);
+  assert.equal(links.find(l=>l.pred===by('H104-1-A')).minutes,20);
+  const ids=['H104-1-A','H104-1-I'];
+  for(const invalid of [[],[...ids,ids[0]],['H101-1-A'],['?']])assert.throws(()=>G.batch(v,model,invalid,30));
+  for(const n of [NaN,0,1.5,-330,44640])assert.throws(()=>G.batch(v,model,ids,n));
+  for(const resource of [{lane:9},{worker:'P01'}])assert.throws(()=>G.batch(v,model,ids,0,resource));
+  const edit=P.condition(v,G.batch(v,model,ids,30));
+  assert.equal(edit.rules.overrides.length,v.state.rules.overrides.length+2);
+  const after=run('staff',[edit]);
+  for(const id of ids)assert.ok(P.index(after).by.get(id).r.a>=by(id).r.a+30);
+  const undo={type:'undo_plan',target:1},redo={type:'redo_plan',target:1};
+  assert.deepEqual(run('staff',[edit,undo]).schedule,v.schedule);
+  assert.deepEqual(run('staff',[edit,undo,redo]).schedule,after.schedule);
+  const swap=P.condition(v,G.batch(v,model,[ids[0]],0,{worker:'P01'}));
+  for(const method of ['base','ga','sa','mix']){
+    const changed=run('staff',[swap],method);
+    const a=P.index(changed).by.get(ids[0]);
+    assert.equal(a.r.worker,'P01');assert.equal(a.changed,true);
+    assert.equal(a.w.baseline_assignment.worker,'P02');
+  }
+});
