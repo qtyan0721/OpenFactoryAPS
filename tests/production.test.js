@@ -179,3 +179,68 @@ test('reel history distinguishes mixed results and follows an inspection failure
   assert.deepEqual([s.type,s.id],['scrap','Q1-1']);
   assert.equal(materialHistory(qa,'RED-01',10300).at(-1).w.id,'Q1');
 });
+
+const {position,spanOf,rank}=require('../app/tracking.js');
+const wireEvents=JSON.parse(fs.readFileSync(join(__dirname,'..','examples','wire.json'),'utf8')).events;
+test('four solvers preserve the physical length and the original interval in both builds',{skip},()=>{
+  for(const method of ['base','ga','sa','mix']){
+    const {state}=run('line',wireEvents,method);
+    const seq=segments(state,'RED-01');
+    assert.deepEqual(seq.map(s=>s.from),[10000,10800,10805,11300,11305,11553,11555,11805,11810,12000]);
+    assert.equal(seq.find(s=>s.id==='END1-1').local,245);
+    assert.equal(materialHistory(state,'RED-01',11555).at(-1).offset,244);
+    assert.equal(materialHistory(state,'RED-01',11804).at(-1).offset,0);
+    assert.equal(materialHistory(state,'BLUE-01',21805).at(-1).loss.to,195);
+  }
+});
+test('both reels remain a partition through every planning and execution event',{skip},()=>{
+  for(let i=0;i<=wireEvents.length;i++){
+    const {state}=run('line',wireEvents.slice(0,i));
+    for(const [root,origin] of [['RED-01',10000],['BLUE-01',20000]]){
+      let edge=origin;
+      for(const s of segments(state,root)){
+        assert.equal(s.from,edge);
+        assert(s.to>s.from);
+        edge=s.to;
+      }
+      assert.equal(edge,origin+3000);
+    }
+  }
+});
+test('rank individual remnants by exact fit, shortest feasible length, then whole roll use',{skip},()=>{
+  const {state}=run('line',wireEvents);
+  const list=(n,k)=>rank(state,'2芯束線',n,k,2);
+  assert.deepEqual(list(190,5).map(v=>v.left),[190,243,245,495]);
+  assert.equal(list(190,5)[0].exact,true);
+  assert.deepEqual(list(241,4).map(v=>v.left),[495]);
+  assert.equal(list(496,0).length,0);
+  assert.equal(rank(state,'2芯束線',100,5,1).length,0);
+  const held=state.lots['MID1-1'];
+  held.reserved+=10;
+  assert.equal(list(190,5)[0].left,243);
+  held.reserved-=10;
+  held.counts.hold=190;held.counts.good=0;
+  assert.equal(list(190,5)[0].left,243);
+});
+test('scaled reversed remnants lose material from the high coordinate and retain grid phase',{skip},()=>{
+  const cut={code:'SM',name:'端部検査',kind:'inspect',lane:6,minutes:5,
+    inputs:[{item:'2芯束線',unit:'mm',qty:100}],outputs:[{item:'2芯束線',unit:'mm',qty:100}]};
+  const events=wireEvents.slice(0,9).concat([
+    {type:'master',previous:0,spec:cut},
+    {type:'plan',id:'SM1',code:'SM',ticket:'WO-1',revision:1,due:180,inputs:['LEN1-1']},
+    {type:'start',id:'SM1',at:110,offsets:{'LEN1-1':0}}]);
+  const {state}=run('line',events);
+  const residual=segments(state,'RED-01').find(s=>s.id==='LEN1-1');
+  assert.deepEqual([residual.from,residual.to,residual.local,residual.free],[11305,11703,390,390]);
+  assert.equal(materialHistory(state,'RED-01',11703).at(-1).offset,99);
+  assert.equal(materialHistory(state,'RED-01',11702).at(-1).output,'LEN1-1');
+});
+test('rounding and inverse coordinates at the maximum accepted reel length',()=>{
+  const s={root:'L',from:1000000000,to:1999999999,reverse:true,grid:{stock:999999999,length:1000000000,start:0,size:1000000000}};
+  assert.equal(spanOf(s,0,500000000).from,1500000000);
+  assert.equal(position(s,1999999998),0);
+  assert.equal(position(s,1000000000),999999999);
+  const f={...s,reverse:false};
+  assert.equal(position(f,1000000000),0);
+  assert.equal(spanOf(f,500000000,1).from,1500000000);
+});

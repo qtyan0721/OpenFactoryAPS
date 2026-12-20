@@ -254,3 +254,32 @@
  .mtOrder .swFields{display:flex;flex-direction:column}
  .mtMain .mtEvent td .mtPill{display:block;text-align:center;margin:4px 0 0}
 }
+
+/* Wire operation planning */
+.wfBox{max-width:1180px;margin:0 auto;scroll-margin-top:14px}
+.wfBox .swFields{grid-template-columns:repeat(3,minmax(0,1fr))}
+.wfBox .swFields:first-of-type{grid-template-columns:repeat(2,minmax(0,1fr))}
+.wfBox .swFields label,.wfBox .swFields div{min-width:0}
+.wfBox input,.wfBox select,.wfBox label,#swWireBox select{max-width:100%;min-width:0}
+#wfJob>label,#wfReason{display:block;width:100%;margin-top:6px}
+.wfStock,.wfPlan{background:#edf4fa;padding:14px 16px;border-radius:7px;color:#193f61}
+.wfStock{display:flex;align-items:center;gap:8px 24px;flex-wrap:wrap}
+.wfStock>div{margin-left:auto}
+.wfStrip{display:flex;overflow:hidden;border-radius:4px;margin:0 0 8px}
+.wfBand{color:white;white-space:nowrap;height:33px;line-height:33px;overflow:hidden;text-align:center;font-weight:600}
+.wfBand.goal{background:#195c9a}
+.wfBand.gap{background:#a64608}
+.wfBand.offcut{background:#0b7264}
+.wfPlan{margin:12px 0}
+.wfPlan .swScroll{background:white;margin-top:10px}
+.wfPlan td,.wfBox td{white-space:nowrap}
+.wfPlan .swBetween span{font-size:13px}
+#wfPreview .bad{color:#9e2828;font-weight:700}
+#wfList{margin-top:14px}
+#wfJob>.swFields:nth-child(2){grid-template-columns:repeat(2,minmax(0,1fr))}
+#workshop #wfJob [hidden]{display:none}
+@media(max-width:780px){
+ .wfBox .swFields,#wfJob>.swFields:nth-child(2){grid-template-columns:minmax(0,1fr)}
+ .wfStock>div{margin-left:0}
+ .wfBox,.wfStock,.wfPlan{padding:12px}
+}

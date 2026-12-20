@@ -3,6 +3,48 @@
 // A cut of a bundle removes the same width from each constituent, not the sum.
 const MaterialTrace=(()=>{
   const has=(s,root,at)=>s.root===root&&s.from<=at&&at<s.to;
+  // Rust uses integer half-up rounding on one persistent grid per strand.
+  // BigInt is necessary near the 10^9 mm limit, even for short cuts.
+  function edge(s,n){
+    const g=s.grid;
+    if(!g)return s.reverse?s.to-n:s.from+n;
+    const q=x=>Number((BigInt(x)*BigInt(g.stock)+BigInt(Math.floor(g.length/2)))/BigInt(g.length));
+    return s.from+q(g.start+(s.reverse?g.size-n:n))-q(g.start);
+  }
+  function spanOf(s,offset,count){
+    const a=edge(s,offset),b=edge(s,offset+count);
+    return {root:s.root,from:Math.min(a,b),to:Math.max(a,b),reverse:!!s.reverse,local:count};
+  }
+  function position(s,at){
+    if(!s.grid)return s.reverse?s.to-1-at:at-s.from;
+    let lo=0,hi=s.grid.size;
+    while(lo<hi){
+      const mid=Math.floor((lo+hi)/2);
+      const b=edge(s,mid+1);
+      if(s.reverse?b>at:b<=at)lo=mid+1;
+      else hi=mid;
+    }
+    return lo;
+  }
+  function stock(state){
+    return Object.keys(state.tracking.lengths).map(k=>state.lots[k]).filter(l=>
+      l.counts?.good===l.material.qty&&l.reserved===l.consumed&&l.consumed<l.material.qty);
+  }
+  // One requested length from one continuous piece. Preserve whole rolls
+  // on ties, without treating two separated remnants as a single input.
+  function rank(state,item,n,kerf,cores){
+    const t=state.tracking;
+    if(!Number.isSafeInteger(n)||!Number.isSafeInteger(kerf)||n<1||kerf<0)return [];
+    return stock(state).flatMap(l=>{
+      const left=l.material.qty-l.consumed,ss=t.lengths[l.id];
+      if(l.material.item!==item||ss.length!==cores||left<n)return [];
+      const exact=left===n,loss=exact?0:kerf,rest=left-n-loss;
+      if(!exact&&rest<=0)return [];
+      const points=exact?[0,n]:kerf?[0,n,n+kerf,left]:[0,n,left];
+      if(ss.some(s=>points.slice(1).some((x,i)=>edge(s,l.consumed+x)===edge(s,l.consumed+points[i]))))return [];
+      return [{id:l.id,left,rest,loss,exact,whole:l.producer===null&&l.consumed===0}];
+    }).sort((a,b)=>a.left-b.left||Number(a.whole)-Number(b.whole)||a.id.localeCompare(b.id));
+  }
   // Follow 1:1 operations and parent assemblies to the current lot.
   function follow(state,job){
     let id=job.outputs[0];
@@ -26,9 +68,9 @@ const MaterialTrace=(()=>{
 
     for(const [id,ss] of Object.entries(t.lengths)){
       const l=state.lots[id];
-      for(const s of ss)if(s.root===root&&s.from+l.consumed<s.to){
+      for(const s of ss)if(s.root===root&&l.consumed<l.material.qty){
         const type=!l.counts?'active':l.counts.hold?'hold':l.counts.scrap?'scrap':id===root?'stock':'piece';
-        rows.push({...s,from:s.from+l.consumed,id,work:l.producer,type,free:l.counts?Math.max(0,l.counts.good-l.reserved):0});
+        rows.push({...spanOf(s,l.consumed,l.material.qty-l.consumed),id,work:l.producer,type,free:l.counts?Math.max(0,l.counts.good-l.reserved):0});
       }
     }
     for(const [id,draws] of Object.entries(t.draws)){
@@ -38,11 +80,11 @@ const MaterialTrace=(()=>{
       const l=state.lots[last.id];
       for(const d of draws)for(const s of d.strands)if(s.root===root){
         const type=!l.counts?'active':Object.values(l.counts).filter(n=>n>0).length>1?'mixed':l.counts.hold?'hold':l.counts?.scrap?'scrap':'built';
-        rows.push({...s,id:l.id,work:id,type,free:0});
+        rows.push({...s,local:d.to-d.from,id:l.id,work:id,type,free:0});
       }
     }
     for(const [id,ds] of Object.entries(t.losses))for(const d of ds)for(const s of d.strands){
-      if(s.root===root)rows.push({...s,id:d.lot,work:id,type:'loss',free:0});
+      if(s.root===root)rows.push({...s,local:d.to-d.from,id:d.lot,work:id,type:'loss',free:0});
     }
     return rows.sort((a,b)=>a.from-b.from);
   }
@@ -55,10 +97,10 @@ const MaterialTrace=(()=>{
       const loss=t.losses[w.id]?.find(d=>d.strands.some(s=>has(s,root,at)));
       if(!src&&!out)return [];
       const s=src?.strands.find(s=>has(s,root,at));
-      return [{w,input:src?.lot||w.inputs[0],offset:s?src.from+at-s.from:null,output:loss?null:out||w.outputs[0],loss},...(w.spec.kind==='assemble'?follow(state,w).path:[])];
+      return [{w,input:src?.lot||w.inputs[0],offset:s?src.from+position(s,at):null,output:loss?null:out||w.outputs[0],loss},...(w.spec.kind==='assemble'?follow(state,w).path:[])];
     });
   }
-  return {segments,history};
+  return {segments,history,spanOf,position,stock,rank};
 })();
 if(typeof module!=='undefined')module.exports=MaterialTrace;
 
@@ -73,18 +115,23 @@ function createTrackingUI({$,e,btn,input,select,tbl,empty,time,span,fmt,timeInpu
   const actions={build:'初回組立',disassemble:'分解',rebuild:'再組立'};
   const serial=id=>Object.keys(t().units).find(sn=>t().units[sn].some(ev=>ev.work===id));
   const roots=()=>Object.keys(t().lengths).filter(k=>lot(k).producer===null).sort();
-  const range=s=>fmt(s.from)+' – '+fmt(s.to);
+  const range=s=>fmt(s.from)+' – '+fmt(s.to)+(s.reverse?'　← 逆向き':'');
   const pill=(type,label)=>`<span class="mtPill ${type}">${e(label??labels[type])}</span>`;
   const openUnit=sn=>button('unit',sn,sn,'swLink');
   const link=s=>button('position',s.root+'　'+range(s)+' mm',s.root+':'+s.from,'swLink');
   const links=ss=>(ss||[]).map(link).join('<br>');
+  const wireUI=createWireUI({$,e,button,input,select,tbl,empty,time,span,fmt,timeInput,parseTime,num,text,
+    get,save,render,canPlan,openWork,simulate,jumpLot,links});
   const hint='画面右上の「線材・組立サンプル」で、2芯の切断と端子交換を試せます。';
   let reel='',point=null,current='',form='',policyKey='',preview=null,activeSeed='';
   function reset(){
-    form='';preview=null;
+    form='';preview=null;wireUI.reset();
   }
   function sync(){
     if(activeSeed!==get().seed){activeSeed=get().seed;reel='';point=null;current='';policyKey='';reset();}
+  }
+  function focusWire(s){
+    sync();reset();reel=s.root;point=s.from;
   }
   function focusUnit(sn){
     sync();reset();current=sn;
@@ -99,9 +146,12 @@ function createTrackingUI({$,e,btn,input,select,tbl,empty,time,span,fmt,timeInpu
   }
   function workLinks(w){
     const sn=serial(w.id),ds=t().draws[w.id]||[],loss=t().losses[w.id]||[];
-    if(!sn&&!ds.length&&!w.spec.kerf)return '';
+    const wire=wireUI.plan(w,state());
+    if(wire)return wire;
+    if(!sn&&!ds.length&&!w.spec.kerf&&!w.spec.wire)return '';
     const item=sn?t().units[sn].find(v=>v.work===w.id):null;
     return `<div class="swHint">${sn?'個体　'+openUnit(sn)+'　'+actions[item.action]+'　'+e(item.reason):''}
+      ${w.spec.wire==='reverse'?'逆巻き　出力は逆の方向から使用します。':w.spec.wire==='scale'?'長さ補正　投入 '+w.spec.inputs.map(p=>fmt(p.qty)).join(' ／ ')+' mm → 出力 '+fmt(w.spec.outputs[0].qty)+' mm':''}
       ${w.spec.kerf?' 刃幅 '+fmt(w.spec.kerf)+' mm × '+(w.outputs.length-1)+' 回':''}
       ${ds.map(d=>'<div>投入　'+links(d.strands)+'</div>').join('')}
       ${loss.map(d=>'<div>切断ロス　'+links(d.strands)+'</div>').join('')}</div>`;
@@ -114,7 +164,7 @@ function createTrackingUI({$,e,btn,input,select,tbl,empty,time,span,fmt,timeInpu
       const ss=t().lengths[k];
       if(!ss)return [];
       const from=lot(k).consumed,q=w.spec.inputs[i].qty;
-      return [`<tr><td>${jumpLot(k)}</td><td>${fmt(from)} – ${fmt(from+q)}</td><td>${ss.map(s=>s.root+'　'+range({from:s.from+from,to:s.from+from+q})).join('<br>')}</td></tr>`];
+      return [`<tr><td>${jumpLot(k)}</td><td>${fmt(from)} – ${fmt(from+q)}</td><td>${ss.map(s=>s.root+'　'+range(MaterialTrace.spanOf(s,from,q))).join('<br>')}</td></tr>`];
     });
     const changes=alt?'<div class="swHint">代替　'+substitutes(w).join(' ／ ')+'</div>':'';
     return changes+(rows.length?'<h3>今回の使用区間（mm）</h3>'+tbl(['線材','ロット内','元巻の位置'],rows.join('')):'')+
@@ -142,10 +192,11 @@ function createTrackingUI({$,e,btn,input,select,tbl,empty,time,span,fmt,timeInpu
   }
   function wires(){
     sync();
+    if(wireUI.active())return wireUI.view();
     const ids=roots();
     if(!ids.includes(reel)){reel=ids[0]||'';point=null;}
     const head=`<div class="swHeading"><div><h1>線材管理</h1><p>元巻の位置から切断後の行き先を確認します。座標は開始位置を含み、終了位置を含みません。</p></div>
-      <div class="swLine">${btn('tab','個体組立','units')}${canPlan()&&ids.length?button('coil',form==='coil'?'元巻に戻る':'＋ 元巻登録','','primary'):''}</div></div>`;
+      <div class="swLine">${btn('tab','個体組立','units')}${wireUI.toolbar()}${canPlan()&&ids.length?button('coil',form==='coil'?'元巻に戻る':'＋ 元巻登録','','primary'):''}</div></div>`;
     if(!ids.length||form==='coil')return head+registerCoil()+empty(hint);
     const ss=MaterialTrace.segments(state(),reel),whole=t().lengths[reel][0],m=lot(reel).material;
     const size=s=>s.to-s.from;
@@ -154,7 +205,7 @@ function createTrackingUI({$,e,btn,input,select,tbl,empty,time,span,fmt,timeInpu
     const hit=point==null||!hits?ss[0]:hits;
     if(point==null||!hits)point=hit.from;
     const timeline=MaterialTrace.history(state(),reel,point);
-    const metrics=[['受入長',m.qty],['元巻残長',sum('stock')],['切断後の残材',sum('piece')],['切断ロス',sum('loss')]];
+    const metrics=[['受入長',m.qty],['元巻残長',sum('stock')],['加工残材（元巻換算）',sum('piece')],['切断ロス（元巻換算）',sum('loss')]];
     const used=ss.map(s=>size(s)/m.qty<.025?
       `<span class="mtBar ${s.type}" title="${labels[s.type]}　${range(s)} mm" style="width:${100*size(s)/m.qty}%"></span>`:
       `<button class="mtBar ${s.type} ${hit===s?'picked':''}" data-op="tr-spot" data-id="${s.from}" style="width:${100*size(s)/m.qty}%" aria-label="${labels[s.type]} ${range(s)} mm" title="${labels[s.type]}　${range(s)} mm">${size(s)/m.qty>.12?labels[s.type]+'　'+fmt(size(s)):''}</button>`).join('');
@@ -169,12 +220,12 @@ function createTrackingUI({$,e,btn,input,select,tbl,empty,time,span,fmt,timeInpu
         <div class="mtAxis"><span>${fmt(whole.from)} mm</span><b style="left:${100*(point-whole.from)/m.qty}%"></b><span>${fmt(whole.to)} mm</span></div>
         <div class="mtStrip">${used}</div>
         ${ss.some(v=>v.type==='loss')?'<div class="mtCuts">'+ss.filter(v=>v.type==='loss').map(v=>button('spot','切断ロス '+fmt(size(v))+' mm　'+range(v),v.from)).join('')+'</div>':''}
-        <div class="swBlock">${tbl(['区分','元巻座標（mm）','長さ（mm）','ロット・個体','予約可能（mm）',''],ss.map(s=>{
+        <div class="swBlock">${tbl(['区分','元巻座標（mm）','元巻換算','現物長','ロット・個体','予約可能',''],ss.map(s=>{
           const sn=serial(s.work);
-          return `<tr class="${s===hit?'sel':''}"><td>${pill(s.type)}</td><td>${range(s)}</td><td>${fmt(size(s))}</td>
+          return `<tr class="${s===hit?'sel':''}"><td>${pill(s.type)}</td><td>${range(s)}</td><td>${fmt(size(s))}</td><td>${fmt(s.local)}</td>
             <td>${s.type==='loss'?workLink(s.work):jumpLot(s.id)} ${sn?openUnit(sn):''}</td><td>${fmt(s.free)}</td><td>${button('spot','区間を確認',s.from,'swLink')}</td></tr>`;
         }).join(''))}</div>
-        <p>残材は切断後の未消費分です。予約済みの長さを含みます。装置の切断ロスは刃幅1回分を各芯線に表示します。</p></section>
+        <p>単位は mm。上の帯と元巻換算は受入時の長さです。現物長と予約可能は加工後の長さです。切断ロスは各芯線に表示し、束のロスを芯数倍しません。</p></section>
         <section class="card swPad swBlock" id="trPath"><div class="swBetween"><h2>${reel}　${fmt(point)} mm の履歴</h2>${pill(hit.type)}</div>
         ${timeline.length?tbl(['作業','工程','投入元','投入元内の位置','行き先','実績・見込'],timeline.map(({w,input,offset,output,loss})=>{
           const r=rowFor(w.id),sn=serial(w.id);
@@ -280,6 +331,7 @@ function createTrackingUI({$,e,btn,input,select,tbl,empty,time,span,fmt,timeInpu
   }
 
   function inputChanged(el){
+    wireUI.invalidate(el);
     if(el.closest('#trOrder')){preview=null;$('trPreview').innerHTML='';}
     if(el.id==='trFind'){
       const q=el.value.trim().toUpperCase();
@@ -299,8 +351,13 @@ function createTrackingUI({$,e,btn,input,select,tbl,empty,time,span,fmt,timeInpu
       for(const b of el.closest('section').querySelectorAll('button[data-id]'))b.classList.remove('sel');
     }
   }
-  function change(el){if(el.id==='trRule'){policyKey=el.value;render();}}
+  function change(el){if(el.id.startsWith('wf'))return wireUI.change(el);
+    if(el.id==='trRule'){policyKey=el.value;render();}}
   async function action(op,id){
+    if(op.startsWith('fab-')){
+      form='';preview=null;
+      return wireUI.action(op.slice(4),id);
+    }
     if(['order','preview','apply'].includes(op)&&(!$('trDetail')||$('trDetail').hidden))throw Error('対象の個体を選択してください。');
     if(op==='position'||op==='root'){
       const [k,n]=id.split(':');sync();reset();reel=k;point=n===undefined?null:+n;return openPage('wires');
@@ -346,5 +403,5 @@ function createTrackingUI({$,e,btn,input,select,tbl,empty,time,span,fmt,timeInpu
       return save(cmd,actions[cmd.order.action]+'指示 '+cmd.order.id+' を登録しました。',()=>openWork(cmd.order.id));
     }
   }
-  return {wires,assemblies,action,change,inputChanged,lotLinks,workLinks,startFields,start,eligible,serial,reset,focusUnit};
+  return {wires,assemblies,action,change,inputChanged,lotLinks,workLinks,startFields,start,eligible,serial,reset,focusUnit,focusWire};
 }

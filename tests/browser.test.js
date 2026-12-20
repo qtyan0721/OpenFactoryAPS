@@ -1,0 +1,103 @@
+// Run the packaged UI in a fresh local-only profile on Linux CI.
+'use strict';
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const {spawnSync}=require('node:child_process');
+const {mkdtempSync,readFileSync,writeFileSync,rmSync}=require('node:fs');
+const {join}=require('node:path');
+const {tmpdir}=require('node:os');
+const {pathToFileURL}=require('node:url');
+
+async function exercise(){
+  const $=s=>document.querySelector(s);
+  const check=(ok,note)=>{if(!ok)throw Error(note+'　'+($('#swMessage')?.textContent||''));};
+  const settle=()=>new Promise(resolve=>setTimeout(resolve,15));
+  const click=async (op,id,expectError=false)=>{
+    const selector='#workshop [data-op="'+op+'"]'+(id?'[data-id="'+id+'"]':'');
+    const b=$(selector);
+    check(b&&!b.disabled&&b.getClientRects().length,selector);
+    b.click();await settle();
+    check(!!$('.swAlert')===expectError,op);
+  };
+  const fill=async(id,v)=>{
+    const el=$('#'+id);
+    check(el,id);
+    el.value=v;
+    el.dispatchEvent(new Event('input',{bubbles:true}));
+    el.dispatchEvent(new Event('change',{bubbles:true}));
+    await settle();
+  };
+  window.confirm=()=>true;
+  const read=()=>JSON.parse(localStorage.getItem('OpenFactoryAPS.v16.line')||'[]');
+  const op=s=>'tr-fab-'+s;
+  await settle();
+  await fill('swSeed','line');
+  await click(op('find'));
+  await fill('wfItem','2芯束線　2 芯');
+  await click(op('rank'));
+  check($('#wfList').textContent.includes('690 mm'),'1195 - 500 - 5');
+  await click(op('pick'),'C1-2');
+  check($('#wfLot').value==='C1-2'&&$('#wfQty').value==='500','picked lot');
+  await click(op('close'));
+  for(const [step,name,count] of [[0,'REV1',1],[1,'MID1',3],[2,'LEN1',1],[3,'END1',2]]){
+    await click(op('demo'));
+    check($('#wfId').value===name,'example '+name);
+    check(document.documentElement.scrollWidth<=innerWidth,'form overflow');
+    await click(op('preview'));
+    check(read().length===3*step,'preview is read-only');
+    if(step===1){
+      check($('#wfPreview').innerText.includes('11,305')&&$('#wfPreview').innerText.includes('21,805'),'both source ranges');
+      await fill('wfBegin','5');
+      check(!$('[data-op="tr-fab-save"]'),'stale preview');
+      await click(op('preview'),null,true);
+      check(!$('#wfPreview button'),'invalid kerf');
+      await fill('wfBegin','195');
+      await click(op('preview'));
+    }
+    check(document.documentElement.scrollWidth<=innerWidth,'preview overflow');
+    await click(op('save'));
+    check(read().at(-1).command.order.id===name,'saved '+name);
+    await click('start');
+    await click('finish',null,true);
+    check(read().length===step*3+2,'ungraded finish blocked');
+    for(let i=0;i<count;i++)await fill('trGrade'+i,'good');
+    await click('finish');
+    check(!!$('#trPoint'),'return to reel');
+  }
+  check(read().length===12,'all operations recorded');
+  await fill('trPoint','11555');
+  await click('tr-search');
+  check($('#trPath').innerText.includes('END1-1'),'history at cut boundary');
+  await click(op('find'));
+  await fill('wfItem','2芯束線　2 芯');
+  await fill('wfNeed','190');
+  await click(op('rank'));
+  check($('#wfList tbody tr').innerText.includes('そのまま使用可'),'exact match first');
+  await click(op('close'));
+  await click('tab','master');
+  await click('newMaster');
+  await fill('swKind','gather');
+  check(!!$('#swWire option[value="scale"]')&&!$('#swWire option[value="reverse"]'),'gather modes');
+  await fill('swKind','process');
+  check(!!$('#swWire option[value="reverse"]'),'reel modes');
+}
+
+test('wire forms, invalidation, explicit grading and coordinate drilldown in Chrome',{
+  skip:process.platform!=='linux'||(!process.env.APS_CHROMIUM&&process.env.GITHUB_ACTIONS!=='true')
+},()=>{
+  const dir=mkdtempSync(join(tmpdir(),'aps-browser-'));
+  try{
+    const path=join(dir,'exercise.html');
+    const harness='<script>('+exercise.toString()+')().then(()=>document.body.textContent="APS_OK",e=>document.body.textContent="APS_ERROR "+e.message+" "+e.stack)</script>';
+    writeFileSync(path,readFileSync(join(__dirname,'..','dist','board.html'),'utf8').replace('</body>',()=>harness+'</body>'));
+    for(const width of [1366,390]){
+      const r=spawnSync(process.env.APS_CHROMIUM||'google-chrome',[
+        '--headless','--no-first-run','--disable-gpu','--disable-background-networking',
+        '--user-data-dir='+join(dir,'profile-'+width),'--window-size='+width+',960',
+        '--virtual-time-budget=9000','--dump-dom',pathToFileURL(path).href
+      ],{encoding:'utf8',timeout:50000,maxBuffer:6*1024*1024});
+      assert.equal(r.status,0,r.error?.message||r.stderr?.slice(-800));
+      assert(r.stdout.includes('<body>APS_OK</body>'),width+'px '+(r.stdout.match(/<body>APS_ERROR[^<]*/)?.[0]||r.stdout.slice(-300)));
+    }
+  }finally{rmSync(dir,{recursive:true,force:true});}
+});
