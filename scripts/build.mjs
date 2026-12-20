@@ -5,7 +5,7 @@ const wasm=readFileSync('target/wasm32-unknown-unknown/web/schedule_browser.wasm
 let h=load('app/index.html').replace('<link rel="stylesheet" href="style.css">',()=>'<style>'+load('app/style.css')+'</style>');
 h=h.replace('<link rel="stylesheet" href="workshop.css">',()=>'<style>'+load('app/workshop.css')+'</style>');
 h=h.replace('<link rel="stylesheet" href="planning.css">',()=>'<style>'+load('app/planning.css')+'</style>');
-for(const file of ['engine','bridge','shared','ui','trace','excel','catalog','planning','gantt','gantt-controls','planning-ui','capacity','runs','wire','assembly','tracking','cut-cost','cutting','mrp','delivery','workshop']){
+for(const file of ['engine','bridge','shared','ui','trace','excel','catalog','planning','gantt','gantt-controls','planning-ui','capacity','runs','wire','assembly','tracking','cut-cost','cutting','mrp','delivery','journal','workshop']){
   let js=load('app/'+file+'.js');
   if(file==='excel')js=js.replace("/*xlsx*/''","'"+readFileSync('examples/import.xlsx').toString('base64')+"'");
   if(file==='capacity')js=js.replace('/*rules*/null',()=>JSON.stringify(JSON.parse(load('examples/shifts.json')).events[0].rules));

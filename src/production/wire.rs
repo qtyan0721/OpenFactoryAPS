@@ -36,7 +36,7 @@ pub(super) struct WireOrder {
 #[derive(Clone, Debug, Serialize)]
 pub(super) struct WirePlan {
     reason: String,
-    target: usize,
+    pub(super) target: usize,
     outputs: Vec<Vec<Strand>>,
     losses: Vec<Draw>,
 }

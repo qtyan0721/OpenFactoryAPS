@@ -89,6 +89,9 @@ impl Assignment {
     }
 }
 impl Rules {
+    pub(super) fn has_worker(&self, id: &str) -> bool {
+        self.workers.iter().any(|worker| worker.id == id)
+    }
     fn setting(&self, w: &Work) -> Option<&Override> {
         self.overrides.iter().find(|o| o.id == w.id)
     }

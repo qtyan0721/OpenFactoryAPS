@@ -246,6 +246,31 @@ async function exercise(){
   await click('pl-undo');
   await click('pl-redo');
   check(journal().length===3,'one event per batch / undo / redo');
+  // QA04 keep the unsaved command through a cancelled switch and retry.
+  await fill('swSeed','ready');
+  const readyKey=WorkshopJournal.key('ready'), write=Storage.prototype.setItem;
+  Storage.prototype.setItem=function(k,v){
+    if(k===readyKey)throw new DOMException('full','QuotaExceededError');
+    return write.call(this,k,v);
+  };
+  await click('tab','work');
+  await click('work','G1');
+  await click('start',null,true);
+  const prompts=[];
+  window.confirm=message=>{prompts.push(message);return false;};
+  await fill('swSeed','blank');
+  check(prompts.length===1&&$('#swSeed').value==='ready'&&$('#swTools').innerText.includes('未保存'),'cancel switch');
+  Storage.prototype.setItem=write;
+  if($('#swSettings').hidden)await click('settings',null,true);
+  await click('retry-save');
+  check(JSON.parse(localStorage.getItem(readyKey))[0].command.id==='G1','retry saved original command');
+  // QA05 the broken dataset stays untouched and other datasets remain usable.
+  const badKey=WorkshopJournal.key('blank');
+  localStorage.setItem(badKey,'{');
+  await fill('swSeed','blank');
+  check($('#swImport')&&$('[data-op=export]')&&$('#swSeed'),'recovery controls');
+  await fill('swSeed','ready');
+  check(localStorage.getItem(badKey)==='{'&&$('#swTools').innerText.includes('更新 1'),'isolated recovery');
 }
 
 test('wire processing, partial repair, grading and component tracing cutting plans, MRP and replanning in Chrome',{

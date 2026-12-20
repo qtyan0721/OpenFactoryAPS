@@ -274,6 +274,18 @@ struct Shipment {
     supplies: BTreeSet<String>,
 }
 
+impl Shipment {
+    fn block(&mut self, row: &mut Op, reason: &str) {
+        if row.b.is_some() && row.reason.is_empty() {
+            self.blocked += 1;
+        }
+        if !row.reason.is_empty() {
+            row.reason.push(' ');
+        }
+        row.reason.push_str(reason);
+    }
+}
+
 #[derive(Default, Serialize)]
 pub(crate) struct View {
     orders: BTreeMap<String, Shipment>,
@@ -740,6 +752,15 @@ impl State {
             .values()
             .map(|i| (&i.name, &i.code))
             .collect();
+        // Individual jobs have no route ID. Only follow links within the
+        // same ticket. This must not change promised lots or MRP availability.
+        let internal: BTreeSet<_> = self
+            .work
+            .iter()
+            .filter(|w| w.order.is_none())
+            .flat_map(|w| w.inputs.iter().map(move |k| (&w.ticket, k)))
+            .collect();
+        let mut identified = BTreeSet::new();
         let terminal = self.terminal_lots();
         for (w, r) in self.work.iter().zip(rows) {
             let mut sources = vec![];
@@ -768,38 +789,60 @@ impl State {
                 });
             }
             view.push(w, r, sources, false);
-            if let Some(id) = &w.order {
-                let g = view.orders.get_mut(id).unwrap();
-                for key in w
-                    .outputs
-                    .iter()
-                    .filter(|key| terminal.contains_key(key.as_str()))
-                {
-                    let l = &self.lots[key];
-                    let promised = self.mrp.deliveries.contains_key(id);
-                    if promised {
-                        view.shipment_lots.insert(key.clone());
+            let row = view.operations.last_mut().unwrap();
+            let g = view.orders.get_mut(&row.group).unwrap();
+            let promised = w
+                .order
+                .as_ref()
+                .is_some_and(|id| self.mrp.deliveries.contains_key(id));
+            for (port, key) in w.outputs.iter().enumerate() {
+                let l = &self.lots[key];
+                if self.monitor_lot(l) {
+                    continue;
+                }
+                if w.order.is_some() {
+                    if !terminal.contains_key(key.as_str()) {
+                        continue;
                     }
-                    // Reservations already include issued consumption.
-                    let cause = if promised && l.reserved > 0 {
-                        Some("出荷品を他の作業に引当済み")
-                    } else if w.end.is_some()
-                        && l.counts.as_ref().is_none_or(|c| c.good < l.material.qty)
-                    {
-                        Some("出荷良品不足・判定を確認")
-                    } else {
-                        None
-                    };
-                    if let Some(reason) = cause {
-                        let row = view.operations.last_mut().unwrap();
-                        if r.b.is_some() && row.reason.is_empty() {
-                            g.blocked += 1;
+                } else {
+                    if internal.contains(&(&w.ticket, key)) {
+                        continue;
+                    }
+                    if self.cutting.contains(&w.id) {
+                        if !self.cutting.assigned(key) {
+                            continue; // trim, short scrap or a reusable remnant
                         }
-                        row.reason.push_str(&format!(" {key} {reason}"));
-                    } else if let Some((at, _)) = l.released.iter().max_by_key(|(t, _)| t) {
-                        g.finish = Some(g.finish.unwrap_or_default().max(*at));
+                    } else if let Some(plan) = self.tracking.wire_plans.get(&w.id) {
+                        if plan.target != port + 1 {
+                            continue;
+                        }
+                    } else if w.outputs.len() != 1 || w.spec.kind == Kind::Dismantle {
+                        // A split or disassembly without a shipment designation
+                        // cannot establish which of the free outputs to deliver.
+                        g.block(row, "出荷対象の指定がないため納入未定");
+                        break;
                     }
                 }
+                identified.insert(row.group.clone());
+                if promised {
+                    view.shipment_lots.insert(key.clone());
+                }
+                // Reservations already include issued consumption.
+                if promised && l.reserved > 0 {
+                    g.block(row, &format!("{key} 出荷品を他の作業に引当済み"));
+                } else if w.end.is_some()
+                    && l.counts.as_ref().is_none_or(|c| c.good < l.material.qty)
+                {
+                    g.block(row, &format!("{key} 出荷良品不足・判定を確認"));
+                } else if let Some((at, _)) = l.released.iter().max_by_key(|(t, _)| t) {
+                    g.finish = Some(g.finish.unwrap_or_default().max(*at));
+                }
+            }
+        }
+        // A monitor-only ticket cannot promise a delivery.
+        for (id, group) in &mut view.orders {
+            if group.jobs > 0 && group.blocked == 0 && !identified.contains(id) {
+                group.blocked = 1;
             }
         }
         for o in self.catalog.orders.values() {

@@ -106,7 +106,7 @@ async function workbook(buf){
     const doc=await zip.read(path);
     const rows=[];
     for(const r of tags(doc,'row')){
-      const cells=[],line=Number(r.getAttribute('r'));
+      const cells=[],logical={},line=Number(r.getAttribute('r'));
       ensure(Number.isSafeInteger(line)&&line>0&&line<=1048576);
       for(const c of tags(r,'c')){
         const k=colNr(c.getAttribute('r'));
@@ -114,14 +114,19 @@ async function workbook(buf){
         const type=c.getAttribute('t'),value=tags(c,'v')[0]?.textContent??'';
         ensure(!tags(c,'f').length&&type!=='e',name+' '+c.getAttribute('r')+'　数式・エラーセルは値に変換してください。');
         let v=value;
-        if(type==='s'){
+        if(type==='b'){
+          // Never reinterpret the XLSX payload 0/1 as a number or a code.
+          // Unmapped helper columns are allowed to contain checkboxes.
+          logical[k]=c.getAttribute('r');
+          v=value==='1'||value==='true'?'TRUE':'FALSE';
+        }else if(type==='s'){
           ensure(/^\d+$/.test(value)&&Number(value)<strings.length);
           v=strings[Number(value)];
         }else if(type==='inlineStr')v=literal(c);
         ensure(v.length<=2048&&cells[k]===undefined,'長すぎる値または重複セルがあります。');
         cells[k]=v.trim();
       }
-      if(cells.some(Boolean))rows.push({line,cells});
+      if(cells.some(Boolean))rows.push({line,cells,logical});
     }
     if(rows.length)list.push({name,rows});
   }
@@ -176,11 +181,13 @@ function convert(sheets){
     if(missing.length||new Set(cols).size!==cols.length){
       errors.push(name+'　列の不足または重複　'+missing.join('、'));continue;
     }
-    for(const {line,cells} of rows){
+    for(const {line,cells,logical={}} of rows){
       if(line<=header)continue;
       const vals=cols.map(i=>cells[i]||'');
       const pos=name+' '+line+'行';
       try{
+        const flag=cols.findIndex(i=>Object.hasOwn(logical,i));
+        if(flag!==-1)throw Error(logical[cols[flag]]+'　'+fieldsForKind[flag]+' に論理値（TRUE / FALSE）は指定できません。数値または文字列を入力してください。');
         const gap=vals.findIndex(v=>!v);
         ensure(gap===-1,'未入力の項目　'+fieldsForKind[gap]);
         const [a,b,c,d,e,f,g,h]=vals;
