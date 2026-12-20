@@ -2,7 +2,7 @@
 // Only a validated, replayable journal may replace a dataset.
 const WorkshopJournal=(()=>{
   'use strict';
-  const versions=['24','23','22','21','20','19','18','17','16','15','12','11','10','09'];
+  const versions=['25','24','23','22','21','20','19','18','17','16','15','12','11','10','09'];
   const key=(seed,v=versions[0])=>'OpenFactoryAPS.v'+v+'.'+seed;
   const changed='別画面の更新があります。記録を退避し、最新版を取得してください。';
   function validate(log){

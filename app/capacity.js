@@ -7,15 +7,16 @@ function createCapacityUI({$,root,e,btn,input,select,tbl,empty,num,time,span,tex
   const defaults=()=>({shifts:[],stops:[],holidays:[],workers:[],processes:[],changes:[],overrides:[],freeze:0});
   const groups={labor:'人員最適化',calendar:'操業時間・停止',resources:'設備・資格・治工具',setup:'段取り時間',priority:'特急・固定・開始下限'};
   const button=(op,title,id='',cls='',disabled=false)=>btn('cap-'+op,title,id,cls,disabled);
+  let process='',revision=null;
   let person='',draft=null,section='calendar',focus='',compared=null;
   const row=(view,id)=>view.schedule.find(r=>r.id===id);
-  const reset=()=>{labor.reset();draft=null;compared=null;focus='';};
+  const reset=()=>{labor.reset();process='';revision=null;draft=null;compared=null;focus='';};
   const card=(title,info,form,table='')=>`<section class="card swBlock capCard"><div class="swPad"><h2>${title}</h2>
     <p>${info}</p>${canPlan()&&form?'<div class="swLine capForm">'+form+'</div>':''}</div>${table}</section>`;
   function list(key,titles,cells){
     if(!rules()[key].length)return '';
     return tbl([...titles,''],rules()[key].map((v,i)=>'<tr>'+cells(v).map(t=>'<td>'+e(t)+'</td>').join('')+
-      '<td>'+(canPlan()?button('remove','削除',key+'/'+i,'swLink'):'')+'</td></tr>').join(''));
+      '<td>'+(canPlan()?button('remove',key==='processes'&&v.revision?'共通へ戻す':'削除',key+'/'+i,'swLink'):'')+'</td></tr>').join(''));
   }
   const rules=()=>draft?.state.rules||get().state.rules||defaults();
   const lane=m=>get().lanes[m];
@@ -51,14 +52,19 @@ function createCapacityUI({$,root,e,btn,input,select,tbl,empty,num,time,span,tex
   function resources(){
     const processes=Object.keys(get().state.masters).map(k=>[k,k+'　'+get().state.masters[k].at(-1).name]);
     const machines=get().state.catalog.machines;
+    if(!get().state.masters[process]){process=processes[0]?.[0];revision=null;}
+    const specs=get().state.masters[process]||[];
+    revision??=specs.length;
+    const active=Planning.requirement(rules(),process,revision);
+    const hint=revision?MasterData.scope(active)+(active&&!active.revision?'を継承中':'')+'　保存すると第 '+revision+' 版専用になります。':'共通設定を使うすべての版に反映します。';
     return card('作業者と保有資格','資格コードを半角カンマで区切ります。氏名の代わりに作業者IDを使用します。同じIDを指定すると内容を置き換えます。',
       code('cWorker','作業者ID')+input('cSkills','資格コード（複数可）')+button('add','作業者を設定','workers'),
       list('workers',['作業者','保有資格','勤務帯','不在'],v=>[v.id,v.skills.join('、'),v.shifts?.map(t=>span(...t)).join(' ／ ')||'未設定',v.absences?.map(t=>span(...t)).join(' ／ ')||'—']))+staffing()+
-    card('工程ごとの資源','全工程版に共通です。標準設備と代替設備から完了が早い設備を選びます。「人員最適化」で区分別の人数を設定できます。未設定時は資格者1名を全時間確保します。空欄は制約なしです。',
-      processes.length?select('cProcess','工程',processes)+code('cSkill','必要資格')+code('cTool','治工具ID')+
+    card('工程ごとの資源','版専用の設定があれば、人員区分も含めて一式を優先します。空欄は制約なしです。「共通へ戻す」でその版の専用設定を解除します。',
+      processes.length?select('cProcess','工程',processes,process)+select('cRevision','適用する版',MasterData.options(specs),revision)+'<strong class="revHint">'+e(hint)+'</strong>'+code('cSkill','必要資格')+code('cTool','治工具ID')+
       `<details class="capAlts"><summary>代替設備を選ぶ</summary>${machines.map((m,i)=>flag('cAlt'+i,e(m.code+'　'+m.name))).join('')}</details>`+
       button('add','工程条件を設定','processes'):'',
-      processes.length?list('processes',['工程','代替設備','資格','治工具'],v=>[v.code,v.alternatives.map(lane).join('、')||'—',v.skill||'—',v.tool||'—']):empty('工程を登録すると設定できます。'));
+      processes.length?list('processes',['工程','代替設備','資格','治工具'],v=>[v.code+(v.revision?' v'+v.revision:' 共通'),v.alternatives.map(lane).join('、')||'—',v.skill||'—',v.tool||'—']):empty('工程を登録すると設定できます。'));
   }
   function setup(){
     return card('設備別の段取り時間','品種コードの既定値は工程コードです。「特急・固定・開始下限」で作業別に品種を指定できます。逆順は別に登録します。初回、同一品種、未登録の組は0分です。',
@@ -96,6 +102,13 @@ function createCapacityUI({$,root,e,btn,input,select,tbl,empty,num,time,span,tex
   }
   function preview(){
     if(!draft)return '';
+    const affected=MasterData.impacts(get().state,draft.state.rules);
+    const scope=affected.length?'<div class="swPad revImpact"><h3>条件を変更する工程版　'+affected.length+' 件</h3>'+
+      tbl(['工程版','保存済み','変更案','参照する経路・BOM','対象の未着手作業','発行時条件を固定（対象外）'],affected.map(a=>{
+        const label=p=>e(MasterData.scope(p)+'　'+MasterData.describe(p,get().lanes));
+        return `<tr><td>${e(a.code)} v${a.rev}</td><td>${label(a.before)}</td><td>${label(a.after)}</td>
+          <td>${e(a.routes.map(r=>r.code+' v'+r.revision).join('、')||'—')}</td><td>${e(a.pending.map(w=>w.order?w.order+' ／ '+w.id:w.id).join('、')||'—')}</td><td>${e(a.frozen.map(w=>w.id).join('、')||'—')}</td></tr>`;
+      }).join(''))+'<p>発行時の条件を固定していない未着手作業が対象です。他の作業も設備の空きや前工程の変更で時刻が動く場合があります。</p></div>':'';
     const changes=draft.schedule.filter(r=>{
       const old=row(get(),r.id);
       return JSON.stringify(r.team)!==JSON.stringify(old.team)||['lane','a','b','setup','worker','tool','locked','family','reason'].some(k=>r[k]!==old[k]);
@@ -103,7 +116,7 @@ function createCapacityUI({$,root,e,btn,input,select,tbl,empty,num,time,span,tex
     const show=r=>e(r.reason||[lane(r.lane),span(r.a,r.b),r.family,r.setup?'段取'+r.setup+'分':'',Gantt.label(r),r.tool,r.locked?'固定':''].filter(Boolean).join('　'));
     return `<div class="card swBlock capPreview"><div class="swBetween swPad"><h2>試算中　変更 ${changes.length} 件</h2>
        <div class="swLine">${button('discard','試算を破棄')}${button('apply','条件を保存して再計算','','primary')}</div></div>
-       ${metrics([['保存済み',get()],['変更案',draft]])}
+       ${scope}${metrics([['保存済み',get()],['変更案',draft]])}
        ${changes.length?`<details class="swPad"><summary>変更される作業を見る</summary>${tbl(['作業','保存済み','変更案'],changes.map(r=>`<tr><td>${e(r.id)}</td><td>${show(row(get(),r.id))}</td><td>${show(r)}</td></tr>`).join(''))}</details>`:''}</div>`;
   }
   function view(){
@@ -147,7 +160,7 @@ function createCapacityUI({$,root,e,btn,input,select,tbl,empty,num,time,span,tex
       }
       case 'processes':{
         const alternatives=get().lanes.map((_,i)=>i).filter(i=>$('cAlt'+i).checked);
-        set({crew:v.processes.find(p=>p.code===text('cProcess'))?.crew,code:text('cProcess'),alternatives,skill:text('cSkill')||null,tool:text('cTool')||null},x=>x.code===text('cProcess'));break;
+        Object.assign(Planning.editRequirement(v,text('cProcess'),+text('cRevision')),{alternatives,skill:text('cSkill')||null,tool:text('cTool')||null});break;
       }
       case 'overrides':{
         focus=text('cJob');
@@ -186,14 +199,18 @@ function createCapacityUI({$,root,e,btn,input,select,tbl,empty,num,time,span,tex
     if(el.id.startsWith('cWf'))return labor.change(el);
     if(el.id==='cPerson'){person=el.value;render();}
     if(el.id==='cJob'){focus=el.value;render();}
-    if(el.id==='cProcess'){
-      const v=rules().processes.find(p=>p.code===el.value);
+    if(el.id==='cProcess'){process=el.value;revision=null;render();}
+    if(el.id==='cRevision'){revision=+el.value;render();}
+  }
+  function syncProcess(){
+    if($('cProcess')){
+      const v=Planning.requirement(rules(),process,revision);
       $('cTool').value=v?.tool||'';$('cSkill').value=v?.skill||'';
       get().lanes.forEach((_,i)=>$('cAlt'+i).checked=!!v?.alternatives.includes(i));
     }
   }
-  return {view,reset,action,change,showLabor:id=>{section='labor';labor.show(id);},staged:()=>!!draft,
+  return {view,reset,action,change,showProcess:(key,n)=>{section='resources';process=key;revision=n;},showLabor:id=>{section='labor';labor.show(id);},staged:()=>!!draft,
     comparison:()=>compared?card('未着手作業の比較','同じ履歴を4方式で再計算しています。未割付は遅れの集計から除外します。','',''+metrics(compared,true)):'',
     compareButton:()=>button('compare',compared?'比較を閉じる':'4案を比較'),
-    afterRender:()=>{if($('cProcess'))change($('cProcess'));}};
+    afterRender:syncProcess};
 }

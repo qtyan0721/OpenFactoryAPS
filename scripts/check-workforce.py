@@ -21,7 +21,7 @@ def test(page, width):
         page.locator('#workshop '+where).first.click()
 
     def journal():
-        return page.evaluate("JSON.parse(localStorage.getItem('OpenFactoryAPS.v24.workforce')||'[]')")
+        return page.evaluate("JSON.parse(localStorage.getItem('OpenFactoryAPS.v25.workforce')||'[]')")
 
     def inspect(name):
         assert page.evaluate('document.documentElement.scrollWidth<=innerWidth'), name

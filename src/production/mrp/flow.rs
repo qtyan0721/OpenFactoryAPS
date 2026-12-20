@@ -579,6 +579,7 @@ impl State {
                     keys.push((id.clone(), step.key.clone(), slots));
                     p.work.push(Work {
                         order: Some(id.clone()),
+                        frozen_condition: None,
                         id: job,
                         ticket: id.clone(),
                         revision: step.revision,

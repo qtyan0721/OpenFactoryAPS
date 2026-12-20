@@ -58,9 +58,9 @@ function createLaborPanel({$,e,card,select,flag,code,day,input,button,tbl,empty,
   const n=(id,label,value,min,max)=>input('cWf'+id,label,value,'number',`step="1" min="${min}" max="${max}"`);
   const read=id=>num($('cWf'+id));
   const act=(op,title,key='',style='')=>button('wf-'+op,title,key,style);
-  let tab='cost',comparison=[],person='',process='',tested=null,exchange=[];
+  let tab='cost',comparison=[],person='',process='',processRev=null,tested=null,exchange=[];
   const resetResults=()=>{comparison=[];tested=null;exchange=[];};
-  function reset(){resetResults();person=process='';}
+  function reset(){resetResults();person=process='';processRev=null;}
   const current=()=>rules().workers.find(w=>w.id===person)||rules().workers[0];
   const chooseWorker=()=>select('cWfWorker','作業者',rules().workers.map(w=>[w.id,w.id]),current().id);
   const help='人件費は作業に割り付けた時間分の見積です。同時監視の重複時間は1回だけ数えます。';
@@ -97,20 +97,23 @@ function createLaborPanel({$,e,card,select,flag,code,day,input,button,tbl,empty,
   function phases(){
     const v=rules(),masters=get().state.masters,keys=Object.keys(masters);
     if(!keys.length)return empty('工程マスタを先に登録してください。');
-    const key=keys.includes(process)?process:keys[0],p=v.processes.find(p=>p.code===key),c=p?.crew;
+    const key=keys.includes(process)?process:keys[0],rev=processRev??masters[key].length;
+    const p=Planning.requirement(v,key,rev),c=p?.crew;
     const titles=['段取り','加工','取出し'];
     const controls=select('cWfProcess','工程',keys.map(k=>[k,k+'　'+masters[k].at(-1).name]),key)
+      +select('cWfRevision','適用する版',MasterData.options(masters[key]),rev)
+      +'<strong class="revHint">'+e(rev?MasterData.scope(p)+'　試算時に第 '+rev+' 版専用に設定します。':'共通設定を使う全版が対象です。')+e('　工程の資格 '+(p?.skill||'なし'))+'</strong>'
       +titles.map((title,k)=>`<div class="wfPart">${n('Num'+k,title+'（人）',c?.counts[k]??(k===1&&p?.skill?1:0),0,8)}
-        ${code('cWfSkill'+k,'必要資格',c?.skills[k]||p?.skill||'')}
-        ${k===1?`<small>標準 ${masters[key].at(-1).minutes} 分</small>`:n('Time'+k,k===0?'投入・準備（分）':'取出し（分）',k===0?c?.load||0:c?.unload||0,0,720)}</div>`).join('')
-      +flag('cWfMonitor','加工中は多台監視',c?.monitor)+flag('cWfRotate','加工中に交替可',c?.handover)
+        ${code('cWfSkill'+k,'必要資格',c?.skills[k]||'')}${n('Min'+k,'最低能率（%）',c?.min_efficiency?.[k]||0,0,400)}
+        ${k===1?`<small>${rev?'標準 '+masters[key][rev-1].minutes+' 分':'標準時間は版別'}</small>`:n('Time'+k,k===0?'投入・準備（分）':'取出し（分）',k===0?c?.load||0:c?.unload||0,0,720)}</div>`).join('')
+      +flag('cWfFixed','能率で加工時間を変えない',c?.fixed_time)+flag('cWfMonitor','加工中は多台監視',c?.monitor)+flag('cWfRotate','加工中に交替可',c?.handover)
       +act('crew','工程を試算','','primary')+(c?act('clear','区分設定を解除',key):'');
     const rows=v.processes.filter(p=>p.crew).map(p=>{
       const c=p.crew;
-      return `<tr><td>${act('process',p.code,p.code,'swLink')}　${e(masters[p.code].at(-1).name)}</td>${c.counts.map((n,i)=>`<td>${n?n+'人 ・ '+e(c.skills[i]||p.skill):'無人'}　${i===1?'':(i===0?c.load:c.unload)+'分'}</td>`).join('')}
-      <td>${[c.monitor?'多台監視':'',c.handover?'引継ぎ可':''].filter(Boolean).join(' ／ ')||'交替なし'}</td></tr>`;
+      return `<tr><td>${act('process',p.code+(p.revision?' v'+p.revision:' 共通'),p.code+(p.revision?'/'+p.revision:''),'swLink')}　${e(p.revision?masters[p.code][p.revision-1].name:'')}</td>${c.counts.map((n,i)=>`<td>${n?n+'人 ・ '+e(c.skills[i]||p.skill)+(c.min_efficiency?.[i]?' ≥'+c.min_efficiency[i]+'%':''):'無人'}　${i===1?'':(i===0?c.load:c.unload)+'分'}</td>`).join('')}
+      <td>${[c.fixed_time?'時間固定':'',c.monitor?'多台監視':'',c.handover?'引継ぎ可':''].filter(Boolean).join(' ／ ')||'交替なし'}</td></tr>`;
     });
-    return card('工程別の人員設定','投入・準備は品種切替の段取りに加算します。0人の区分も設備を占有します。人数を指定する場合は資格を入力してください。',controls,
+    return card('工程別の人員設定','投入・準備は品種切替の段取りに加算します。0人の区分も設備を占有します。資格の空欄は工程の資格を使います。最低能率は0で制限なし、25～400%で下限を指定します。',controls,
       rows.length?tbl(['工程','段取り','加工','取出し','作業条件'],rows.join('')):empty('区分未設定の工程は従来の工程条件を使用します。'));
   }
   function shifts(){
@@ -149,7 +152,8 @@ function createLaborPanel({$,e,card,select,flag,code,day,input,button,tbl,empty,
       $('swContent').querySelector('[data-op="cap-wf-swap"]').closest('section').querySelector('.swScroll')?.remove();
     }
     if(el.id==='cWfWorker'){person=el.value;render();}
-    if(el.id==='cWfProcess'){process=el.value;render();}
+    if(el.id==='cWfProcess'){process=el.value;processRev=null;render();}
+    if(el.id==='cWfRevision'){processRev=+el.value;render();}
   }
   // Only the ordinary shift changes hands. The complete Rust replay checks
   // extra hours, qualifications, existing reservations and coverage per phase.
@@ -205,7 +209,7 @@ function createLaborPanel({$,e,card,select,flag,code,day,input,button,tbl,empty,
   function action(op,id){
     if(op==='panel'){tab=id;return render();}
     if(op==='edit'){person=id;return render();}
-    if(op==='process'){process=id;return render();}
+    if(op==='process'){const [key,rev]=id.split('/');process=key;processRev=Number(rev||0);return render();}
     if(!canPlan())throw Error('計画担当の権限が必要です。');
     const v=structuredClone(rules());
     v.labor??={...defaults};
@@ -231,14 +235,16 @@ function createLaborPanel({$,e,card,select,flag,code,day,input,button,tbl,empty,
         Object.assign(profile(),{wage:read('Wage'),parallel:read('Limit'),support:$('cWfHelper').checked,
           efficiency:Object.fromEntries(w.skills.map((k,i)=>[k,read('Rate'+i)]))});break;
       }
-      case 'clear':delete v.processes.find(p=>p.code===id).crew;break;
+      case 'clear':delete Planning.editRequirement(v,id,+text('cWfRevision')).crew;break;
       case 'crew':{
         process=text('cWfProcess');
-        let p=v.processes.find(p=>p.code===process);
-        if(!p){p={code:process,alternatives:[]};v.processes.push(p);}
+        processRev=+text('cWfRevision');
+        const p=Planning.editRequirement(v,process,processRev);
         const counts=[0,1,2].map(i=>read('Num'+i)),skills=counts.map((_,i)=>text('cWfSkill'+i)||null);
-        if(counts.some((n,i)=>n&&!skills[i]))throw Error('人数を指定した区分に必要資格を入力してください。');
-        p.crew={load:read('Time0'),unload:read('Time2'),counts,skills,monitor:$('cWfMonitor').checked,handover:$('cWfRotate').checked};
+        if(counts.some((n,i)=>n&&!skills[i]&&!p.skill))throw Error('人数を指定した区分に必要資格を入力してください。');
+        const min=counts.map((n,k)=>read('Min'+k));
+        if(min.some((v,k)=>v&&(!counts[k]||v<25||v>400)))throw Error('最低能率は有人区分で25～400%、制限なし・無人は0にしてください。');
+        p.crew={min_efficiency:min,fixed_time:$('cWfFixed').checked,load:read('Time0'),unload:read('Time2'),counts,skills,monitor:$('cWfMonitor').checked,handover:$('cWfRotate').checked};
         break;
       }
       case 'shift':{
