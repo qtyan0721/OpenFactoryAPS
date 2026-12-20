@@ -470,6 +470,7 @@ async function action(b){
     if(!confirm('未保存の計画条件を破棄して移動しますか？'))return;
     capacityUI.reset();render();
   }
+  if(op.startsWith('tr-fab-'))announce('');
   if(op.startsWith('tr-'))return trackingUI.action(op.slice(3),id);
   if(op.startsWith('fr-'))return runUI.action(op.slice(3),id);
   if(op.startsWith('cat-'))return catalogUI.action(op.slice(4),id,b);
