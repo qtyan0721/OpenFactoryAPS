@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from .core import execute
 
 Method = Literal["base", "ga", "sa", "mix"]
-Seed = Literal["demo", "ready", "blank", "line", "service", "cutting", "cutcost", "mrp", "delivery", "dispatch", "staff", "workforce"]
+Seed = Literal["demo", "ready", "blank", "line", "service", "cutting", "cutcost", "mrp", "delivery", "dispatch", "staff", "workforce", "revisions"]
 PATH = "/api/v1/workshops/{name}"
 OPERATIONS = {"mrp_receive", "start", "forecast", "finish", "receive", "start_run", "forecast_run", "finish_run"}
 PLANNING = {"undo_plan", "redo_plan", "mrp_delivery", "mrp_time", "mrp_rebind", "mrp_plan", "mrp_supply", "mrp_cancel", "mrp_reschedule", "cut_plan", "cancel_cuts", "wire_order", "register_coil", "unit_rule", "unit_order", "plan", "cancel", "revise", "master", "rules", "furnace_recipe", "load_run", "unload_run"}

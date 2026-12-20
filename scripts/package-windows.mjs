@@ -16,6 +16,11 @@ const files={
   [binary]:'target/release/'+binary,
   'OpenFactoryAPS.html':'dist/board.html',
   'gantt.md':'docs/gantt.md',
+  'examples/revisions.json':'examples/revisions.json',
+  'revisions.md':'docs/revisions.md',
+  'design-review-v0.25.md':'docs/design-review-v0.25.md',
+  'revisions-bom.png':'docs/revisions-bom.png',
+  'revisions-impact.png':'docs/revisions-impact.png',
   'examples/workforce.json':'examples/workforce.json',
   'roadmap.md':'docs/roadmap.md',
   'CHANGELOG.md':'CHANGELOG.md',
@@ -80,6 +85,15 @@ for(const [name,expected] of [['delivery',[60,105,130]],['delivery-delay',[-90,-
   assert.deepEqual(['H101','H102','H103'].map(id=>impact.orders[id].margin),expected);
   assert.equal(impact.operations.length,9);
 }
+const mixed=spawnSync(resolve(dir,binary),['examples/revisions.json'],{cwd:dir,encoding:'utf8'});
+assert.equal(mixed.status,0,mixed.stderr);
+const revisions=JSON.parse(mixed.stdout);
+for(const [id,worker,tool] of [['OLD-1-A','A','J1'],['NEW-1-A','B','J2']]){
+  const op=revisions.schedule.find(r=>r.id===id);
+  assert.deepEqual([op.worker,op.tool],[worker,tool]);
+}
+assert.deepEqual(revisions.state.catalog.routes.HAR.map(d=>d.bom.T.qty),[2,3]);
+assert.equal(revisions.state.catalog.issued_conditions.NEW.A.requirement.revision,2);
 const workforce=spawnSync(resolve(dir,binary),['examples/workforce.json'],{cwd:dir,encoding:'utf8'});
 assert.equal(workforce.status,0,workforce.stderr);
 const crew=JSON.parse(workforce.stdout);
@@ -194,4 +208,4 @@ writeFileSync(resolve(dir,'BUILD.txt'),'OpenFactoryAPS\nhttps://github.com/qtyan
 const sums=[...Object.keys(files),'BUILD.txt'].sort().map(name=>
   createHash('sha256').update(readFileSync(resolve(dir,name))).digest('hex')+'  '+name);
 writeFileSync(resolve(dir,'SHA256SUMS.txt'),sums.join('\n')+'\n');
-console.log('Validated all nineteen bundled examples on',process.platform,process.arch);
+console.log('Validated all twenty bundled examples on',process.platform,process.arch);

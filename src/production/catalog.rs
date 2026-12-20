@@ -62,6 +62,24 @@ pub(super) struct Route {
 pub(super) struct Definition {
     pub(super) route: Route,
     pub(super) bom: BTreeMap<String, Port>,
+    // Quantity per set at each input, before aggregating shared raw slots.
+    // Intermediate lots stay visible but never create additional purchase demand.
+    inputs: Vec<BomInput>,
+}
+
+#[derive(Debug, Serialize, Clone)]
+struct BomInput {
+    step: String,
+    input: usize,
+    source: String,
+    material: Port,
+}
+
+#[derive(Debug, Serialize, Clone)]
+struct IssuedCondition {
+    code: String,
+    revision: usize,
+    requirement: Option<capacity::Requirement>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -83,6 +101,8 @@ pub(super) struct Order {
     pub(super) not_before: u64,
     pub(super) due: u64,
     pub(super) lots: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    lock_conditions: bool,
 }
 
 #[derive(Debug, Deserialize, Default)]
@@ -101,6 +121,9 @@ pub(super) struct Catalog {
     pub(super) machines: Vec<Machine>,
     pub(super) routes: BTreeMap<String, Vec<Definition>>,
     pub(super) orders: BTreeMap<String, Order>,
+    // The original order survives cancellation or a later change to a job.
+    // One copy per step, independent of the number of manufactured sets.
+    issued_conditions: BTreeMap<String, BTreeMap<String, IssuedCondition>>,
 }
 impl Default for Catalog {
     fn default() -> Self {
@@ -108,6 +131,7 @@ impl Default for Catalog {
             items: BTreeMap::new(),
             routes: BTreeMap::new(),
             orders: BTreeMap::new(),
+            issued_conditions: BTreeMap::new(),
             // Keep v0.9 lane numbers stable, including when replaying old journals.
             machines: LANES
                 .iter()
@@ -256,7 +280,11 @@ impl State {
             return Ok(false);
         }
         check(r.revision == previous + 1, "工程版は1から連番で指定します")?;
-        self.apply(Command::Master { previous, spec })?;
+        self.apply(Command::Master {
+            previous,
+            spec,
+            copy_conditions_from: None,
+        })?;
         Ok(true)
     }
     fn compile_route(&self, mut route: Route) -> Result<Definition> {
@@ -384,7 +412,18 @@ impl State {
                 _ => {}
             }
         }
-        Ok(Definition { route, bom })
+        let mut inputs = Vec::new();
+        for s in &route.steps {
+            for (i, (source, material)) in s.sources.iter().zip(&specs[&s.key].inputs).enumerate() {
+                inputs.push(BomInput {
+                    step: s.key.clone(),
+                    input: i + 1,
+                    source: source.clone(),
+                    material: material.clone(),
+                });
+            }
+        }
+        Ok(Definition { route, bom, inputs })
     }
     fn register_route(&mut self, r: Route) -> Result<bool> {
         let definition = self.compile_route(r)?;
@@ -507,11 +546,40 @@ impl State {
                     not_before: Some(o.not_before),
                 })
                 .map_err(|e| fail(&work_id, &e))?;
-                self.work.last_mut().unwrap().order = Some(o.id.clone());
+                let work = self.work.last_mut().unwrap();
+                work.order = Some(o.id.clone());
+                if o.lock_conditions {
+                    let rules = self
+                        .rules
+                        .as_ref()
+                        .ok_or("発行時の条件を固定するには、先に計画条件を設定してください")?;
+                    work.frozen_condition = Some(rules.capture(&s.code, s.revision));
+                }
                 changes.jobs.push(work_id);
             }
         }
         self.mrp.firm(&o.id, &o.route, o.revision, o.sets, o.due)?;
+        let issued = d
+            .route
+            .steps
+            .iter()
+            .map(|s| {
+                let requirement = self
+                    .rules
+                    .as_ref()
+                    .and_then(|r| r.resolve(&s.code, s.revision))
+                    .cloned();
+                (
+                    s.key.clone(),
+                    IssuedCondition {
+                        code: s.code.clone(),
+                        revision: s.revision,
+                        requirement,
+                    },
+                )
+            })
+            .collect();
+        self.catalog.issued_conditions.insert(o.id.clone(), issued);
         self.catalog.orders.insert(o.id.clone(), o);
         Ok(true)
     }

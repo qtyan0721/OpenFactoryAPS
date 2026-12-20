@@ -126,7 +126,7 @@ async function save(command,msg,after=()=>{}){
   load(value);after();render();
   announce(msg+(!token&&pendingLocal.has(seed)?'　未保存です。保存・接続から記録を退避してください。':''),!token&&pendingLocal.has(seed));
 }
-const seeds={dispatch:'納期回復・8製番サンプル',staff:'人員配置・勤務帯サンプル',workforce:'人員最適化・交替勤務サンプル',demo:'実績入りサンプル',ready:'着手前サンプル',line:'線材・組立サンプル',service:'組立・修理サンプル',cutting:'取り合わせサンプル',cutcost:'費用・複数切断機サンプル',mrp:'材料所要量サンプル',delivery:'入荷遅れ・納期サンプル',blank:'新規データ'};
+const seeds={dispatch:'納期回復・8製番サンプル',staff:'人員配置・勤務帯サンプル',workforce:'人員最適化・交替勤務サンプル',revisions:'新旧製品の併産・BOM改訂サンプル',demo:'実績入りサンプル',ready:'着手前サンプル',line:'線材・組立サンプル',service:'組立・修理サンプル',cutting:'取り合わせサンプル',cutcost:'費用・複数切断機サンプル',mrp:'材料所要量サンプル',delivery:'入荷遅れ・納期サンプル',blank:'新規データ'};
 const datasetSelector=()=>`<select id="swSeed" aria-label="対象データ">${options(Object.entries(seeds),seed)}</select>`;
 const importField='<label class="swFile">記録を読込<input id="swImport" type="file" accept=".json" hidden></label>';
 function recovery(reason){
@@ -248,18 +248,28 @@ function wireField(kind,value){
   if(kind==='process')options.push(['reverse','逆巻き・出力方向を反転']);
   return select('swWire','線材の扱い',options,value??'')+'<p>補正・逆巻きは元巻登録した mm 材で使用できます。</p>';
 }
+function masterUsage(code,n){
+  const p=Planning.requirement(state.rules,code,n),used=MasterData.usage(state,code,n);
+  const links=used.routes.map(r=>btn('master-route',r.code+' v'+r.revision+'　'+r.name,r.code+'/'+r.revision,'swLink')).join('');
+  return `<div class="swHint masterInfo">
+    <div class="swBetween"><b>${e(code)} v${n}　${MasterData.scope(p)}${p&&!p.revision?'を継承中':''}</b>
+      ${canPlan()?btn('master-resources','この版の条件を編集',code+'/'+n):''}</div>
+    <p>${e(MasterData.describe(p,lanes))}</p>
+    <div class="swLine">未着手 ${used.pending.length} 件　発行時条件を固定 ${used.frozen.length} 件　参照する経路・BOM　${links||'なし'}</div></div>`;
+}
 function masterView(){
   const list=masterList(),versions=state.masters[masterCode]||[];
   const fresh=mode==='new'||mode==='clone'||!versions.length;
   const n=version||versions.length;
   const spec=mode==='new'||!versions.length?{code:'',name:'',kind:'process',lane:7,minutes:30,inputs:[undefined],outputs:[undefined]}:versions[n-1];
-  return `<div class="swHeading"><div><h1>工程マスタ</h1><p>工程の条件は版ごとに保持します。改訂後も既存の作業は登録済みの版で進みます。</p></div>
+  return `<div class="swHeading"><div><h1>工程マスタ</h1><p>改訂後も既存の作業と経路は元の版で進みます。新製品に使うときは経路・BOMでも新版を指定します。</p></div>
     ${btn('newMaster','＋ 工程登録','','primary',!canPlan())}</div>
     <div class="swWorkspace"><section class="card swList"><h2>登録工程　${list.length}</h2>
     ${list.map(code=>{const vs=state.masters[code],m=vs.at(-1);
       return `<button data-op="master" data-id="${code}" class="${!fresh&&code===masterCode?'sel':''}">${e(m.name)}<small>${code}　v${vs.length}　／　${kinds[m.kind]}　${m.minutes}分</small></button>`;}).join('')}</section>
     <section class="card swPad"><div class="swBetween"><h2>${fresh?'新しい工程':e(spec.name)}</h2>
     ${fresh?'':`<div class="swLine">${select('swVersion','参照する版',versions.map((m,i)=>[i+1,'第 '+(i+1)+' 版']),n)}${btn('clone','複製','','',!canPlan())}</div>`}</div>
+    ${fresh?'':masterUsage(masterCode,n)}
     <fieldset ${canPlan()?'':'disabled'}>
     <div class="swFields">${input('swCode','工程コード',fresh?'':spec.code,'text',fresh?'maxlength="32"':'readonly')}
     ${input('swName','工程名',spec.name,'text','maxlength="48"')}${select('swKind','工程種別',Object.entries(kinds),spec.kind)}
@@ -269,6 +279,8 @@ function masterView(){
     <p id="swRule" class="swHint">${rules[spec.kind]}</p>
     <div class="swPorts">${portEditor('swIn','投入品目',spec.inputs)}${portEditor('swOut','出力品目',spec.outputs)}</div>
     <p>${codeHelp}　数量は正の整数です。標準時間は1作業当たりの分数です。</p>
+    ${fresh?'':`<label class="revCopy"><input type="checkbox" id="swCopyConditions" ${Planning.requirement(state.rules,masterCode,n)?'checked':''}> 第 ${n} 版の条件を新版にコピーする</label>
+      <p>資格・治工具・代替設備・区分別人員だけを変える場合も選択できます。${state.rules?'オフの場合、新版には共通設定を使います。':'計画条件は未登録です。登録後に新版の条件を設定できます。'}</p>`}
     <div class="swLine swBlock">${btn('saveMaster','第 '+(fresh?1:versions.length+1)+' 版を登録','','primary')}
     ${fresh?'':btn('useMaster','この版で作業を追加',spec.code)}</div></fieldset></section></div>`;
 }
@@ -509,6 +521,13 @@ async function action(b,ev){
         return save({type:'issue',method,snapshot:{version:Object.keys(state.runs).length?'workshop-12':'workshop-11',slots}},'未着手作業の基準計画を確定しました。');
       }
       return;
+    case 'master-resources':{
+      const [code,n]=id.split('/');capacityUI.showProcess(code,+n);openPage('capacity');
+      return $('cProcess')?.scrollIntoView({block:'center'});
+    }
+    case 'master-route':{
+      const [code,n]=id.split('/');catalogUI.choose(code,+n);return openPage('routes');
+    }
     case 'master':masterCode=id;version=0;mode='edit';return render();
     case 'newMaster':mode='new';return render();
     case 'clone':mode='clone';return render();
@@ -522,7 +541,7 @@ async function action(b,ev){
       const spec={code,name:text('swName'),kind:text('swKind'),lane:num($('swLane')),minutes:num($('swDuration')),inputs:readPorts('swIn'),outputs:readPorts('swOut')};
       if($('swWire')?.value)spec.wire=text('swWire');
       if(spec.kind==='split'&&num($('swKerf')))spec.kerf=num($('swKerf'));
-      return save({type:'master',previous,spec},code+' の第 '+(previous+1)+' 版を登録しました。既存作業の版はそのままです。',()=>{masterCode=code;mode='edit';version=0;});
+      return save({type:'master',previous,spec,...($('swCopyConditions')?.checked?{copy_conditions_from:num($('swVersion'))}:{})},code+' の第 '+(previous+1)+' 版を登録しました。既存作業の版はそのままです。',()=>{masterCode=code;mode='edit';version=0;});
     }
     case 'back':mode='edit';return render();
     case 'useMaster':case 'addWork':
@@ -706,7 +725,7 @@ root.addEventListener('click',event=>{
 root.addEventListener('change',ev=>{
   if(ev.target.tagName==='SELECT'||['swInclude','swImport','catFile'].includes(ev.target.id))run(()=>change(ev.target));
 });
-root.innerHTML=`<div class="swTop"><div class="brand">${document.querySelector('.brand svg').outerHTML} OpenFactoryAPS <small>0.24.1</small></div><div id="swTools"></div></div>
+root.innerHTML=`<div class="swTop"><div class="brand">${document.querySelector('.brand svg').outerHTML} OpenFactoryAPS <small>0.25.0</small></div><div id="swTools"></div></div>
   <nav id="swNav"></nav><datalist id="catNames"></datalist><div class="swMain"><section id="swSettings" class="card swPad" hidden></section>
   <div id="swMessage" role="status" hidden></div><div id="swContent"></div></div>`;
 $('legacy').hidden=true;root.hidden=false;$('returnShop').hidden=false;
