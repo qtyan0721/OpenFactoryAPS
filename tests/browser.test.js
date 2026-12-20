@@ -28,7 +28,7 @@ async function exercise(){
     await settle();
   };
   window.confirm=()=>true;
-  const read=()=>JSON.parse(localStorage.getItem('OpenFactoryAPS.v18.line')||'[]');
+  const read=()=>JSON.parse(localStorage.getItem('OpenFactoryAPS.v19.line')||'[]');
   const op=s=>'tr-fab-'+s;
   await settle();
   await fill('swSeed','line');
@@ -156,6 +156,20 @@ async function exercise(){
   check(!!$('#nxLots [data-lot="NEST1-01-3"]'),'remnant available');
   await click('nest-cancel','NEST1');
   check($('#swContent').innerText.includes('取消分あり'),'unstarted job only');
+  await fill('swSeed','cutcost');
+  await click('nest-compare');
+  check($('.ncLedger').innerText.includes('6,390.25 円'),'priced cutting breakdown');
+  check(document.querySelectorAll('.ncLane').length===2,'parallel lanes');
+  await click('nest-pick','3');
+  check($('.ncLedger').innerText.includes('6,490.25 円'),'single cutter cost');
+  await fill('nxCredit','101');
+  check(!$('.ncLedger'),'changed price clears quote');
+  await click('nest-compare',null,true);
+  await fill('nxCredit','85');
+  await click('nest-compare');
+  await click('nest-apply');
+  check($('.ncHistory').innerText.includes('6,390.25 円'),'retained estimate');
+  check(document.documentElement.scrollWidth<=window.innerWidth,'cost layout must fit');
 }
 
 test('wire processing, partial repair, grading and component tracing and cutting plans in Chrome',{

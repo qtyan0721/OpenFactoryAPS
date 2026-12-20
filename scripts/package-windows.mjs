@@ -19,6 +19,8 @@ const files={
   'OpenFactoryAPS_v0.10_import.xlsx':'examples/import.xlsx',
   'examples/cutting-stock.json':'examples/cutting-stock.json',
   'examples/cutting.json':'examples/cutting.json',
+  'examples/cutting-cost.json':'examples/cutting-cost.json',
+  'cut-cost.md':'docs/cut-cost.md',
   'cutting.md':'docs/cutting.md',
   'design-review-v0.18.md':'docs/design-review-v0.18.md',
   'examples/wire.json':'examples/wire.json',
@@ -89,6 +91,18 @@ const planned=JSON.parse(register.stdout).state;
 assert.equal(planned.lots['R-04'].reserved,960);
 assert.equal(planned.lots['R-04'].consumed,0);
 assert.equal(planned.cutting.outputs['NEST1-01-2'].ticket,'A-101');
+const costs=spawnSync(resolve(dir,binary),['examples/cutting-cost.json'],{cwd:dir,encoding:'utf8'});
+assert.equal(costs.status,0,costs.stderr);
+const priced=JSON.parse(costs.stdout).cutting.choices;
+assert.deepEqual(priced.map(t=>t.plan.estimate.total),[6390250,6904000,6601750,6490250]);
+assert.deepEqual(priced[0].plan.slots,[[0,26,2],[0,14,8]]);
+const confirmed=spawnSync(resolve(dir,binary),[],{cwd:dir,encoding:'utf8',
+  input:JSON.stringify({schema:'aps.workshop.v1',seed:'cutcost',method:'base',
+    events:[{type:'cut_plan',plan:priced[0].plan}]})});
+assert.equal(confirmed.status,0,confirmed.stderr);
+const parallel=JSON.parse(confirmed.stdout);
+assert.deepEqual(parallel.schedule.map(r=>[r.a,r.b,r.lane]),priced[0].plan.slots);
+assert.deepEqual(parallel.state.cutting.batches.COST1.estimate,priced[0].plan.estimate);
 const wire=spawnSync(resolve(dir,binary),['examples/wire.json'],{cwd:dir,encoding:'utf8'});
 assert.equal(wire.status,0,wire.stderr);
 const cut=JSON.parse(wire.stdout).state.tracking;
@@ -124,4 +138,4 @@ writeFileSync(resolve(dir,'BUILD.txt'),'OpenFactoryAPS\nhttps://github.com/qtyan
 const sums=[...Object.keys(files),'BUILD.txt'].sort().map(name=>
   createHash('sha256').update(readFileSync(resolve(dir,name))).digest('hex')+'  '+name);
 writeFileSync(resolve(dir,'SHA256SUMS.txt'),sums.join('\n')+'\n');
-console.log('Validated all twelve bundled examples on',process.platform,process.arch);
+console.log('Validated all thirteen bundled examples on',process.platform,process.arch);

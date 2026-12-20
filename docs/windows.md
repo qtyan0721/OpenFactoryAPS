@@ -1,5 +1,11 @@
 # OpenFactoryAPS for Windows x64
 
+## v0.19 の費用比較を試す
+
+ZIP を新しいフォルダーに展開し、`OpenFactoryAPS.html` を Edge または Chrome で開く。右上で「費用・複数切断機サンプル」を選び、「取り合わせを比較」を押す。費用最小の2台案は6,390.25円、基準機だけの案は6,490.25円。「全注文が納期内で、既存作業の遅れが増えない案に絞る」に切り替えて再計算すると、基準機だけの案は6,767.50円に変わる。
+
+[費用と設備の設定手順](cut-cost.md) を参照。単価と設備時間は例。旧版を利用中の場合は「保存・接続」から記録を退避し、新版の同じ初期データで読み込む。共有版はサーバー側も同時に更新する。
+
 ## v0.18 の線材取り合わせを試す
 
 ZIP を新しいフォルダーに展開し、`OpenFactoryAPS.html` を Edge または Chrome で開く。単体版には Python のインストールやネットワーク接続は不要。右上の「取り合わせサンプル」で「取り合わせを比較」を選ぶ。3案から総合を選ぶと、ロス70 mm、納期遅れ2分となる。保管残材を除いた実質歩留まりは96.92%。換算値を変えて再計算するか、「この案を一括登録」で2巻を予約して実績を登録できる。
@@ -41,6 +47,7 @@ ZIP を新しいフォルダーに展開し、`OpenFactoryAPS.html` を Edge ま
 コマンドライン用の `schedule-core.exe` を同梱する。HTML の閲覧だけなら実行する必要はない。PowerShell を展開したフォルダーで開いて実行する。
 
 ```powershell
+.\schedule-core.exe examples\cutting-cost.json
 .\schedule-core.exe examples\cutting-stock.json
 .\schedule-core.exe examples\cutting.json
 .\schedule-core.exe examples\wire.json
@@ -55,7 +62,7 @@ ZIP を新しいフォルダーに展開し、`OpenFactoryAPS.html` を Edge ま
 .\schedule-core.exe examples\tiny.json
 ```
 
-成功時は JSON を返す。cutting-stock は4巻を登録し、cutting は `cutting.choices` に総合・材料優先・納期優先の3案を返す。service は P1 の基板が EXT:PCB-0742、repair は B1 で EXT:PCB-0801 に交換され、D1-2 で旧基板1点が保留になる。wire の END1-1 は現物長245 mmで赤線の元巻範囲は11,555以上11,805未満となる。line の `state.tracking` では、残材 C1-2 の赤線は10,805 mmから始まり、個体 SN-1001 の初回組立 A1 の端子は PIN-A#1 になる。furnace は E1 と E2 の a が0、b が60で、Q2 の b が165。shifts は E2 の lane が7、E1 の setup が15、Q2 の b が275。import は14作業で、登録順での最終完了は始業190分後となる。replan は schedule 内の E2 の b が 210、Q2 の b が 280 になる。以下の指標は残りの2つの例題に対応する。`score` の順は納期超過件数、遅れ合計分、段取り分、変更工程数、始業から最終完了までの分。初期データの期待値は factory が `[0,0,35,9,410]`、tiny が `[0,0,30,4,125]`。読めない入力や制約違反は標準エラーへ出力する。
+成功時は JSON を返す。cutting-cost の先頭案の `plan.estimate.total` は6390250（0.001円単位）。cutting-stock は4巻を登録し、cutting は `cutting.choices` に総合・材料優先・納期優先の3案を返す。service は P1 の基板が EXT:PCB-0742、repair は B1 で EXT:PCB-0801 に交換され、D1-2 で旧基板1点が保留になる。wire の END1-1 は現物長245 mmで赤線の元巻範囲は11,555以上11,805未満となる。line の `state.tracking` では、残材 C1-2 の赤線は10,805 mmから始まり、個体 SN-1001 の初回組立 A1 の端子は PIN-A#1 になる。furnace は E1 と E2 の a が0、b が60で、Q2 の b が165。shifts は E2 の lane が7、E1 の setup が15、Q2 の b が275。import は14作業で、登録順での最終完了は始業190分後となる。replan は schedule 内の E2 の b が 210、Q2 の b が 280 になる。以下の指標は残りの2つの例題に対応する。`score` の順は納期超過件数、遅れ合計分、段取り分、変更工程数、始業から最終完了までの分。初期データの期待値は factory が `[0,0,35,9,410]`、tiny が `[0,0,30,4,125]`。読めない入力や制約違反は標準エラーへ出力する。
 
 ## 配布の範囲
 

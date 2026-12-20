@@ -1,8 +1,23 @@
 # OpenFactoryAPS
 
-**工程マスタ、設備別の生産計画と製造履歴　v0.18.0**
+**工程マスタ、設備別の生産計画と製造履歴　v0.19.0**
 
 Rust の計算ライブラリを単体 HTML では WebAssembly、共有版ではサーバー上の実行ファイルとして使用する。架空の線材、エピ成長、チップ化、組立、検査を1つの計画で試せる。現場導入前の試作。
+
+## 材料費と納期を見ながら、複数の切断機を使い分ける
+
+右上の「費用・複数切断機サンプル」→「取り合わせを比較」で、基準機だけの案と並行加工の案を比較できる。機械ごとの巻替時間・切断時間・設備単価、保管残材の評価率、廃棄費、注文別の遅延単価を変えて試す。候補は最大4台。納期を守り、既存作業の遅れが増えない案に絞ることもできる。
+
+|初期条件での試算|見積合計|ロス|納期遅れ|最終完了|
+|---|---:|---:|---:|---:|
+|基準機のみ|6,490.25円|75 mm|2分|08:42|
+|費用最小・2台|6,390.25円|75 mm|0分|08:26|
+
+架空データでの計算例。2台案では設備費が60円増え、遅延費が160円減る。見積は採用時の条件とともに記録される。
+
+![4案の費用、設備ごとの稼働時間と注文の納期](docs/cutting19.png)
+
+[費用計算・割付・再利用の手順](docs/cut-cost.md)　／　[2台の試算データ](examples/cutting-cost.json)　／　[検証記録](docs/validation.md)
 
 ## 複数注文をまとめて切り、材料歩留まりと納期を比較する
 
@@ -121,6 +136,7 @@ rustup target add wasm32-unknown-unknown
 cargo fmt --all --check
 cargo test --locked
 cargo build --release --locked
+cargo run --release --locked -- examples/cutting-cost.json
 cargo run --release --locked -- examples/cutting.json
 cargo run --release --locked -- examples/shifts.json
 cargo run --release --locked -- examples/import.json
@@ -138,6 +154,7 @@ node scripts/bench.cjs
 
 |場所|役割|
 |---|---|
+|`src/production/cutting/economics.rs`|複数切断機の割付、注文ごとの遅延費、登録時の見積再計算|
 |`src/production/cutting.rs`|注文別の取り合わせ、日程評価、巻の一括予約と取消|
 |`src/production/capacity.rs`|設備別勤務帯、非稼働時間、固定予約と段取り、資格者・治工具の同時割付|
 |`src/production/catalog.rs`|品目・設備・版指定経路、材料所要量、製造指示の展開|

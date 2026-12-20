@@ -42,7 +42,7 @@ const canAct=()=>['publisher','operator'].includes(role());
 const masterList=()=>Object.keys(state.masters);
 const byId=id=>state.work.find(w=>w.id===id);
 const rowFor=id=>rows.find(w=>w.id===id);
-const localKey=()=> 'OpenFactoryAPS.v18.'+seed;
+const localKey=()=> 'OpenFactoryAPS.v19.'+seed;
 const num=f=>{const x=f.value.trim();if(!/^\d+$/.test(x)||!Number.isSafeInteger(+x))throw Error('数量と分数には整数を指定してください。');return +x;};
 function announce(text,bad=false){
   $('swMessage').textContent=text;
@@ -54,7 +54,7 @@ function readLocal(){
   let old=null;
   try{
     storedRaw=localStorage.getItem(localKey());
-    if(storedRaw===null)old=localStorage.getItem('OpenFactoryAPS.v17.'+seed)??localStorage.getItem('OpenFactoryAPS.v16.'+seed)??localStorage.getItem('OpenFactoryAPS.v15.'+seed)??localStorage.getItem('OpenFactoryAPS.v12.'+seed)??localStorage.getItem('OpenFactoryAPS.v11.'+seed)??localStorage.getItem('OpenFactoryAPS.v10.'+seed)??localStorage.getItem('OpenFactoryAPS.v09.'+seed);
+    if(storedRaw===null)old=localStorage.getItem('OpenFactoryAPS.v18.'+seed)??localStorage.getItem('OpenFactoryAPS.v17.'+seed)??localStorage.getItem('OpenFactoryAPS.v16.'+seed)??localStorage.getItem('OpenFactoryAPS.v15.'+seed)??localStorage.getItem('OpenFactoryAPS.v12.'+seed)??localStorage.getItem('OpenFactoryAPS.v11.'+seed)??localStorage.getItem('OpenFactoryAPS.v10.'+seed)??localStorage.getItem('OpenFactoryAPS.v09.'+seed);
   }catch{storageOK=false;storedRaw=null;}
   if(old!==null){
     const records=JSON.parse(old);
@@ -77,7 +77,7 @@ async function remote(command){
 function load(value){
   cutUI.reset();catalogUI.reset();capacityUI.reset();runUI.reset();trackingUI.reset();
   if(!token&&storageOK){
-    try{ localStorage.setItem('OpenFactoryAPS.v18.selected',seed); }catch{storageOK=false;}
+    try{ localStorage.setItem('OpenFactoryAPS.v19.selected',seed); }catch{storageOK=false;}
   }
   data=value;state=value.state;rows=value.schedule;lanes=value.lanes;
   if(!byId(workId))workId=state.work[0]?.id||'';
@@ -106,7 +106,7 @@ async function save(command,msg,after=()=>{}){
   load(value);after();render();announce(msg+(!token&&!storageOK?'　保存先を利用できないため、閉じる前に記録を保存してください。':''));
 }
 function top(){
-  const seeds={demo:'実績入りサンプル',ready:'着手前サンプル',line:'線材・組立サンプル',service:'組立・修理サンプル',cutting:'取り合わせサンプル',blank:'新規データ'};
+  const seeds={demo:'実績入りサンプル',ready:'着手前サンプル',line:'線材・組立サンプル',service:'組立・修理サンプル',cutting:'取り合わせサンプル',cutcost:'費用・複数切断機サンプル',blank:'新規データ'};
   const last=token?'共有 '+e(data.actor)+' ・ '+roles[data.role]:migrationReadOnly?'旧版の記録を読取専用で表示中　容量不足のため記録を保存してください':storageOK?'この端末に保存':'一時保存のみ';
   $('swNav').innerHTML=Object.entries(nav).map(([k,t])=>btn('tab',t,k,page===k?'picked':'')).join('')+
     btn('legacy','最適化の比較 ↗','','swOther');
@@ -612,7 +612,7 @@ async function change(el){
         el.value=el.id==='swSeed'?seed:method;throw err;
       }
       if(old.seed!==seed){workId='E2';lotId='A1-1';masterCode='GAT';filter='';}
-      load(value);return openPage(seed==='cutting'&&el.id==='swSeed'?'cutting':seed==='service'&&el.id==='swSeed'?'units':seed==='line'&&el.id==='swSeed'?'wires':'board');
+      load(value);return openPage(['cutting','cutcost'].includes(seed)&&el.id==='swSeed'?'cutting':seed==='service'&&el.id==='swSeed'?'units':seed==='line'&&el.id==='swSeed'?'wires':'board');
     }
     case 'swImport':{
       const file=el.files[0];el.value='';
@@ -679,15 +679,15 @@ root.addEventListener('click',event=>{
 root.addEventListener('change',ev=>{
   if(ev.target.tagName==='SELECT'||['swInclude','swImport','catFile'].includes(ev.target.id))run(()=>change(ev.target));
 });
-root.innerHTML=`<div class="swTop"><div class="brand">${document.querySelector('.brand svg').outerHTML} OpenFactoryAPS <small>0.18</small></div><div id="swTools"></div></div>
+root.innerHTML=`<div class="swTop"><div class="brand">${document.querySelector('.brand svg').outerHTML} OpenFactoryAPS <small>0.19</small></div><div id="swTools"></div></div>
   <nav id="swNav"></nav><datalist id="catNames"></datalist><div class="swMain"><section id="swSettings" class="card swPad" hidden></section>
   <div id="swMessage" role="status" hidden></div><div id="swContent"></div></div>`;
 $('legacy').hidden=true;root.hidden=false;$('returnShop').hidden=false;
 $('returnShop').onclick=()=>{root.hidden=false;$('legacy').hidden=true;window.scrollTo(0,0);};
 try{
-  const previous=localStorage.getItem('OpenFactoryAPS.v18.selected')??localStorage.getItem('OpenFactoryAPS.v17.selected')??localStorage.getItem('OpenFactoryAPS.v16.selected')??localStorage.getItem('OpenFactoryAPS.v15.selected')??localStorage.getItem('OpenFactoryAPS.v12.selected')??localStorage.getItem('OpenFactoryAPS.v11.selected')??localStorage.getItem('OpenFactoryAPS.v10.selected');
-  if(['blank','ready','line','service','cutting','demo'].includes(previous))seed=previous;
-  if(seed==='cutting')page='cutting';
+  const previous=localStorage.getItem('OpenFactoryAPS.v19.selected')??localStorage.getItem('OpenFactoryAPS.v18.selected')??localStorage.getItem('OpenFactoryAPS.v17.selected')??localStorage.getItem('OpenFactoryAPS.v16.selected')??localStorage.getItem('OpenFactoryAPS.v15.selected')??localStorage.getItem('OpenFactoryAPS.v12.selected')??localStorage.getItem('OpenFactoryAPS.v11.selected')??localStorage.getItem('OpenFactoryAPS.v10.selected');
+  if(['blank','ready','line','service','cutting','cutcost','demo'].includes(previous))seed=previous;
+  if(['cutting','cutcost'].includes(seed))page='cutting';
 }catch{storageOK=false;}
 run(reload);
 })();

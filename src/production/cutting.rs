@@ -1,6 +1,9 @@
 //! One-dimensional cutting stock. A group is one physical feed, one work
 //! operation and one release time for all its outputs. No joins or partial fills.
 use super::*;
+mod economics;
+use economics::{Costing, Estimate};
+type Slot = (u64, u64, usize);
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
 #[serde(deny_unknown_fields)]
@@ -29,6 +32,8 @@ pub(super) struct Query {
     setup: u64,
     per_cut: u64,
     mm_per_minute: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    costing: Option<Costing>,
     stock: Vec<Stock>,
     orders: Vec<Demand>,
 }
@@ -45,7 +50,9 @@ pub(super) struct Plan {
     query: Query,
     groups: Layout,
     method: String,
-    slots: Vec<(u64, u64, usize)>,
+    slots: Vec<Slot>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    estimate: Option<Estimate>,
 }
 #[derive(Serialize, Debug, Clone)]
 struct Output {
@@ -155,6 +162,7 @@ impl Query {
             (1..=24).contains(&self.stock.len()) && (1..=16).contains(&self.orders.len()),
             "材料は1～24ロット、注文は1～16行を選択してください",
         )?;
+        self.validate_costing(s)?;
         let mut keys = BTreeSet::new();
         let mut sizes = Vec::new();
         for r in &self.stock {
@@ -242,7 +250,9 @@ impl Query {
         } else {
             return None;
         };
-        let minutes = self.setup + self.per_cut * cuts;
+        // Geometry is shared. A cut may fit on a faster secondary machine
+        // even when it exceeds the primary machine's duration limit.
+        let minutes = self.cutters().map(|m| m.duration(cuts)).min()?;
         (minutes <= 720).then_some(Balance {
             input,
             product,
@@ -329,11 +339,12 @@ impl State {
         q: &Query,
         sizes: &[u64],
         groups: &[Group],
+        lanes: &[usize],
         method: &str,
         prior: &[ScheduleRow],
-    ) -> Result<(Vec<(u64, u64, usize)>, u64)> {
+    ) -> Result<(Vec<Slot>, u64)> {
         check(
-            !groups.is_empty() && groups.len() <= sizes.len(),
+            !groups.is_empty() && groups.len() <= sizes.len() && lanes.len() == groups.len(),
             "巻材の割当数が不正です",
         )?;
         let mut used = BTreeSet::new();
@@ -361,6 +372,12 @@ impl State {
             let id = q.job(i);
             let stock = &q.stock[g.stock];
             let b = q.balance(g, sizes).unwrap();
+            let machine = q
+                .cutters()
+                .find(|m| m.lane == lanes[i])
+                .ok_or("割付先が指定した切断機に含まれていません")?;
+            let minutes = machine.duration(b.cuts);
+            check(minutes <= 720, "割付先の切断機で1巻720分を超えます")?;
             let labels = q.pieces(g, &b);
             let port = |qty| Port {
                 item: q.item.clone(),
@@ -370,8 +387,8 @@ impl State {
             let spec = Master {
                 code: format!("W-{id}"),
                 name: "取り合わせ切断".into(),
-                lane: q.lane,
-                minutes: b.minutes,
+                lane: machine.lane,
+                minutes,
                 wire: None,
                 kind: if b.cuts == 0 {
                     Kind::Process
@@ -415,9 +432,11 @@ impl State {
             extra += new.b.unwrap().saturating_sub(w.due.max(old.b.unwrap()));
         }
         let mut slots = vec![];
-        for r in rows.iter().skip(prior.len()) {
+        for (r, &lane) in rows.iter().skip(prior.len()).zip(lanes) {
             check(
-                r.status == "pending" && r.b.is_some_and(|b| b <= MAX_MINUTE),
+                r.status == "pending"
+                    && r.b.is_some_and(|b| b <= MAX_MINUTE)
+                    && r.assignment.lane == lane,
                 "計画期間内に切断作業を割り付けられません",
             )?;
             slots.push((r.a.unwrap(), r.b.unwrap(), r.assignment.lane));
@@ -430,10 +449,27 @@ impl State {
     pub(super) fn commit_cut(&mut self, plan: Plan) -> Result<()> {
         let sizes = plan.query.validate(self)?;
         let prior = self.schedule(&plan.method)?;
-        let (slots, _) = self.place_cut(&plan.query, &sizes, &plan.groups, &plan.method, &prior)?;
+        let lanes = plan.slots.iter().map(|s| s.2).collect::<Vec<_>>();
+        let (slots, extra) = self.place_cut(
+            &plan.query,
+            &sizes,
+            &plan.groups,
+            &lanes,
+            &plan.method,
+            &prior,
+        )?;
         check(
             slots == plan.slots,
             "試算時と予定が異なります。取り合わせを再計算してください",
+        )?;
+        let end = slots.iter().map(|s| s.1).collect::<Vec<_>>();
+        let (cost, ready) = plan
+            .query
+            .score(&plan.groups, &sizes, self.clock, &end, extra);
+        plan.query.check_delivery(&cost)?;
+        check(
+            plan.query.estimate(&cost, &ready, &slots) == plan.estimate,
+            "試算費用と再計算結果が一致しません。再試算してください",
         )?;
         self.cutting.batches.insert(plan.query.id.clone(), plan);
         Ok(())
@@ -478,14 +514,37 @@ impl State {
             (_, 0..=32) => 18,
             _ => 6,
         };
-        let (layouts, pruned) = q.candidates(self, &sizes, start, budget)?;
-        let tested = layouts.len();
+        let priced = q.costing.is_some();
+        let layout_budget =
+            if priced && q.stock.len() <= 4 && q.orders.iter().map(|d| d.qty).sum::<usize>() <= 4 {
+                2048
+            } else if priced {
+                budget.max(48) * 2
+            } else {
+                budget
+            };
+        let (layouts, mut pruned) = q.candidates(self, &sizes, start, layout_budget)?;
+        let routes = if priced {
+            q.trials(self, &prior, &layouts, &sizes, budget * 2, &mut pruned)
+                .into_iter()
+                .map(|t| (t.layout, t.lanes))
+                .collect::<Vec<_>>()
+        } else {
+            layouts
+                .iter()
+                .enumerate()
+                .map(|(i, v)| (i, vec![q.lane; v.len()]))
+                .collect()
+        };
+        let tested = routes.len();
         let mut failed = 0;
         let mut failure = String::new();
         let mut feasible = vec![];
-        for groups in layouts {
+        let mut late_rejected = 0;
+        for (index, lanes) in routes {
+            let groups = &layouts[index];
             let mut trial = self.clone();
-            let (slots, extra) = match trial.place_cut(&q, &sizes, &groups, method, &prior) {
+            let (slots, extra) = match trial.place_cut(&q, &sizes, groups, &lanes, method, &prior) {
                 Ok(v) => v,
                 Err(e) => {
                     failed += 1;
@@ -494,8 +553,18 @@ impl State {
                 }
             };
             let end = slots.iter().map(|s| s.1).collect::<Vec<_>>();
-            let (cost, ready) = q.score(&groups, &sizes, start, &end, extra);
-            feasible.push((cost, ready, groups, slots));
+            let (cost, ready) = q.score(groups, &sizes, start, &end, extra);
+            if let Err(e) = q.check_delivery(&cost) {
+                failed += 1;
+                late_rejected += 1;
+                failure = e;
+                continue;
+            }
+            let estimate = q.estimate(&cost, &ready, &slots);
+            feasible.push((cost, ready, groups, slots, estimate));
+        }
+        if feasible.is_empty() && late_rejected > 0 {
+            return Err("探索した候補には納期内で既存作業の遅れを増やさない案がありません。設備・納期・絞り込み条件を確認してください".into());
         }
         check(
             !feasible.is_empty(),
@@ -503,12 +572,26 @@ impl State {
         )?;
         let mut choices = Vec::new();
         let mut seen = vec![];
-        for (goal, title) in ["balanced", "material", "delivery"].iter().enumerate() {
-            let (idx, (cost, ready, groups, slots)) = feasible
+        let goals: &[&str] = if priced {
+            &economics::GOALS
+        } else {
+            &["balanced", "material", "delivery"]
+        };
+        for (goal, &title) in goals.iter().enumerate() {
+            if title == "primary" && q.cutters().count() == 1 {
+                continue;
+            }
+            let Some((idx, (cost, ready, groups, slots, estimate))) = feasible
                 .iter()
                 .enumerate()
-                .min_by_key(|(_, v)| v.0.rank(goal))
-                .unwrap();
+                .filter(|(_, v)| title != "primary" || v.3.iter().all(|s| s.2 == q.lane))
+                .min_by_key(|(_, v)| match v.4 {
+                    Some(amount) => economics::rank(v.0, amount.total, title),
+                    None => v.0.rank(goal),
+                })
+            else {
+                continue;
+            };
             if let Some(i) = seen.iter().position(|&k| k == idx) {
                 let entry: &mut Value = &mut choices[i];
                 entry["goals"].as_array_mut().unwrap().push(json!(title));
@@ -521,14 +604,17 @@ impl State {
                 }).collect::<Vec<_>>();
                 let plan = Plan {
                     query: q.clone(),
-                    groups: groups.clone(),
+                    groups: groups.to_vec(),
+                    estimate: *estimate,
                     method: method.into(),
                     slots: slots.clone(),
                 };
                 choices.push(json!({"goals":[title],"cost":cost,"ready":ready,"instructions":instructions,"plan":plan}));
             }
         }
-        Ok(json!({"choices":choices,"tested":tested,"excluded":failed,"pruned":pruned}))
+        Ok(
+            json!({"choices":choices,"tested":tested,"excluded":failed,"pruned":pruned,"late_rejected":late_rejected}),
+        )
     }
 }
 
@@ -547,15 +633,30 @@ impl Query {
         }
         let rows = set
             .into_iter()
-            .map(|v| (self.score(&v, sizes, clock, &[], 0).0, v))
+            .map(|v| {
+                let (cost, ready) = self.score(&v, sizes, clock, &[], 0);
+                // Economic diversity during packing matters even before routes
+                // are known. Use a provisional common-machine charge here.
+                let provisional = self.estimate(&cost, &ready, &[]).map(|q| {
+                    let cheapest = self
+                        .cutters()
+                        .map(|m| m.rate_for_layout(cost.reels, cost.cuts))
+                        .min()
+                        .unwrap();
+                    q.total + cheapest
+                });
+                (cost, v, provisional)
+            })
             .collect::<Vec<_>>();
         let mut keep = BTreeSet::new();
         let mut ranks: Vec<Vec<usize>> = vec![];
-        for goal in 0..4 {
+        for goal in 0..(4 + usize::from(self.costing.is_some())) {
             let mut ids: Vec<_> = (0..rows.len()).collect();
             ids.sort_by_key(|&i| {
                 let c = rows[i].0;
-                if goal == 3 {
+                if goal == 4 {
+                    economics::rank(c, rows[i].2.unwrap(), "economy")
+                } else if goal == 3 {
                     [c.input, c.reels, c.loss, c.delay, c.late, c.score, c.end]
                 } else {
                     c.rank(goal)
@@ -573,7 +674,7 @@ impl Query {
         }
         rows.into_iter()
             .enumerate()
-            .filter_map(|(i, (_, v))| keep.contains(&i).then_some(v))
+            .filter_map(|(i, (_, v, _))| keep.contains(&i).then_some(v))
             .collect()
     }
     // A necessary bound for each outstanding length. Check order counts
@@ -688,10 +789,28 @@ impl Query {
         orders.sort_by_key(|&i| (self.orders[i].due, std::cmp::Reverse(self.orders[i].length)));
         paths.insert(orders.clone());
         orders.sort_by_key(|&i| std::cmp::Reverse(self.orders[i].length));
-        paths.insert(orders);
+        paths.insert(orders.clone());
+        if let Some(r) = &self.costing {
+            orders.sort_by_key(|&i| {
+                (
+                    std::cmp::Reverse(r.late_rate(&self.orders[i])),
+                    self.orders[i].due,
+                )
+            });
+            paths.insert(orders);
+        }
         let mut found = BTreeSet::new();
         let mut pruned = false;
-        let width = if sizes.len() <= 8 { 96 } else { 36 };
+        let small = self.costing.is_some()
+            && sizes.len() <= 4
+            && self.orders.iter().map(|o| o.qty).sum::<usize>() <= 4;
+        let width = if small {
+            256
+        } else if sizes.len() <= 8 {
+            96
+        } else {
+            36
+        };
         let mut sequences = BTreeSet::new();
         for order in paths {
             sequences.insert(
@@ -749,6 +868,21 @@ impl Query {
                     .iter_mut()
                     .all(|g| !scaled[g.stock] || self.fix_boundaries(state, g, sizes))
                 {
+                    continue;
+                }
+                if small {
+                    fn permute(v: &mut Layout, start: usize, found: &mut BTreeSet<Layout>) {
+                        if start == v.len() {
+                            found.insert(v.clone());
+                            return;
+                        }
+                        for i in start..v.len() {
+                            v.swap(start, i);
+                            permute(v, start + 1, found);
+                            v.swap(start, i);
+                        }
+                    }
+                    permute(&mut v, 0, &mut found);
                     continue;
                 }
                 found.insert(v.clone());

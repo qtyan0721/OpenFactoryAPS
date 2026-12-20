@@ -177,7 +177,7 @@ impl Rules {
         Ok(())
     }
 }
-fn fits(windows: &[[u64; 2]], mut a: u64, duration: u64) -> Option<u64> {
+pub(super) fn fits(windows: &[[u64; 2]], mut a: u64, duration: u64) -> Option<u64> {
     for &[start, end] in &windows[windows.partition_point(|w| w[1] <= a)..] {
         if a + duration <= start {
             break;
@@ -268,6 +268,10 @@ impl State {
     }
     pub(super) fn eligible(&self, w: &Work) -> Vec<usize> {
         let mut lanes = vec![w.spec.lane];
+        // The stored duration and price apply to exactly the selected cutter.
+        if self.cutting.contains(&w.id) {
+            return lanes;
+        }
         if let Some(v) = self.rules.as_ref().and_then(|r| r.need(w)) {
             lanes.extend(v.alternatives.iter().copied().filter(|&m| m != w.spec.lane));
         }

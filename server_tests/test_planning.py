@@ -372,6 +372,42 @@ class WorkshopTests(unittest.TestCase):
         choice = execute(json.loads(sample.read_bytes()))["cutting"]["choices"][0]
         return dict(type="cut_plan", plan=choice["plan"])
 
+    def priced_plan(self):
+        self.url = "/api/v1/workshops/cutcost"
+        sample = Path(__file__).resolve().parents[1] / "examples" / "cutting-cost.json"
+        choice = execute(json.loads(sample.read_bytes()))["cutting"]["choices"][0]
+        return dict(type="cut_plan", plan=choice["plan"])
+
+    def test_reprice_on_commit_and_protect_the_journal(self):
+        action = self.priced_plan()
+        plan = action["plan"]
+        bad = dict(plan, estimate=dict(plan["estimate"], total=1))
+        self.assertEqual(self.send(action, who="operator").status_code, 403)
+        for altered in (bad, dict(plan, slots=[[0, 26, 3], [0, 14, 8]]),
+                        dict(plan, query=dict(plan["query"], costing=None))):
+            self.assertEqual(self.send(dict(action, plan=altered), who="planner").status_code, 422)
+        self.assertEqual(self.request("GET", self.url).json()["revision"], 0)
+        first = self.send(action, who="planner")
+        self.assertEqual(first.status_code, 200, first.text[:220])
+        self.assertEqual(self.send(action, who="publisher").status_code, 409)
+        cancel = dict(type="cancel_cuts", id="COST1")
+        self.assertEqual(self.send(cancel, 1, "planner").json()["state"]["work"], [])
+        history = self.request("GET", self.url + "?revision=1").json()
+        self.assertEqual(history["state"]["cutting"]["batches"]["COST1"]["estimate"]["total"], 6390250)
+
+    def test_parallel_cut_start_and_stock_isolation(self):
+        action = self.priced_plan()
+        self.assertEqual(self.send(action, who="planner").status_code, 200)
+        a = dict(type="start", id="COST1-01", at=0, offsets={"R-03": 0})
+        b = dict(type="start", id="COST1-02", at=0, offsets={"R-04": 0})
+        self.assertEqual(self.send(a, 1).status_code, 200)
+        self.assertEqual(self.send(b, 1).status_code, 409)
+        current = self.send(b, 2).json()
+        self.assertEqual([r["lane"] for r in current["schedule"]], [2, 8])
+        self.assertEqual([r["status"] for r in current["schedule"]], ["running", "running"])
+        self.assertEqual(current["state"]["lots"]["R-04"]["consumed"], 960)
+        self.assertEqual(current["state"]["lots"]["R-03"]["consumed"], 1645)
+
     def test_cutting_roles_replay_quality_and_cancel(self):
         action = self.cutting_plan()
         for role in ["operator", "viewer"]:

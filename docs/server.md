@@ -1,6 +1,6 @@
 # 共有版の起動と検証
 
-製造管理の6つのデータ領域と、最適化比較用の2つの例題を提供する。両画面の接続と履歴は独立している。実設備の制御は行わない。専用の試験用 PostgreSQL を使用する。
+製造管理の7つのデータ領域と、最適化比較用の2つの例題を提供する。両画面の接続と履歴は独立している。実設備の制御は行わない。専用の試験用 PostgreSQL を使用する。
 
 ## 1. ビルド
 
@@ -50,9 +50,13 @@ export APS_USERS="$(.venv/bin/python -c 'import json,secrets; print(json.dumps({
 - 起動既定値はループバック。LAN 試行には社内管理の TLS 終端、アクセス制限、接続キー更新と失効、DB バックアップと復元試験を別途用意する。画面は HTTPS またはループバック接続時に共有欄を表示する。サーバーに再計算を依頼できるのは登録された利用者だけ。
 - 画面は手動更新。外部システムからの自動実績取込、作業者別の交替勤務、履歴保管期限、SSO は未実装。実データを公開リポジトリやテスト環境へ入れない。
 
+## 費用と複数切断機の共有
+
+`/api/v1/workshops/cutcost` は4巻と2台の架空のサンプルを持つ。費用設定と見積は他のデータ領域でも使用できる。利用手順は [複数切断機と費用評価](cut-cost.md) を参照。従来の `cut_plan` で `plan.query.costing`、割付先を含む `slots` と0.001円単位の `estimate` を送る。計画担当と管理・確定担当が登録できる。Rust が材料、設備、所要時間、納期条件と見積の各項目を再計算する。不一致は422、版の競合は409。採用履歴と試算時点の単価は閲覧権限者にも見える。機密単価の実運用には閲覧範囲を別途検討する。
+
 ## 線材の取り合わせの共有
 
-サーバーとクライアントを v0.18 にそろえ、更新前にデータの退避と履歴再生を確認する。起動時に `/api/v1/workshops/cutting` の試験領域を追加する。新機能は他の領域でも使用できる。試算は画面側の WebAssembly で履歴を再生し、[試算例](../examples/cutting.json) と同じ `cut_preview` で行う。試算専用の HTTP API は使用しない。
+サーバーとクライアントを v0.19 にそろえ、更新前にデータの退避と履歴再生を確認する。起動時に `/api/v1/workshops/cutting` の試験領域を追加する。新機能は他の領域でも使用できる。試算は画面側の WebAssembly で履歴を再生し、[試算例](../examples/cutting.json) と同じ `cut_preview` で行う。試算専用の HTTP API は使用しない。
 
 - 計画担当と確定権限者は `cut_plan` に採用案の `plan` をそのまま渡す。方法は外側の `method` と一致させる。サーバーは版と権限を確認し、Rust で入力の残長、注文、本数、作業と割付を再検査する。一部だけの登録は行わない。
 - 同権限で `{"type":"cancel_cuts","id":"NEST1"}` を送ると未着手分を一括取消する。着手と完了は通常の作業コマンドで扱う。詳細は [操作手順](cutting.md) を参照。
@@ -64,7 +68,7 @@ export APS_USERS="$(.venv/bin/python -c 'import json,secrets; print(json.dumps({
 
 ## 製造管理 API
 
-- `GET /api/v1/workshops/{name}?method=base` で計画と履歴を取得する。name は demo、ready、blank、line（線材と組立の例）、service（組立・修理の例）、cutting（線材取り合わせの例）。任意の `revision` で過去の更新番号までを再生する。method は base、ga、sa、mix。
+- `GET /api/v1/workshops/{name}?method=base` で計画と履歴を取得する。name は demo、ready、blank、line（線材と組立の例）、service（組立・修理の例）、cutting（線材取り合わせの例）、cutcost（費用と複数切断機の例）。任意の `revision` で過去の更新番号までを再生する。method は base、ga、sa、mix。
 - `POST /api/v1/workshops/{name}/commands` の JSON は `revision`、操作ごとの UUID `request_id`、`method`、`command`。操作の例は [再計画入力](../examples/replan.json) の events を参照する。確定操作では command.method と method を一致させる。
 - `aps_workshop` の対象行をロックし、権限・版・要求IDを確認する。`aps_event` の追加、Rust による全件の再検証、版の増加を同一トランザクションで処理する。古い版は 409。入力の不整合は 422。重複した同一要求は再登録せず現在の版を返す。
 - 試作段階では各版が初期例と計算アルゴリズムに依存する。アプリと DB の版を一緒に管理し、更新前に控えを取る。別版への移行や監査用の改ざん防止は未実装。
@@ -87,7 +91,7 @@ export APS_USERS="$(.venv/bin/python -c 'import json,secrets; print(json.dumps({
 
 ### 炉ラン
 
-[操作手順](furnace.md) と [登録例](../examples/furnace.json) を参照。クライアントとサーバーをともに v0.18 に更新する。
+[操作手順](furnace.md) と [登録例](../examples/furnace.json) を参照。クライアントとサーバーをともに v0.19 に更新する。
 
 |権限|操作|検査内容|
 |---|---|---|

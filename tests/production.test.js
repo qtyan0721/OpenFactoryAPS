@@ -318,3 +318,35 @@ test('the same millimetre belongs to only one bucket after a cut',{skip},()=>{
   assert(!lots.includes('NEST1-01-2'));
   assert(lots.includes('NEST1-01-3'));
 });
+
+const priced=require('../examples/cutting-cost.json').cut_preview;
+test('priced multi-machine cuts agree between CLI and browser and survive replay',{skip},()=>{
+  for(const method of ['base','ga','sa','mix']){
+    const result=run('cutcost',[],method,priced);
+    const picked=result.cutting.choices[0],p=picked.plan;
+    assert.equal(p.estimate.total,6390250);
+    assert.deepEqual(p.slots,[[0,26,2],[0,14,8]]);
+    const log=[{type:'cut_plan',plan:p}];
+    const saved=run('cutcost',log,method);
+    assert.deepEqual(saved.schedule.map(r=>[r.a,r.b,r.lane]),p.slots);
+    assert.deepEqual(saved.state.cutting.batches.COST1,p);
+    const release=run('cutcost',log.concat({type:'cancel_cuts',id:'COST1'}),method);
+    assert.equal(release.state.lots['R-03'].reserved,0);
+    assert.equal(release.state.lots['R-04'].reserved,0);
+  }
+});
+test('on-time filter excludes a late baseline even with zero delay charge',{skip},()=>{
+  const q=structuredClone(priced);
+  Object.assign(q.costing,{on_time_only:true,order_rates:{},late_per_min:0});
+  const result=run('cutcost',[],'base',q);
+  assert.ok(result.cutting.late_rejected>0);
+  assert.ok(result.cutting.choices.some(t=>t.goals.includes('primary')));
+  for(const choice of result.cutting.choices){
+    assert.equal(choice.cost.delay+choice.cost.extra_delay,0);
+    assert.equal(choice.plan.estimate.delay,0);
+    if(choice.goals.includes('primary')){
+      assert.equal(choice.cost.reels,3);
+      assert.equal(choice.plan.estimate.total,6767500);
+    }
+  }
+});

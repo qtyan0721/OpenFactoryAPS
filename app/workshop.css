@@ -374,3 +374,30 @@
 .nxLegend small{display:block;margin-top:3px}
 @media(max-width:1020px){.nxInputs{grid-template-columns:minmax(0,1fr);gap:18px}.nxInventory{border:0;padding-right:0}#nxLots{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:5px}}
 @media(max-width:680px){.nxFields,.nxOrder{grid-template-columns:repeat(2,minmax(0,1fr))}.nxOrder button{grid-column:2}.nxFooter button{width:100%}.nx .swScroll:before{content:"表は左右にスクロールできます";font-size:12px;color:#516578}.nxPick b{width:100%}}
+
+/* Cutting costs and parallel resources */
+#nxForm:not(.ncEnabled) .ncOnly,#nxForm.ncEnabled .ncLegacy{display:none}
+.ncEnabled .nxOrder{grid-template-columns:1.2fr 1fr .6fr 1fr 1fr auto}
+.ncPenalty,.ncMachine label,.ncOnly,.ncLegacy,.ncLane>*{min-width:0}
+.ncPenalty label,.ncMachine label,.nxFields div label{font-size:13px;color:#425d71;font-weight:600}
+.nxInventory>label{display:block;margin-bottom:13px}
+.ncTerms{margin:17px 0;padding:16px 18px;background:#f6f9fc;border:1px solid #dbe6eb;border-radius:8px}
+.ncTitle{display:flex;gap:14px;align-items:baseline;flex-wrap:wrap;margin-bottom:12px}
+.ncTerms p{font-size:13px;line-height:1.6;margin:9px 0 12px;color:#435f72}
+.ncStrict{display:flex;align-items:center;gap:7px;font-size:14px;margin-top:13px;line-height:1.55;font-weight:600}
+.ncStrict input{accent-color:#007666;width:17px;height:17px;flex-shrink:0}
+.ncMachine{display:grid;grid-template-columns:1.3fr 1fr 1fr 1fr auto;gap:12px;align-items:end;margin:10px 0}
+.ncHead{margin:20px 0 10px}.ncHead h3{margin:0}
+.ncLedger{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));border:1px solid #d9e4eb;border-radius:8px;overflow:hidden;margin:8px 0}
+.ncLedger>div{display:grid;grid-template-rows:1fr auto;gap:8px;padding:14px 10px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.ncLedger>div+div{border-left:1px solid #e4eaef}.ncLedger>div:last-child{background:#e6f6f1;color:#005c4f}
+.ncLedger>div:last-child small{color:#005c4f;font-weight:700}.ncLedger>div:nth-child(2) b{color:#026755}
+.ncChart{display:grid;gap:6px;margin-bottom:16px}
+.ncLane{display:grid;grid-template-columns:minmax(100px,15%) 1fr 122px;gap:12px;align-items:center;font-size:14px}
+.ncTrack{position:relative;height:32px;background:repeating-linear-gradient(90deg,#eef3f8,#eef3f8 calc(25% - 1px),#d2dfe8 calc(25% - 1px),#d2dfe8 25%);border-radius:4px;overflow:hidden}
+.ncTrack span{position:absolute;line-height:32px;height:32px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center;color:white;background:#146396;box-shadow:inset -2px 0 #fff;font-weight:600}
+.ncLane:nth-child(2n) .ncTrack span{background:#087768}.ncLane:nth-child(3n) .ncTrack span{background:#6655a3}
+.ncLane b,.ncHistory{overflow-wrap:anywhere}.ncHistory{padding:12px;background:#f5f9fb;margin-bottom:12px;border-radius:6px}
+.ncHistory summary{cursor:pointer;font-weight:600;color:#075d87}
+@media(max-width:1150px){.ncLedger{grid-template-columns:repeat(4,minmax(0,1fr))}.ncLedger>div{border-bottom:1px solid #e1eaf0}}
+@media(max-width:780px){.ncEnabled .nxOrder,.ncMachine{grid-template-columns:repeat(2,minmax(0,1fr))}.ncMachine button{grid-column:2}.ncTerms{padding:12px}.ncLedger{grid-template-columns:repeat(2,minmax(0,1fr))}.ncLedger>div:last-child{grid-column:1/-1}.ncLane{grid-template-columns:1fr auto;gap:4px}.ncTrack{grid-row:2;grid-column:1/-1}.ncChart{gap:14px}}

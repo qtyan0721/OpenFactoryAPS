@@ -1074,7 +1074,7 @@ pub fn replay(input: Workshop) -> Result<Value> {
     let sections: &[&str] = match input.seed.as_str() {
         "demo" => &["masters", "orders", "actuals"],
         "ready" => &["masters", "orders"],
-        "blank" | "line" | "service" | "cutting" => &[],
+        "blank" | "line" | "service" | "cutting" | "cutcost" => &[],
         _ => return Err("初期データがありません".into()),
     };
     for section in sections {
@@ -1098,13 +1098,19 @@ pub fn replay(input: Workshop) -> Result<Value> {
             state.apply(cmd)?;
         }
     }
-    if input.seed == "cutting" {
+    if matches!(input.seed.as_str(), "cutting" | "cutcost") {
         let example: Workshop =
             serde_json::from_str(include_str!("../examples/cutting-stock.json"))
                 .map_err(|e| e.to_string())?;
         for cmd in example.events {
             state.apply(cmd)?;
         }
+    }
+    if input.seed == "cutcost" {
+        let machines =
+            serde_json::from_str(r#"{"machines":[{"code":"CUT02","name":"切断機 02"}]}"#)
+                .map_err(|e| e.to_string())?;
+        state.apply(Command::Import { batch: machines })?;
     }
     let version = input.events.len();
     for (seq, event) in input.events.into_iter().enumerate() {
