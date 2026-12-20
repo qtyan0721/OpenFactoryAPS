@@ -15,6 +15,10 @@ assert(!existsSync(dir),'Use a fresh build directory.');
 const files={
   [binary]:'target/release/'+binary,
   'OpenFactoryAPS.html':'dist/board.html',
+  'examples/delivery.json':'examples/delivery.json',
+  'examples/delivery-delay.json':'examples/delivery-delay.json',
+  'delivery.md':'docs/delivery.md',
+  'design-review-v0.21.md':'docs/design-review-v0.21.md',
   'examples/mrp.json':'examples/mrp.json',
   'mrp.md':'docs/mrp.md',
   'design-review-v0.20.md':'docs/design-review-v0.20.md',
@@ -54,6 +58,13 @@ for(const [name,score] of [['factory',[0,0,35,9,410]],['tiny',[0,0,30,4,125]]]){
   const result=spawnSync(resolve(dir,binary),['examples/'+name+'.json'],{cwd:dir,encoding:'utf8'});
   assert.equal(result.status,0,result.stderr);
   assert.deepEqual(JSON.parse(result.stdout).score,score);
+}
+for(const [name,expected] of [['delivery',[60,105,130]],['delivery-delay',[-90,-35,0]]]){
+  const result=spawnSync(resolve(dir,binary),['examples/'+name+'.json'],{cwd:dir,encoding:'utf8'});
+  assert.equal(result.status,0,result.stderr);
+  const impact=JSON.parse(result.stdout).delivery;
+  assert.deepEqual(['H101','H102','H103'].map(id=>impact.orders[id].margin),expected);
+  assert.equal(impact.operations.length,9);
 }
 const material=spawnSync(resolve(dir,binary),['examples/mrp.json'],{cwd:dir,encoding:'utf8'});
 assert.equal(material.status,0,material.stderr);
@@ -145,4 +156,4 @@ writeFileSync(resolve(dir,'BUILD.txt'),'OpenFactoryAPS\nhttps://github.com/qtyan
 const sums=[...Object.keys(files),'BUILD.txt'].sort().map(name=>
   createHash('sha256').update(readFileSync(resolve(dir,name))).digest('hex')+'  '+name);
 writeFileSync(resolve(dir,'SHA256SUMS.txt'),sums.join('\n')+'\n');
-console.log('Validated all fourteen bundled examples on',process.platform,process.arch);
+console.log('Validated all sixteen bundled examples on',process.platform,process.arch);

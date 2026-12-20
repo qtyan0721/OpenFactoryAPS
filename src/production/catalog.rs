@@ -74,15 +74,15 @@ struct Receipt {
 
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq, Clone)]
 #[serde(deny_unknown_fields)]
-struct Order {
-    id: String,
-    ticket: String,
-    route: String,
-    revision: usize,
-    sets: usize,
-    not_before: u64,
-    due: u64,
-    lots: BTreeMap<String, String>,
+pub(super) struct Order {
+    pub(super) id: String,
+    pub(super) ticket: String,
+    pub(super) route: String,
+    pub(super) revision: usize,
+    pub(super) sets: usize,
+    pub(super) not_before: u64,
+    pub(super) due: u64,
+    pub(super) lots: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Deserialize, Default)]
@@ -100,7 +100,7 @@ pub(super) struct Catalog {
     pub(super) items: BTreeMap<String, Item>,
     pub(super) machines: Vec<Machine>,
     pub(super) routes: BTreeMap<String, Vec<Definition>>,
-    orders: BTreeMap<String, Order>,
+    pub(super) orders: BTreeMap<String, Order>,
 }
 impl Default for Catalog {
     fn default() -> Self {
@@ -457,6 +457,7 @@ impl State {
         let mut required = BTreeMap::<&String, u64>::new();
         for (slot, p) in &d.bom {
             let lot_id = &o.lots[slot];
+            self.prepare_supply(lot_id)?;
             let l = self
                 .lots
                 .get(lot_id)
@@ -506,6 +507,7 @@ impl State {
                     not_before: Some(o.not_before),
                 })
                 .map_err(|e| fail(&work_id, &e))?;
+                self.work.last_mut().unwrap().order = Some(o.id.clone());
                 changes.jobs.push(work_id);
             }
         }

@@ -1,0 +1,12 @@
+{
+  "schema": "aps.workshop.v1",
+  "seed": "delivery",
+  "method": "base",
+  "events": [
+    {
+      "type": "mrp_reschedule",
+      "id": "IN-101",
+      "at": 150
+    }
+  ]
+}

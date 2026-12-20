@@ -28,7 +28,7 @@ async function exercise(){
     await settle();
   };
   window.confirm=()=>true;
-  const read=()=>JSON.parse(localStorage.getItem('OpenFactoryAPS.v20.line')||'[]');
+  const read=()=>JSON.parse(localStorage.getItem('OpenFactoryAPS.v21.line')||'[]');
   const op=s=>'tr-fab-'+s;
   await settle();
   await fill('swSeed','line');
@@ -195,6 +195,22 @@ async function exercise(){
   await click('mrp-cancel','IN-003');
   check($('#mrpPage').innerText.includes('取消 2,000'),'cancel balance only');
   check(document.documentElement.scrollWidth<=window.innerWidth,'MRP layout must fit');
+  await fill('swSeed','delivery');
+  await click('dl-plus');
+  const impact=()=>$('#dlResult').innerText;
+  check(impact().includes('90 分遅れ')&&impact().includes('35 分遅れ')&&impact().includes('余裕なし'),'direct and capacity delays');
+  check(!localStorage.getItem('OpenFactoryAPS.v21.delivery'),'trial must not persist');
+  await fill('dlAt','11:99');
+  check($('[data-op=dl-save]').disabled,'invalidated arrival preview');
+  await click('dl-trial',null,true);
+  await fill('dlAt','10:30');
+  await click('dl-trial');
+  await click('dl-save');
+  check(impact().includes('登録済み')&&impact().includes('+150 分'),'committed estimate');
+  await fill('dlClock','10:31');
+  await click('dl-time');
+  check(impact().includes('見込未定')&&impact().includes('入荷遅れ'),'overdue impact');
+  check(document.documentElement.scrollWidth<=window.innerWidth,'delivery layout must fit');
 }
 
 test('wire processing, partial repair, grading and component tracing cutting plans and MRP in Chrome',{

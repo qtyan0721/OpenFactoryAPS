@@ -371,3 +371,24 @@ test('MRP trial, supply, partial receipt and cancellation agree across native an
     assert.equal(cancelled.state.lots.NEW.counts.good,1500);
   }
 });
+
+test('receipt delays and constrained tentative operations agree across native and WebAssembly',{skip},()=>{
+  for(const method of ['base','ga','sa','mix']){
+    const log=[{type:'mrp_reschedule',id:'IN-101',at:150}];
+    const v=run('delivery',log,method);
+    const impact=v.delivery;
+    assert.equal(impact.operations.length,9);
+    assert.equal(impact.operations[0].path,'direct');
+    assert.equal(impact.operations[1].path,'successor');
+    assert.equal(impact.orders.H103.forecast,true);
+    assert.equal(impact.capacity.items.RED.gross,1000);
+    if(method==='base')assert.deepEqual(Object.values(impact.orders).map(o=>o.margin),[-90,-35,0]);
+    const overdue=run('delivery',[...log,{type:'mrp_time',at:151}],method);
+    assert.equal(overdue.delivery.orders.H101.eta,null);
+    assert.equal(overdue.delivery.orders.H103.eta,null);
+    assert.equal(overdue.mrp.items.RED.shortages['@IN-101'],1000);
+    const actual=run('delivery',[...log,{type:'mrp_receive',id:'IN-101',lot:'RED-X',qty:2000,at:155}],method);
+    assert.equal(actual.state.work[0].inputs[0],'RED-X');
+    assert.ok(actual.delivery.operations[0].a>=155);
+  }
+});

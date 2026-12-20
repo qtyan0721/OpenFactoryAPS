@@ -234,6 +234,7 @@ impl State {
         let l = self.lots.get(&lot).ok_or("受入ロットがありません")?;
         check(
             l.producer.is_none()
+                && !lot.starts_with('@')
                 && l.material.unit == "mm"
                 && l.consumed == 0
                 && origin <= 1_000_000_000

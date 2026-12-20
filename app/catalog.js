@@ -1,7 +1,7 @@
 'use strict';
 // Versioned master data, per-route BOM, production orders and XLSX preview.
 function createCatalogUI({$,e,btn,input,select,tbl,empty,num,fmt,time,span,portName,text,units,role,
-  pendingSupply,get,save,simulate,render,openPage,timeInput,parseTime,announce,workLink,capacity}){
+  arrivalOptions,pendingSupply,get,save,simulate,render,openPage,timeInput,parseTime,announce,workLink,capacity}){
   const button=(op,label,id='',cls='',disabled=false)=>btn('cat-'+op,label,id,cls,disabled);
   const canEdit=()=>['publisher','planner'].includes(role());
   const line=s=>'<div class="swLine">'+s+'</div>';
@@ -125,7 +125,7 @@ function createCatalogUI({$,e,btn,input,select,tbl,empty,num,fmt,time,span,portN
       const lots=Object.values(state().lots).filter(l=>l.material.item===p.item&&l.material.unit===p.unit&&capacity(l)>0);
       const qty=p.qty*count;
       return select('catLot'+i,'@'+key+'　'+p.item+'　必要 '+fmt(qty)+p.unit,
-        [['','投入元を選択'],...lots.map(l=>[l.id,l.id+'　'+(l.counts?'残':'見込')+fmt(capacity(l))+p.unit])],'');
+        [['','投入元を選択'],...lots.map(l=>[l.id,l.id+'　'+(l.counts?'残':'見込')+fmt(capacity(l))+p.unit]),...arrivalOptions(p,qty)],'');
     }).join('');
   }
   function orders(){

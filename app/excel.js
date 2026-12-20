@@ -161,7 +161,7 @@ function parts(src){
 function bindings(src){
   const pairs=new Map();
   for(const token of src.split(',')){
-    const m=/^([A-Z0-9][A-Z0-9_-]*)=([A-Z0-9][A-Z0-9_-]*)$/.exec(token.trim());
+    const m=/^([A-Z0-9][A-Z0-9_-]*)=(@?[A-Z0-9][A-Z0-9_-]*)$/.exec(token.trim());
     ensure(m&&!pairs.has(m[1]),'材料ロットは R=ST-RED,B=ST-BLUE のように指定し、材料欄を重複させないでください。');
     pairs.set(m[1],m[2]);
   }

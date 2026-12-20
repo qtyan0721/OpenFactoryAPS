@@ -429,3 +429,28 @@
   #mrpPage .swLine input{width:116px}
   #mrpPage .swPad{padding:13px}
 }
+/* Receipt change and shipment comparison */
+#dlPage .swLine{align-items:end}
+#dlPage .swLine label{display:grid;gap:4px;font-size:12px;color:#435e73;max-width:100%}
+#dlPage input,#dlPage select{width:134px;max-width:100%;min-width:0;color:var(--nav)}
+#dlPage select,#dlCustomer{width:205px}
+#dlPage .dlPanel{border-left:4px solid var(--green)}
+#dlPage .dlPanel b{display:block;padding:9px 18px 9px 0}
+#dlPage .dlPanel p,#dlPage #dlSettings .swLine,#dlSettings p{margin-top:10px}
+#dlPage p,#dlPage small{line-height:1.55;color:#506778}
+#dlPage td,#dlPage th{white-space:nowrap;font-variant-numeric:tabular-nums}
+#dlPage .dlCompare{margin:14px 0;align-items:center;color:#415e73;font-size:13px}
+#dlPage .dlRail,#dlPage .dlAxis{min-width:200px;display:flex;justify-content:space-between}
+#dlPage .dlRail{height:25px;position:relative;background:repeating-linear-gradient(to right,#d4e2ea 0 1px,transparent 1px 25%),#f3f7fa}
+#dlPage .dlRail i{position:absolute;min-width:2px;height:8px;border-radius:2px}
+#dlPage .dlOld{top:3px;background:#91aabe}
+#dlPage .dlNew{bottom:3px;background:#037360}
+#dlPage .dlNew.shifted{background:#bd580a}
+#workshop .dlBanner{padding:10px 14px;background:#e9f4f8;color:#20455c;margin-bottom:15px;border-radius:7px}
+@media(max-width:620px){
+  #dlPage .swPad{padding:12px}
+  #dlPage .swStats{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #dlPage .swStats div{padding:8px 12px}
+  #dlPage .swHeading{gap:12px}
+  #dlPage .dlPanel button{flex:auto}
+}

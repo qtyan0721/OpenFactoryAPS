@@ -141,6 +141,36 @@ class WorkshopTests(unittest.TestCase):
         return self.request("POST", self.url + "/commands",
                             dict(revision=rev, request_id=key or str(uuid4()), command=action), who)
 
+    def test_delivery_impact_has_shared_revisions_and_separate_permissions(self):
+        self.url = "/api/v1/workshops/delivery"
+        edit = dict(type="mrp_reschedule", id="IN-101", at=150)
+        terms = dict(type="mrp_delivery", id="H102", customer="B", due=240, shipping=5)
+        receipt = dict(type="mrp_receive", id="IN-101", lot="RED-X", qty=1000, at=120)
+        new = dict(type="mrp_supply", id="OTHER", item="RED", qty=1000, at=210)
+        move = dict(type="mrp_rebind", job="H101-1-G", supply="IN-101", lot="@OTHER")
+        advance = dict(type="mrp_time", at=211)
+        for cmd in (edit, terms, move, advance):
+            for who in ("operator", "viewer"):
+                self.assertEqual(self.send(cmd, who=who).status_code, 403)
+        key = str(uuid4())
+        saved = self.send(edit, 0, "planner", key)
+        self.assertEqual(saved.status_code, 200, saved.text)
+        self.assertEqual(saved.json(), self.send(edit, 0, "planner", key).json())
+        self.assertEqual(self.send(receipt, 0).status_code, 409)
+        self.assertEqual(self.send(move, 1, "planner").status_code, 422)
+        orders = self.request("GET", self.url, who="viewer").json()["delivery"]["orders"]
+        self.assertEqual([orders[k]["margin"] for k in ("H101", "H102", "H103")], [-90, -35, 0])
+        self.assertEqual(self.send(terms, 1, "planner").json()["delivery"]["orders"]["H102"]["margin"], -25)
+        self.assertEqual(self.send(new, 2, "planner").status_code, 200)
+        self.assertEqual(self.send(move, 3, "planner").status_code, 200)
+        self.assertEqual(self.send(advance, 4, "planner").json()["schedule"][0]["status"], "blocked")
+        self.assertEqual(self.send(receipt, 5).status_code, 422)
+        accepted = self.send({**receipt, "id": "OTHER", "at": 212}, 5).json()
+        self.assertEqual(accepted["state"]["work"][0]["inputs"][0], "RED-X")
+        self.assertEqual(accepted["revision"], 6)
+        prior = self.request("GET", self.url + "?revision=1", who="viewer").json()
+        self.assertEqual(orders, prior["delivery"]["orders"])
+
     def test_mrp_shared_forecast_and_receipts(self):
         self.url = "/api/v1/workshops/mrp"
         original = self.request("GET", self.url, who="viewer").json()

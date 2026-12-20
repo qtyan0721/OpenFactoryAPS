@@ -90,6 +90,20 @@ struct Count {
 #[derive(Deserialize, Debug)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 enum Command {
+    MrpDelivery {
+        id: String,
+        customer: String,
+        due: u64,
+        shipping: u64,
+    },
+    MrpRebind {
+        job: String,
+        supply: String,
+        lot: String,
+    },
+    MrpTime {
+        at: u64,
+    },
     MrpPlan {
         plan: mrp::Plan,
     },
@@ -236,6 +250,8 @@ struct Lot {
 }
 #[derive(Serialize, Clone, Debug)]
 struct Work {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    order: Option<String>,
     run: Option<String>,
     baseline_run: Option<String>,
     #[serde(skip)]
@@ -266,6 +282,8 @@ struct Snapshot {
 #[derive(Default, Serialize, Clone)]
 struct State {
     mrp: mrp::Register,
+    #[serde(skip)]
+    forecast: mrp::flow::Overlay,
     tracking: Tracking,
     cutting: cutting::Register,
     #[serde(skip)]
@@ -388,6 +406,15 @@ impl State {
             .cloned()
             .ok_or_else(|| "工程の指定版がありません".into())
     }
+    // Two failed commitments must be recoverable one at a time.
+    fn retained_supply(&self, w: &Work, index: usize, port: usize) -> bool {
+        self.work.get(index).is_some_and(|old| {
+            old.revision == w.revision
+                && w.inputs
+                    .get(port)
+                    .is_some_and(|k| k.starts_with('@') && old.inputs.get(port) == Some(k))
+        })
+    }
     fn reserve(&mut self, w: &Work, index: usize) -> Result<()> {
         check(
             w.inputs.len() == w.spec.inputs.len(),
@@ -399,6 +426,10 @@ impl State {
                 ids.insert(key),
                 "同じ投入ロットは一つの作業に一度だけ指定できます",
             )?;
+            if self.retained_supply(w, index, k) {
+                continue;
+            }
+            self.prepare_supply(key)?;
             let l = self.lots.get(key).ok_or("投入ロットがありません")?;
             self.check_retained(key, w)?;
             check(!self.cutting.waste(key), "端面材・短尺廃材は投入できません")?;
@@ -424,15 +455,25 @@ impl State {
             )?;
         }
         self.check_bundle(w)?;
-        for (key, port) in w.inputs.iter().zip(&w.spec.inputs) {
+        for (k, (key, port)) in w.inputs.iter().zip(&w.spec.inputs).enumerate() {
+            if self.retained_supply(w, index, k) {
+                continue;
+            }
             self.lots.get_mut(key).unwrap().reserved += port.qty;
         }
         Ok(())
     }
-    fn release(&mut self, index: usize) {
+    fn release(&mut self, index: usize, revised: Option<&Work>) {
         let w = &self.work[index];
-        for (key, p) in w.inputs.iter().zip(&w.spec.inputs) {
-            self.lots.get_mut(key).unwrap().reserved -= p.qty;
+        for (k, (key, p)) in w.inputs.iter().zip(&w.spec.inputs).enumerate() {
+            if revised.is_some_and(|new| self.retained_supply(new, index, k)) {
+                continue;
+            }
+            let l = self.lots.get_mut(key).unwrap();
+            l.reserved -= p.qty;
+            if key.starts_with('@') && l.reserved == 0 {
+                self.lots.remove(key);
+            }
         }
     }
     #[allow(clippy::too_many_arguments)]
@@ -470,6 +511,7 @@ impl State {
             "出力ロットIDが重複します",
         )?;
         let w = Work {
+            order: None,
             run: None,
             baseline_run: None,
             member_due: vec![],
@@ -510,18 +552,39 @@ impl State {
     }
     fn apply(&mut self, cmd: Command) -> Result<()> {
         // Errors discard the entire temporary replay state. No partially applied command is persisted.
-        if !matches!(
-            cmd,
-            Command::Issue { .. }
-                | Command::CutPlan { .. }
-                | Command::MrpPlan { .. }
-                | Command::MrpSupply { .. }
-                | Command::MrpReschedule { .. }
-                | Command::MrpCancel { .. }
-        ) {
+        let unbound_change = match &cmd {
+            Command::MrpReschedule { id, .. } | Command::MrpCancel { id } => {
+                !self.lots.contains_key(&format!("@{id}"))
+            }
+            _ => false,
+        };
+        if !unbound_change
+            && !matches!(
+                cmd,
+                Command::Issue { .. }
+                    | Command::CutPlan { .. }
+                    | Command::MrpPlan { .. }
+                    | Command::MrpSupply { .. }
+                    | Command::MrpDelivery { .. }
+            )
+        {
             self.issued = None;
         }
         match cmd {
+            Command::MrpDelivery {
+                id,
+                customer,
+                due,
+                shipping,
+            } => self.set_delivery(id, customer, due, shipping)?,
+            Command::MrpRebind { job, supply, lot } => self.rebind_supply(&job, &supply, &lot)?,
+            Command::MrpTime { at } => {
+                check(
+                    at > self.clock && at < MAX_MINUTE,
+                    "現在より後、始業から31日未満の確認時刻を指定してください",
+                )?;
+                self.clock = at;
+            }
             Command::MrpPlan { plan } => self.set_mrp(plan)?,
             Command::MrpSupply { id, item, qty, at } => self.add_supply(id, item, qty, at)?,
             Command::MrpReschedule { id, at } => self.change_supply(&id, Some(at))?,
@@ -648,12 +711,12 @@ impl State {
                         "集合の芯線構成は新しい作業で変更してください",
                     )?;
                 }
-                self.release(i);
                 w.spec = spec;
                 w.inputs = inputs;
                 w.due = due;
                 w.not_before = not_before.unwrap_or(w.not_before);
                 w.revision = revision;
+                self.release(i, Some(&w));
                 self.reserve(&w, i)?;
                 self.work[i] = w;
                 for later in &self.work[i + 1..] {
@@ -676,7 +739,7 @@ impl State {
                     "着手済み、または後工程の予約がある作業は取り消せません",
                 )?;
                 check(!self.locked(w), "固定を解除してから取り消してください")?;
-                self.release(i);
+                self.release(i, None);
                 if let Some(r) = self.rules.as_mut() {
                     r.overrides.retain(|o| o.id != id);
                 }
@@ -856,7 +919,6 @@ impl State {
             }
             Command::Issue { method, snapshot } => {
                 let mut rows = self.schedule(&method)?;
-                check(self.can_issue(&rows),"着手中の見込が非稼働時間に重なるか、作業予定が計画期間の範囲外です。停止予定や見込を確認してください")?;
                 check(
                     rows.iter().any(|r| r.status == "pending"),
                     "計画を確定できる未着手作業がありません",
@@ -865,6 +927,7 @@ impl State {
                     rows.iter().all(|r| r.status != "blocked"),
                     "未割付作業を解消してから確定してください",
                 )?;
+                check(self.can_issue(&rows),"着手中の見込が非稼働時間に重なるか、作業予定が計画期間の範囲外です。停止予定や見込を確認してください")?;
                 if let Some(record) = snapshot {
                     let expected = Snapshot {
                         version: if self.runs.is_empty() {
@@ -912,10 +975,10 @@ impl State {
     }
 
     fn can_issue(&self, rows: &[ScheduleRow]) -> bool {
-        if rows
-            .iter()
-            .any(|r| r.status == "pending" && r.b.is_none_or(|b| b > MAX_MINUTE))
-        {
+        if rows.iter().any(|r| {
+            r.reason == capacity::HORIZON_ERROR
+                || (matches!(r.status, "pending" | "running") && r.b.is_none_or(|b| b > MAX_MINUTE))
+        }) {
             return false;
         }
 
@@ -945,7 +1008,13 @@ impl State {
         if !self.projected && !self.runs.is_empty() {
             return self.schedule_runs(method);
         }
-        let mut material_errors = self.coordinate_errors();
+        let mut material_errors = if self.forecast.skip_coordinates {
+            BTreeMap::new()
+        } else {
+            self.coordinate_errors()
+        };
+        material_errors.extend(self.forecast.blocked.clone());
+        let shortages = self.supply_blocks();
         let mut bounded_parts = false;
         let mut result: Vec<ScheduleRow> = vec![];
         let mut available = vec![self.clock; self.catalog.machines.len()];
@@ -1005,6 +1074,13 @@ impl State {
                         break;
                     }
                     let l = &self.lots[key];
+                    if let Some(id) = key.strip_prefix('@') {
+                        if let Some(reason) = shortages.get(key) {
+                            row.reason = reason.clone();
+                            break;
+                        }
+                        release = release.max(self.supply_time(id)?);
+                    }
                     if l.counts.as_ref().is_some_and(|c| c.good < l.reserved) {
                         row.reason = format!("{key} の良品が予約数に不足");
                         break;
@@ -1024,7 +1100,12 @@ impl State {
                     }
                 }
                 if row.reason.is_empty() && release >= until {
-                    row.reason = tracking::WINDOW_ERROR.into();
+                    row.reason = if until == MAX_MINUTE {
+                        capacity::HORIZON_ERROR
+                    } else {
+                        tracking::WINDOW_ERROR
+                    }
+                    .into();
                 }
                 if row.reason.is_empty() {
                     let id = w.id.clone();
@@ -1081,7 +1162,8 @@ impl State {
                     stops: vec![],
                 },
             };
-            if bounded_parts || self.rules.is_some() {
+            if bounded_parts || self.rules.is_some() || self.lots.keys().any(|k| k.starts_with('@'))
+            {
                 // Reject expired candidates inside each optimizer evaluation,
                 // before they can consume machine, worker or fixture capacity.
                 self.allocate(
@@ -1092,7 +1174,14 @@ impl State {
                 )?;
                 return Ok(result);
             }
-            for r in solve(&request)?.rows {
+            let basic = solve(&request)?;
+            // After the last planned receipt becomes a real lot there may be
+            // no explicit capacity rule left. Still enforce the time horizon.
+            if basic.rows.iter().any(|r| r.b > MAX_MINUTE) {
+                self.allocate(&request, &Rules::default(), &positions, &mut result)?;
+                return Ok(result);
+            }
+            for r in basic.rows {
                 let idx = positions[r.key.strip_suffix(".0").unwrap()];
                 result[idx].a = Some(r.a);
                 result[idx].b = Some(r.b);
@@ -1113,7 +1202,7 @@ pub fn replay(input: Workshop) -> Result<Value> {
     let sections: &[&str] = match input.seed.as_str() {
         "demo" => &["masters", "orders", "actuals"],
         "ready" => &["masters", "orders"],
-        "blank" | "line" | "service" | "cutting" | "cutcost" | "mrp" => &[],
+        "blank" | "line" | "service" | "cutting" | "cutcost" | "mrp" | "delivery" => &[],
         _ => return Err("初期データがありません".into()),
     };
     for section in sections {
@@ -1158,8 +1247,20 @@ pub fn replay(input: Workshop) -> Result<Value> {
             state.apply(cmd)?;
         }
     }
+    if input.seed == "delivery" {
+        let example: Workshop = serde_json::from_str(include_str!("../examples/delivery.json"))
+            .map_err(|e| e.to_string())?;
+        for cmd in example.events {
+            state.apply(cmd)?;
+        }
+    }
     let version = input.events.len();
+    let change = input.events.iter().rposition(Command::changes_arrival);
+    let mut previous = None;
     for (seq, event) in input.events.into_iter().enumerate() {
+        if change == Some(seq) {
+            previous = Some((state.clone(), seq, event.change_label()));
+        }
         state
             .apply(event)
             .map_err(|e| format!("変更 {}　{e}", seq + 1))?;
@@ -1185,11 +1286,18 @@ pub fn replay(input: Workshop) -> Result<Value> {
     }
     let changes = input.preview.map(|batch| state.import(batch)).transpose()?;
     let schedule = state.schedule(&input.method)?;
-    let mrp = state.material_requirements(&schedule, input.mrp_preview.as_ref())?;
+    let mrp = state.material_requirements(&schedule, input.mrp_preview.as_ref(), None)?;
+    let delivery = state.delivery_report(
+        &schedule,
+        &input.method,
+        input.mrp_preview.as_ref(),
+        &mrp,
+        previous,
+    )?;
     let valid_forecasts = state.can_issue(&schedule);
     let closed = state.calendar();
     let lanes: Vec<_> = state.catalog.machines.iter().map(|s| &s.name).collect();
     Ok(
-        json!({"schema":"aps.workshop.v1","cutting":cutting,"mrp":mrp,"seed":input.seed,"revision":version,"state":state,"schedule":schedule,"lanes":lanes,"closed":closed,"valid_forecasts":valid_forecasts,"changes":changes,"method":input.method}),
+        json!({"schema":"aps.workshop.v1","cutting":cutting,"mrp":mrp,"delivery":delivery,"seed":input.seed,"revision":version,"state":state,"schedule":schedule,"lanes":lanes,"closed":closed,"valid_forecasts":valid_forecasts,"changes":changes,"method":input.method}),
     )
 }

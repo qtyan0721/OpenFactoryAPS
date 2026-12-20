@@ -71,3 +71,11 @@ test('preview, commit and old-issue replay agree between native and WebAssembly'
     }
   }
 });
+
+test('order sheet supports planned arrivals alongside received lot IDs',()=>{
+  const convert=lots=>excel.convert(excel.autoMap([table('製造指示',[
+    excel.fields.製造指示,['H101','SO-101','HNS','1','1','0','150',lots]
+  ])])).batch.orders[0].lots;
+  assert.deepEqual(convert('R=@IN-101,B=B-01,T=T-01,C=C-01'),{R:'@IN-101',B:'B-01',T:'T-01',C:'C-01'});
+  for(const bad of ['R=@','R=@@IN-101','R=@IN-101,R=R-01'])assert.throws(()=>convert(bad),/材料ロット/);
+});

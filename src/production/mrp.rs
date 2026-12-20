@@ -1,6 +1,7 @@
 //! Time-phased material planning. Forecasts are independent of reservations.
 //! Only posting a receipt turns a scheduled arrival into an actual lot.
 use super::*;
+pub(super) mod flow;
 
 const MAX_QTY: u64 = 1_000_000_000;
 
@@ -65,6 +66,7 @@ struct Supply {
 pub(super) struct Register {
     plan: Plan,
     supplies: BTreeMap<String, Supply>,
+    deliveries: BTreeMap<String, flow::Delivery>,
 }
 impl Register {
     /// Hand off the entire matching forecast atomically to lot reservations.
@@ -91,6 +93,13 @@ impl State {
     pub(super) fn set_mrp(&mut self, plan: Plan) -> Result<()> {
         self.validate_plan(&plan)?;
         check(plan != self.mrp.plan, "所要量計画に変更がありません")?;
+        self.mrp.deliveries.retain(|id, _| {
+            self.catalog.orders.contains_key(id)
+                || plan
+                    .demands
+                    .iter()
+                    .any(|d| matches!(d,Demand::Route{id:k,..} if k==id))
+        });
         self.mrp.plan = plan;
         Ok(())
     }
@@ -210,6 +219,9 @@ impl State {
             self.mrp.supplies.get_mut(id).unwrap().at = at;
         } else {
             self.mrp.supplies.get_mut(id).unwrap().cancelled = true;
+            if let Some(l) = self.lots.get_mut(&format!("@{id}")) {
+                l.material.qty = 0;
+            }
         }
         Ok(())
     }
@@ -243,7 +255,12 @@ impl State {
         self.lots.get_mut(&lot).unwrap().released.push((at, qty));
         let p = self.mrp.supplies.get_mut(id).unwrap();
         p.remaining -= qty;
-        p.receipts.push(Receipt { lot, at, qty });
+        p.receipts.push(Receipt {
+            lot: lot.clone(),
+            at,
+            qty,
+        });
+        self.bind_receipt(id, &lot, qty)?;
         self.clock = at;
         Ok(())
     }
@@ -290,6 +307,8 @@ struct Row {
 struct Material {
     item: String,
     free: u64,
+    #[serde(skip)]
+    stock: Vec<(String, u64)>,
     reserved: u64,
     held: u64,
     overdue: u64,
@@ -450,6 +469,7 @@ impl State {
         &self,
         schedule: &[ScheduleRow],
         preview: Option<&Plan>,
+        targets: Option<&flow::Targets>,
     ) -> Result<Report> {
         let plan = preview.unwrap_or(&self.mrp.plan);
         if preview.is_some() {
@@ -508,7 +528,10 @@ impl State {
                                         qty: port.qty * (*sets as u64),
                                         slot_qty: definition.bom[slot].qty * (*sets as u64),
                                         single_lot_risk: false,
-                                        need,
+                                        need: targets
+                                            .and_then(|t| t.get(&(id.clone(), s.key.clone())))
+                                            .copied()
+                                            .map_or(need, |v| v as i64),
                                     },
                                 );
                             } else if let Some((parent, _)) = src.split_once('.') {
@@ -530,31 +553,44 @@ impl State {
             .filter(|s| !s.cancelled && s.remaining > 0)
         {
             let m = items.entry(s.item.clone()).or_default();
+            let free = s.remaining.saturating_sub(self.supply_reserved(&s.id));
             if s.at < self.clock {
-                m.overdue += s.remaining;
+                m.overdue += free;
             } else {
-                m.incoming(s.at, "supply", &s.id, s.remaining);
+                m.incoming(s.at, "supply", &s.id, free);
             }
         }
         let work: BTreeMap<_, _> = schedule.iter().map(|r| (&r.id, r)).collect();
         // Discover short firm lots before aggregating any inventory. A lot ID
         // cannot determine whether its free quantity belongs to this report.
+        let terminal = self.terminal_lots();
         let eligible: Vec<_> = self
             .lots
             .values()
             .filter_map(|l| {
                 let &code = codes.get(&l.material.item)?;
-                if self.tracking.kept.contains_key(&l.id)
+                if terminal
+                    .get(l.id.as_str())
+                    .is_some_and(|id| self.mrp.deliveries.contains_key(*id))
+                    || self.tracking.kept.contains_key(&l.id)
                     || self.cutting.waste(&l.id)
                     || self.cutting.assigned(&l.id)
                     || self.monitor_lot(l)
                 {
                     return None;
                 }
-                let short = l
-                    .counts
-                    .as_ref()
-                    .map_or(0, |c| l.reserved.saturating_sub(c.good));
+                let short = if let Some(id) = l.id.strip_prefix('@') {
+                    let supply = &self.mrp.supplies[id];
+                    if supply.cancelled || supply.at < self.clock {
+                        l.reserved
+                    } else {
+                        l.reserved.saturating_sub(supply.remaining)
+                    }
+                } else {
+                    l.counts
+                        .as_ref()
+                        .map_or(0, |c| l.reserved.saturating_sub(c.good))
+                };
                 if short > 0 {
                     items
                         .entry(code.clone())
@@ -575,6 +611,9 @@ impl State {
                 let free = c.good.saturating_sub(l.reserved);
                 m.free += free;
                 m.lots.add(free);
+                if free > 0 {
+                    m.stock.push((l.id.clone(), free));
+                }
                 m.held += c.hold;
             } else if let Some(row) = l.producer.as_ref().and_then(|id| work.get(id)) {
                 if let (Some(end), "pending" | "running") = (row.b, row.status) {

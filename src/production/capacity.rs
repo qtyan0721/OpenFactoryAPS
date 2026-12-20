@@ -1,6 +1,7 @@
 //! Finite capacity for the event-sourced workshop. Half-open intervals
 //! use integer minutes after 08:00 on production day 0.
 use super::*;
+pub(super) const HORIZON_ERROR: &str = "31日以内に段取りと加工が連続で入る空きがありません";
 type Calendar = Vec<Vec<[u64; 2]>>;
 
 #[derive(Default, Serialize, Deserialize, Debug, Clone)]
@@ -460,6 +461,13 @@ impl State {
                 }
             })
             .collect();
+        reservations.extend(self.forecast.fixed.iter().map(|(start, end, assignment)| {
+            Reservation {
+                start: *start,
+                end: *end,
+                assignment,
+            }
+        }));
         reservations.sort_by_key(|p| p.start);
         for j in &p.d.jobs {
             let w = &self.work[positions[j.id.as_str()]];
@@ -689,7 +697,7 @@ impl Dispatch<'_> {
             } else if t.pinned {
                 "固定した時刻・設備・段取り・担当を維持できません"
             } else {
-                "31日以内に段取りと加工が連続で入る空きがありません"
+                HORIZON_ERROR
             })
         })
     }

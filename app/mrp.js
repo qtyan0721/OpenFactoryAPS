@@ -6,7 +6,7 @@ function createMrpUI({$,e,btn,input,select,tbl,empty,time,fmt,timeInput,parseTim
   const state=()=>get().state;
   const reg=()=>state().mrp;
   const mat=code=>state().catalog.items[code];
-  const report=()=>draft?.result||get().mrp;
+  const report=()=>draft?.result||(tab==='finite'&&get().delivery.capacity)||get().mrp;
   const button=(op,...rest)=>btn('mrp-'+op,...rest);
   const flag=(name,style)=>`<span class="swTag ${style}">${e(name)}</span>`;
   const label=code=>e(mat(code).name)+' <small>'+e(code)+'</small>';
@@ -89,7 +89,7 @@ function createMrpUI({$,e,btn,input,select,tbl,empty,time,fmt,timeInput,parseTim
         <td>${draft?'試算中':button('propose','入荷予定に登録',m.item+'|'+r.at,'swLink',!canPlan())}</td></tr>`;
     }).join('');
     return `<div class="swStats">${counters.map(([title,value,unit,css])=>`<div><label>${title}</label><strong class="${value&&css||''}">${fmt(value)}</strong> <small>${unit}</small></div>`).join('')}</div>
-      ${missing.length?`<div class="swAlert">製造指示の予約ロットで良品が不足しています。${missing.join('、')}。判定・投入元を見直してください。手配案には加えていません。</div>`:''}
+      ${missing.length?`<div class="swAlert">製造指示の予約に対し、良品または入荷予定が不足しています。${missing.join('、')}。入荷時刻・判定・投入元を見直してください。手配案には加えていません。</div>`:''}
       ${supplyList().some(late)?'<div class="swAlert">入荷遅れは供給から除外しています。再手配の前に「入荷管理」で受入または予定変更を行ってください。</div>':''}
       <section class="card"><div class="swBetween swPad"><h2>${draft?'試算結果　未保存':'手配提案'}　<small>手配期限の早い順</small></h2>
         ${button('csv','提案をCSV保存','','',!needs.length)}</div>
@@ -162,20 +162,23 @@ function createMrpUI({$,e,btn,input,select,tbl,empty,time,fmt,timeInput,parseTim
       const status=s.cancelled?flag('残取消','pending'):!s.remaining?flag('受入済','done'):late(s)?flag('遅れ','blocked'):s.receipts.length?flag('一部受入','running'):flag('入荷待ち','pending');
       return `<tr><td>${status}</td><td>${e(s.id)}</td><td>${label(s.item)}</td><td>${time(s.at)}</td><td>${quantity(s.qty,s.item)}</td>
         <td>${s.cancelled?'0（取消 '+fmt(s.remaining)+'）':fmt(s.remaining)}</td>
+        <td>${fmt(state().lots['@'+s.id]?.reserved||0)} / ${fmt(open(s)?Math.max(0,s.remaining-(state().lots['@'+s.id]?.reserved||0)):0)}</td>
         <td>${s.receipts.map(v=>jumpLot(v.lot)+' '+fmt(v.qty)+' / '+time(v.at)).join('<br>')||'—'}</td>
-        <td>${open(s)&&!form?button('receive','受入',s.id,'swLink',!canAct())+button('reschedule','時刻変更',s.id,'swLink',!canPlan())+button('cancel','残取消',s.id,'swLink',!canPlan()):''}</td></tr>`;
+        <td>${open(s)&&!form?btn('dl-open','納期試算',s.id,'swLink')+button('receive','受入',s.id,'swLink',!canAct())+button('reschedule','時刻変更',s.id,'swLink',!canPlan())+button('cancel','残取消',s.id,'swLink',!canPlan()):''}</td></tr>`;
     }).join('');
     return `<section class="card"><div class="swBetween swPad"><div><h2>入荷予定と受入履歴</h2>
       <p>入荷遅れは供給に含めません。予定分の受入はここから登録してください。</p></div>${button('new','＋ 入荷予定','','primary',!canPlan()||!!form)}</div>
-      ${rows?tbl(['状態','入荷番号','品目','予定時刻','予定数','未入荷残','受入ロット・数量・時刻','操作'],rows):empty('登録した入荷予定はありません。')}</section>`;
+      ${rows?tbl(['状態','入荷番号','品目','予定時刻','予定数','未入荷残','予約 / 空き','受入ロット・数量・時刻','操作'],rows):empty('登録した入荷予定はありません。')}</section>`;
   }
   function view(){
     const tabs=[['report','所要量・手配提案'],['edit','需要・調達条件'],['supply','入荷管理']];
+    if(get().delivery?.capacity)tabs.splice(1,0,['finite','設備基準の所要量']);
     const ready=itemOptions().length>0;
     return `<div id="mrpPage">
       <div class="swHeading"><div><h1>材料所要量計画 <small>MRP</small></h1>
         <p>現在 ${time(state().clock)}　未指示の需要 ${reg().plan.demands.length} 件　入荷待ち ${supplyList().filter(open).length} 件</p></div>
       ${ready?`<div class="seg">${tabs.map(([k,title])=>button('tab',title,k,tab===k?'on':'')).join('')}</div>`:''}</div>
+      ${ready&&tab!=='edit'&&!form?`<div class="swBetween swHint dlBanner"><span>${tab==='finite'?'指示済み枠を確保し、材料があれば設備に割り付く最早時刻から所要量を計算します。':tab==='supply'?'指示の予約分を差し引いた空きを表示します。':'製造期限から所要量を逆算します。入荷の遅れと設備待ちは納期影響で確認できます。'}</span>${btn('tab','納期影響を開く','delivery')}</div>`:''}
       ${ready?(tab==='edit'?edit():tab==='supply'?(form?editor():'')+supplies():`<div id="mrpResult">${results()}</div>`):
         `<section class="card swPad"><h2>計算に使う品目を登録してください</h2>
         <p>品目を登録すると、直接需要と調達条件を設定できます。製造予定には経路・BOMが必要です。上部の「材料所要量サンプル」で計算例を確認できます。</p>
