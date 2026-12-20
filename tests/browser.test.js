@@ -28,7 +28,7 @@ async function exercise(){
     await settle();
   };
   window.confirm=()=>true;
-  const read=()=>JSON.parse(localStorage.getItem('OpenFactoryAPS.v16.line')||'[]');
+  const read=()=>JSON.parse(localStorage.getItem('OpenFactoryAPS.v17.line')||'[]');
   const op=s=>'tr-fab-'+s;
   await settle();
   await fill('swSeed','line');
@@ -105,9 +105,39 @@ async function exercise(){
   check(!!$('#swWire option[value="scale"]')&&!$('#swWire option[value="reverse"]'),'gather modes');
   await fill('swKind','process');
   check(!!$('#swWire option[value="reverse"]'),'reel modes');
+  await fill('swSeed','service');
+  check($('.auTree').innerText.includes('PCB-0742'),'tree serial');
+  await click('tr-needs');
+  check($('.auPanel').innerText.includes('Q9-1'),'shortage');
+  await click('tr-backUnit');
+  await click('tr-partial');
+  await fill('trId','D1');
+  await fill('trReason','基板交換');
+  await click('tr-preview',null,true);
+  $('.auRemove[value="2"]').click();
+  await click('tr-preview');
+  await click('tr-apply');
+  await click('start');
+  await click('finish',null,true);
+  await fill('trGrade1','hold');
+  await click('finish');
+  await click('tr-order');
+  check($('#trInput0').value==='D1-1'&&!$('#trInput1 option[value="D1-2"]'),'retained and held');
+  await fill('trInput1','BOARD-B');
+  await fill('trId','B1');
+  await fill('trReason','代替基板B');
+  await click('tr-preview');
+  check($('#trPreview').innerText.includes('PCB-0801'),'confirm new board');
+  await click('tr-apply');
+  await click('start');
+  await click('finish');
+  await click('tab','units');
+  await click('tr-impact');
+  await click('tr-exampleImpact');
+  check($('#trResults').innerText.includes('取外済'),'old board removed');
 }
 
-test('wire forms, invalidation, explicit grading and coordinate drilldown in Chrome',{
+test('wire processing, partial repair, grading and component tracing in Chrome',{
   skip:process.platform!=='linux'||(!process.env.APS_CHROMIUM&&process.env.GITHUB_ACTIONS!=='true')
 },()=>{
   const dir=mkdtempSync(join(tmpdir(),'aps-browser-'));

@@ -370,6 +370,7 @@ struct Task<'a> {
     tool: Option<usize>,
     earliest: u64,
     pinned: bool,
+    until: u64,
     pin_due: Option<u64>,
     urgent: bool,
 }
@@ -480,6 +481,7 @@ impl State {
                 people,
                 tool,
                 pinned,
+                until: self.part_window(w).1,
                 pin_due: if pinned {
                     w.baseline.map(|t| t[0])
                 } else {
@@ -626,6 +628,7 @@ impl Dispatch<'_> {
             return failure("必要資格を持つ作業者がいません");
         }
         let mut best = None;
+        let mut expired = false;
         let mut rank = None;
         let cursor = if t.pinned { &self.resources } else { free };
         for &m in &j.ops[0].resources {
@@ -637,6 +640,9 @@ impl Dispatch<'_> {
                 let earliest = floor.max(worker.map_or(0, |k| cursor.worker[k]));
                 if t.pinned {
                     let [a, b] = t.work.baseline.unwrap();
+                    if a >= t.until {
+                        return failure(tracking::WINDOW_ERROR);
+                    }
                     let prior = t.work.baseline_assignment.as_ref().unwrap();
                     let s = prior.setup;
                     if a < earliest
@@ -658,6 +664,10 @@ impl Dispatch<'_> {
                 let Some(slot) = self.gap(t, j, m, worker, earliest, cursor) else {
                     continue;
                 };
+                if slot.a >= t.until {
+                    expired = true;
+                    continue;
+                }
                 let key = (slot.b, slot.s, m != preferred, slot.a, m, worker);
                 if rank.is_none_or(|old| key < old) {
                     rank = Some(key);
@@ -670,7 +680,9 @@ impl Dispatch<'_> {
             }
         }
         best.unwrap_or_else(|| {
-            failure(if t.pinned {
+            failure(if expired {
+                tracking::WINDOW_ERROR
+            } else if t.pinned {
                 "固定した時刻・設備・段取り・担当を維持できません"
             } else {
                 "31日以内に段取りと加工が連続で入る空きがありません"

@@ -133,6 +133,7 @@ enum Command {
         spec: Master,
     },
     Receive {
+        external: Option<String>,
         lot: String,
         material: Port,
     },
@@ -363,6 +364,7 @@ impl State {
                 "同じ投入ロットは一つの作業に一度だけ指定できます",
             )?;
             let l = self.lots.get(key).ok_or("投入ロットがありません")?;
+            self.check_retained(key, w)?;
             check(
                 !self.monitor_lot(l),
                 "監視用ウェハの出力は製品工程へ投入できません",
@@ -513,12 +515,19 @@ impl State {
                 check(versions.last() != Some(&spec), "変更内容がありません")?;
                 versions.push(spec);
             }
-            Command::Receive { lot, material } => {
+            Command::Receive {
+                lot,
+                material,
+                external,
+            } => {
                 check(
                     ident(&lot) && valid_port(&material) && !self.lots.contains_key(&lot),
                     "受入ロットの重複、品目または数量の不正です",
                 )?;
                 self.check_unit(&material)?;
+                if let Some(tag) = external {
+                    self.register_external(&lot, &material, tag)?;
+                }
                 let qty = material.qty;
                 self.lots.insert(
                     lot.clone(),
@@ -686,6 +695,11 @@ impl State {
                 if self.tracking.wire_plans.contains_key(&id) {
                     check(at >= w.not_before, "線材指示の登録時点より前には戻せません")?;
                 }
+                let (from, until) = self.part_window(w);
+                check(
+                    at >= from && at < until,
+                    "代替品の使用可能期間外です。部品と着手時刻を確認してください",
+                )?;
                 self.track_start(i, at, offsets, serial, reason)?;
                 for (key, qty) in needed {
                     self.lots.get_mut(&key).unwrap().consumed += qty;
@@ -725,6 +739,7 @@ impl State {
                     w.start.is_some_and(|a| at > a) && w.end.is_none() && at <= MAX_MINUTE,
                     "未着手・完了済み、または時刻の逆転です",
                 )?;
+                let counts = self.complete_retained(w, counts)?;
                 check(counts.len() == w.outputs.len(), "出力ごとの数量が必要です")?;
                 for (key, c) in w.outputs.iter().zip(counts) {
                     if self.tracking.lengths.contains_key(key) {
@@ -864,6 +879,7 @@ impl State {
             return self.schedule_runs(method);
         }
         let mut material_errors = self.coordinate_errors();
+        let mut bounded_parts = false;
         let mut result: Vec<ScheduleRow> = vec![];
         let mut available = vec![self.clock; self.catalog.machines.len()];
         let mut jobs = vec![];
@@ -900,12 +916,19 @@ impl State {
                 row.status = "running";
                 row.b = Some(available[row.assignment.lane]);
             } else {
+                let (from, until) = self.part_window(w);
+                bounded_parts |= w.spec.kind == Kind::Assemble
+                    && w.inputs
+                        .iter()
+                        .zip(&w.spec.inputs)
+                        .any(|(k, p)| self.lots[k].material.item != p.item);
                 let mut release = if self.rules.is_some() {
                     self.clock
                 } else {
                     available[w.spec.lane]
                 }
-                .max(w.not_before);
+                .max(w.not_before)
+                .max(from);
                 let mut pred = BTreeSet::new();
                 if let Some(reason) = material_errors.remove(&w.id) {
                     row.reason = reason;
@@ -932,6 +955,9 @@ impl State {
                             _ => release = release.max(p.b.unwrap()),
                         }
                     }
+                }
+                if row.reason.is_empty() && release >= until {
+                    row.reason = tracking::WINDOW_ERROR.into();
                 }
                 if row.reason.is_empty() {
                     let id = w.id.clone();
@@ -988,8 +1014,15 @@ impl State {
                     stops: vec![],
                 },
             };
-            if let Some(rules) = &self.rules {
-                self.allocate(&request, rules, &positions, &mut result)?;
+            if bounded_parts || self.rules.is_some() {
+                // Reject expired candidates inside each optimizer evaluation,
+                // before they can consume machine, worker or fixture capacity.
+                self.allocate(
+                    &request,
+                    self.rules.as_ref().unwrap_or(&Rules::default()),
+                    &positions,
+                    &mut result,
+                )?;
                 return Ok(result);
             }
             for r in solve(&request)?.rows {
@@ -1013,7 +1046,7 @@ pub fn replay(input: Workshop) -> Result<Value> {
     let sections: &[&str] = match input.seed.as_str() {
         "demo" => &["masters", "orders", "actuals"],
         "ready" => &["masters", "orders"],
-        "blank" | "line" => &[],
+        "blank" | "line" | "service" => &[],
         _ => return Err("初期データがありません".into()),
     };
     for section in sections {
@@ -1023,11 +1056,18 @@ pub fn replay(input: Workshop) -> Result<Value> {
             state.apply(cmd)?;
         }
     }
-    if input.seed == "line" {
+    if input.seed == "line" || input.seed == "service" {
         let example: Workshop = serde_json::from_str(include_str!("../examples/line.json"))
             .map_err(|e| e.to_string())?;
         for event in example.events {
             state.apply(event)?;
+        }
+    }
+    if input.seed == "service" {
+        let extra: Workshop = serde_json::from_str(include_str!("../examples/service.json"))
+            .map_err(|e| e.to_string())?;
+        for cmd in extra.events {
+            state.apply(cmd)?;
         }
     }
     let version = input.events.len();

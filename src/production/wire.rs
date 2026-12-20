@@ -59,7 +59,8 @@ impl State {
         let l = self.lots.get(&lot).ok_or("線材がありません")?;
         let qty = l.material.qty;
         check(
-            self.tracking.lengths.contains_key(&lot)
+            !self.tracking.kept.contains_key(&lot)
+                && self.tracking.lengths.contains_key(&lot)
                 && l.counts.as_ref().is_some_and(|c| c.good == qty)
                 && l.reserved == l.consumed
                 && l.consumed == offset

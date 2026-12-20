@@ -3,7 +3,7 @@
 // reporting every constituent as an ancestor of every separated wire.
 const Genealogy=(()=>{
   const kinds={gather:'集合',separate:'解束',split:'分割・切断',assemble:'組立',process:'加工',inspect:'検査',dice:'チップ化'};
-  function walk(state,root,forward,includePlan=false){
+  function walk(state,root,forward,includePlan=false,stopAtAssembly=false){
     if(!Object.hasOwn(state.lots,root))throw Error('ロットがありません。');
     const queue=[{key:root,channel:null,ports:[],depth:0}],visited=new Set(),edges=[];
     const work=new Map(state.work.map(w=>[w.id,w]));
@@ -21,6 +21,7 @@ const Genealogy=(()=>{
       const related=forward?(consumers.get(key)||[]):[work.get(lot.producer)].filter(Boolean);
       for(const w of related){
         if(!includePlan&&w.end===null)continue;
+        if(stopAtAssembly&&['assemble','dismantle'].includes(w.spec.kind))continue;
         const children=forward?w.outputs:w.inputs;
         const filter=forward?'separate':'gather';
         const remember=forward?'gather':'separate';

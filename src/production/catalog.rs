@@ -414,6 +414,7 @@ impl State {
             return Ok(false);
         }
         self.apply(Command::Receive {
+            external: None,
             lot: r.lot,
             material,
         })?;

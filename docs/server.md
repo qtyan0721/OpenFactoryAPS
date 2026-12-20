@@ -50,9 +50,13 @@ export APS_USERS="$(.venv/bin/python -c 'import json,secrets; print(json.dumps({
 - 起動既定値はループバック。LAN 試行には社内管理の TLS 終端、アクセス制限、接続キー更新と失効、DB バックアップと復元試験を別途用意する。画面は HTTPS またはループバック接続時に共有欄を表示する。サーバーに再計算を依頼できるのは登録された利用者だけ。
 - 画面は手動更新。外部システムからの自動実績取込、作業者別の交替勤務、履歴保管期限、SSO は未実装。実データを公開リポジトリやテスト環境へ入れない。
 
+## 組立・修理の共有
+
+`/api/v1/workshops/service` を追加した。導入時はサーバーとクライアントを揃え、既存データのバックアップと履歴再生の確認を行う。起動時にサンプル用の行を追加し、既存の記録を残す。イベントの必須項目は従来どおり。`receive.external`、`unit_rule.rule.substitutes` の使用期間・優先順、`unit_order.order.remove` が任意項目。部分分解後の `finish.counts` は取り外した位置の昇順で指定する。詳細は [組立と修理の操作・項目](service.md) と [修理の入力例](../examples/repair.json) を参照。
+
 ## 製造管理 API
 
-- `GET /api/v1/workshops/{name}?method=base` で計画と履歴を取得する。name は demo、ready、blank、line（線材と組立の例）。任意の `revision` で過去の更新番号までを再生する。method は base、ga、sa、mix。
+- `GET /api/v1/workshops/{name}?method=base` で計画と履歴を取得する。name は demo、ready、blank、line（線材と組立の例）、service（組立・修理の例）。任意の `revision` で過去の更新番号までを再生する。method は base、ga、sa、mix。
 - `POST /api/v1/workshops/{name}/commands` の JSON は `revision`、操作ごとの UUID `request_id`、`method`、`command`。操作の例は [再計画入力](../examples/replan.json) の events を参照する。確定操作では command.method と method を一致させる。
 - `aps_workshop` の対象行をロックし、権限・版・要求IDを確認する。`aps_event` の追加、Rust による全件の再検証、版の増加を同一トランザクションで処理する。古い版は 409。入力の不整合は 422。重複した同一要求は再登録せず現在の版を返す。
 - 試作段階では各版が初期例と計算アルゴリズムに依存する。アプリと DB の版を一緒に管理し、更新前に控えを取る。別版への移行や監査用の改ざん防止は未実装。
@@ -75,7 +79,7 @@ export APS_USERS="$(.venv/bin/python -c 'import json,secrets; print(json.dumps({
 
 ### 炉ラン
 
-[操作手順](furnace.md) と [登録例](../examples/furnace.json) を参照。クライアントとサーバーをともに v0.16 に更新する。
+[操作手順](furnace.md) と [登録例](../examples/furnace.json) を参照。クライアントとサーバーをともに v0.17 に更新する。
 
 |権限|操作|検査内容|
 |---|---|---|

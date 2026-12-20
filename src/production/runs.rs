@@ -347,6 +347,8 @@ impl State {
         for i in indices {
             let w = &mut self.work[i];
             let key = &w.inputs[0];
+            self.tracking
+                .propagate_single(w, self.lots[key].material.qty);
             self.lots.get_mut(key).unwrap().consumed = p.lots[key].consumed;
             w.actual = Some(assigned.clone());
             w.start = Some(at);

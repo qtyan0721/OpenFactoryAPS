@@ -387,3 +387,35 @@ fn sixty_four_positions_share_one_cycle_and_each_keep_one_output() {
         assert_eq!(output["counts"]["hold"], 1 - n % 2);
     }
 }
+
+#[test]
+fn every_member_inherits_its_own_external_serial_and_root_lot() {
+    let mut v = json!({"schema":"aps.workshop.v1","seed":"blank","method":"base","events":[]});
+    apply(
+        &mut v,
+        json!({"type":"master","previous":0,"spec":{"code":"EPI","name":"成長","kind":"process","lane":3,"minutes":60,"inputs":[{"item":"基板","qty":1,"unit":"枚"}],"outputs":[{"item":"成長品","qty":1,"unit":"枚"}]}}),
+    );
+    for i in [1, 2] {
+        let lot = format!("BASE{i}");
+        apply(
+            &mut v,
+            json!({"type":"receive","lot":lot,"material":{"item":"基板","qty":1,"unit":"枚"},"external":format!("PCB-{i}")}),
+        );
+        apply(
+            &mut v,
+            json!({"type":"plan","id":format!("E{i}"),"ticket":"WO-30","code":"EPI","revision":1,"inputs":[lot],"due":300}),
+        );
+    }
+    for event in fixture()["events"].as_array().unwrap() {
+        apply(&mut v, event.clone());
+    }
+    apply(&mut v, start());
+    apply(&mut v, finish());
+    let state = evaluate(&v).unwrap();
+    let t = &state["state"]["tracking"];
+    for i in [1, 2] {
+        let k = format!("E{i}-1");
+        assert_eq!(t["external"][&k], format!("PCB-{i}"));
+        assert_eq!(t["origins"][&k], format!("BASE{i}"));
+    }
+}

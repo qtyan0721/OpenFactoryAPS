@@ -365,6 +365,33 @@ class WorkshopTests(unittest.TestCase):
         self.assertEqual(snapshot["tracking"]["wire_plans"]["MID1"]["target"], 2)
         self.assertEqual(snapshot["lots"]["REV1-1"]["reserved"], 1195)
 
+    def test_partial_repair_shared_revision_conflict_and_retry(self):
+        self.url = "/api/v1/workshops/service"
+        path = Path(__file__).resolve().parents[1] / "examples" / "repair.json"
+        events = json.loads(path.read_text("utf8"))["events"]
+        self.assertEqual(self.send(events[0], who="operator").status_code, 403)
+        self.assertEqual(self.send(events[0], who="planner").status_code, 200)
+        self.assertEqual(self.send(events[0], who="publisher").status_code, 409)
+        self.assertEqual(self.send(events[1], 1).status_code, 200)
+        self.assertEqual(self.send(events[2], 2).status_code, 200)
+        bad = dict(type="unit_order", order=dict(events[3]["order"], inputs=["D1-1", "BOARD-B", "CASE-01"]))
+        self.assertEqual(self.send(bad, 3, "planner").status_code, 422)
+        for n, event in enumerate(events[3:], 3):
+            role = "planner" if n == 3 else "operator"
+            key = str(uuid4())
+            first = self.send(event, n, role, key=key)
+            self.assertEqual(first.status_code, 200, first.text[:250])
+            self.assertEqual(first.json(), self.send(event, n, role, key=key).json())
+        snapshot = self.request("GET", self.url).json()
+        self.assertEqual(snapshot["revision"], 6)
+        t = snapshot["state"]["tracking"]
+        self.assertEqual(t["parts"]["B1"][1]["identity"], "EXT:PCB-0801")
+        self.assertEqual(t["parts"]["B1"][0]["use_no"], 1)
+        prev = self.request("GET", self.url + "?revision=3").json()["state"]
+        self.assertNotIn("B1", prev["tracking"]["parts"])
+        self.assertEqual(prev["tracking"]["kept"]["D1-1"], "SYS-1001")
+        self.assertEqual(prev["lots"]["D1-2"]["counts"]["hold"], 1)
+
     def test_serialized_recovery_race_substitute_and_replay(self):
         self.url = "/api/v1/workshops/line"
         data = dict(serial="SN-1001", action="disassemble", id="R1", due=215, inputs=[], reason="端子交換")

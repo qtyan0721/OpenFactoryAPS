@@ -1,6 +1,10 @@
 # OpenFactoryAPS for Windows x64
 
-## v0.16 の逆巻きと中抜きを試す
+## v0.17 の組立・修理を試す
+
+ZIP を新しいフォルダーに展開し、`OpenFactoryAPS.html` を Edge または Chrome で開く。右上の「組立・修理サンプル」を選び、「個体組立」で SYS-1001 の位置2の基板を交換する。操作の詳細は [部分分解と影響先の手順](service.md)、検証内容は [設計と画面のレビュー](design-review-v0.17.md) を参照。サンプルは架空。社内共有には別途サーバーが必要。
+
+## 逆巻きと中抜きを試す
 
 新しいフォルダーに展開し、`OpenFactoryAPS.html` を Edge または Chrome で開く。「線材・組立サンプル」→「線材管理」で「例を入力　逆巻き」を押す。1工程ずつ試算、指示登録、着手、出力判定と完了を行う。[4工程の手順と元巻座標の照合表](wire.md) を参照。
 
@@ -32,6 +36,8 @@ ZIP を新しいフォルダーに展開し、`OpenFactoryAPS.html` を Edge ま
 
 ```powershell
 .\schedule-core.exe examples\wire.json
+.\schedule-core.exe examples\service.json
+.\schedule-core.exe examples\repair.json
 .\schedule-core.exe examples\line.json
 .\schedule-core.exe examples\furnace.json
 .\schedule-core.exe examples\shifts.json
@@ -41,7 +47,7 @@ ZIP を新しいフォルダーに展開し、`OpenFactoryAPS.html` を Edge ま
 .\schedule-core.exe examples\tiny.json
 ```
 
-成功時は JSON を返す。wire の END1-1 は現物長245 mmで赤線の元巻範囲は11,555以上11,805未満となる。line の `state.tracking` では、残材 C1-2 の赤線は10,805 mmから始まり、個体 SN-1001 の初回組立 A1 の端子は PIN-A#1 になる。furnace は E1 と E2 の a が0、b が60で、Q2 の b が165。shifts は E2 の lane が7、E1 の setup が15、Q2 の b が275。import は14作業で、登録順での最終完了は始業190分後となる。replan は schedule 内の E2 の b が 210、Q2 の b が 280 になる。以下の指標は残りの2つの例題に対応する。`score` の順は納期超過件数、遅れ合計分、段取り分、変更工程数、始業から最終完了までの分。初期データの期待値は factory が `[0,0,35,9,410]`、tiny が `[0,0,30,4,125]`。読めない入力や制約違反は標準エラーへ出力する。
+成功時は JSON を返す。service は P1 の基板が EXT:PCB-0742、repair は B1 で EXT:PCB-0801 に交換され、D1-2 で旧基板1点が保留になる。wire の END1-1 は現物長245 mmで赤線の元巻範囲は11,555以上11,805未満となる。line の `state.tracking` では、残材 C1-2 の赤線は10,805 mmから始まり、個体 SN-1001 の初回組立 A1 の端子は PIN-A#1 になる。furnace は E1 と E2 の a が0、b が60で、Q2 の b が165。shifts は E2 の lane が7、E1 の setup が15、Q2 の b が275。import は14作業で、登録順での最終完了は始業190分後となる。replan は schedule 内の E2 の b が 210、Q2 の b が 280 になる。以下の指標は残りの2つの例題に対応する。`score` の順は納期超過件数、遅れ合計分、段取り分、変更工程数、始業から最終完了までの分。初期データの期待値は factory が `[0,0,35,9,410]`、tiny が `[0,0,30,4,125]`。読めない入力や制約違反は標準エラーへ出力する。
 
 ## 配布の範囲
 

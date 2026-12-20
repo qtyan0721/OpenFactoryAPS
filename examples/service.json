@@ -1,0 +1,23 @@
+{
+  "schema": "aps.workshop.v1",
+  "seed": "line",
+  "method": "base",
+  "events": [
+    {"type": "master", "previous": 0, "spec": {"code": "SYS", "name": "制御装置組立", "kind": "assemble", "lane": 5, "minutes": 20, "inputs": [{"item": "ハーネス", "unit": "組", "qty": 1}, {"item": "制御基板A", "unit": "個", "qty": 1}, {"item": "ケース", "unit": "個", "qty": 1}], "outputs": [{"item": "制御装置", "unit": "台", "qty": 1}]}},
+    {"type": "master", "previous": 0, "spec": {"code": "TEST", "name": "基板の受入検査", "kind": "inspect", "lane": 6, "minutes": 10, "inputs": [{"item": "制御基板A", "unit": "個", "qty": 1}], "outputs": [{"item": "制御基板A", "unit": "個", "qty": 1}]}},
+    {"type": "receive", "lot": "BOARD-A", "material": {"item": "制御基板A", "unit": "個", "qty": 1}, "external": "PCB-0742"},
+    {"type": "receive", "lot": "BOARD-B", "material": {"item": "制御基板B", "unit": "個", "qty": 1}, "external": "PCB-0801"},
+    {"type": "receive", "lot": "BOARD-C", "material": {"item": "制御基板C", "unit": "個", "qty": 1}, "external": "PCB-0820"},
+    {"type": "receive", "lot": "BOARD-Q", "material": {"item": "制御基板A", "unit": "個", "qty": 1}, "external": "PCB-0912"},
+    {"type": "receive", "lot": "CASE-01", "material": {"item": "ケース", "unit": "個", "qty": 3}},
+    {"type": "unit_rule", "rule": {"code": "SYS", "revision": 1, "minutes": 10, "substitutes": [{"port": 2, "item": "制御基板B", "priority": 1, "valid_from": 0, "valid_until": 300}, {"port": 2, "item": "制御基板C", "priority": 2, "valid_from": 0, "valid_until": 600}]}},
+    {"type": "plan", "id": "P1", "code": "SYS", "revision": 1, "inputs": ["A1-1", "BOARD-A", "CASE-01"], "ticket": "WO-201", "due": 280},
+    {"type": "start", "id": "P1", "at": 75, "serial": "SYS-1001"},
+    {"type": "finish", "id": "P1", "at": 95, "counts": [{"good": 1, "hold": 0, "scrap": 0}]},
+    {"type": "plan", "id": "A9", "code": "ASM", "revision": 1, "inputs": ["RED-01", "BLUE-01", "PIN-A"], "ticket": "WO-202", "due": 210},
+    {"type": "plan", "id": "Q9", "code": "TEST", "revision": 1, "inputs": ["BOARD-Q"], "ticket": "WO-202", "due": 190},
+    {"type": "plan", "id": "P9", "code": "SYS", "revision": 1, "inputs": ["A9-1", "Q9-1", "CASE-01"], "ticket": "WO-202", "due": 280},
+    {"type": "start", "id": "Q9", "at": 95},
+    {"type": "finish", "id": "Q9", "at": 105, "counts": [{"good": 0, "hold": 1, "scrap": 0}]}
+  ]
+}

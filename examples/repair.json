@@ -1,0 +1,13 @@
+{
+  "schema": "aps.workshop.v1",
+  "seed": "service",
+  "method": "base",
+  "events": [
+    {"type": "unit_order", "order": {"id": "D1", "action": "disassemble", "reason": "基板の交換", "serial": "SYS-1001", "due": 300, "inputs": [], "remove": [2]}},
+    {"type": "start", "id": "D1", "at": 105},
+    {"type": "finish", "id": "D1", "at": 115, "counts": [{"good": 0, "hold": 1, "scrap": 0}]},
+    {"type": "unit_order", "order": {"id": "B1", "action": "rebuild", "reason": "許可済みの制御基板Bを使用", "serial": "SYS-1001", "due": 300, "inputs": ["D1-1", "BOARD-B", "D1-3"]}},
+    {"type": "start", "id": "B1", "at": 115},
+    {"type": "finish", "id": "B1", "at": 135, "counts": [{"good": 1, "hold": 0, "scrap": 0}]}
+  ]
+}

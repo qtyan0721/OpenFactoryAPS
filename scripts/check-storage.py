@@ -18,10 +18,10 @@ def check(page):
     page.on("dialog", lambda d: d.accept())
     page.goto(HTML.as_uri())
     old = json.dumps([record(1, dict(type="forecast", id="E2", eta=210))])
-    page.evaluate("s=>localStorage.setItem('OpenFactoryAPS.v15.demo',s)", old)
+    page.evaluate("s=>localStorage.setItem('OpenFactoryAPS.v16.demo',s)", old)
     page.add_init_script("""const put = Storage.prototype.setItem;
         Storage.prototype.setItem = function(k,v){
-          if(k==='OpenFactoryAPS.v16.demo') throw new DOMException('Full','QuotaExceededError');
+          if(k==='OpenFactoryAPS.v17.demo') throw new DOMException('Full','QuotaExceededError');
           return put.call(this,k,v);
         };""")
     page.reload()

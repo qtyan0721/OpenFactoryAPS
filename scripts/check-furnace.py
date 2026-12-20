@@ -33,7 +33,7 @@ def check(page):
             page.screenshot(path=str(Path(out) / (name + ".png")), full_page=True)
 
     def log():
-        raw = page.evaluate("localStorage.getItem('OpenFactoryAPS.v16.ready')")
+        raw = page.evaluate("localStorage.getItem('OpenFactoryAPS.v17.ready')")
         return json.loads(raw or "[]")
 
     page.select_option("#swSeed", "ready")

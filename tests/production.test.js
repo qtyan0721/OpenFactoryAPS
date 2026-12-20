@@ -244,3 +244,49 @@ test('rounding and inverse coordinates at the maximum accepted reel length',()=>
   assert.equal(position(f,1000000000),0);
   assert.equal(spanOf(f,500000000,1).from,1500000000);
 });
+
+const Assembly=require('../app/assembly.js');
+const repair=JSON.parse(fs.readFileSync(join(__dirname,'..','examples','repair.json'),'utf8')).events;
+test('serial lookup crosses subassembly and intermediate wire lots but not sibling channels',{skip},()=>{
+  const {state}=run('service'),data=Assembly.index(state);
+  assert.deepEqual(data.expand('P1').map(x=>x.position),['1','1.1','1.2','1.3','2','3']);
+  for(const key of ['PIN-A#1','C1-1','G1-1','S1-1','RED-01']){
+    assert.deepEqual(data.impact(key).filter(v=>v.active).map(v=>v.sn).sort(),['SN-1001','SYS-1001']);
+  }
+  assert.deepEqual(data.impact('RED-01').find(v=>v.sn==='SYS-1001').places,['1.1']);
+  assert.equal(data.impact('PCB-074').length,0);
+  assert.equal(data.impact('pcb-0742')[0].status,'組付済');
+  assert.equal(data.impact('PCB-0912')[0].status,'計画引当');
+});
+test('detached, retained, in-progress and proposed parts remain distinct across two repairs',{skip},()=>{
+  const partial=Assembly.index(run('service',repair.slice(0,3)).state);
+  for(const id of ['D1-1','D1-3','SN-1001'])assert.equal(partial.impact(id)[0].status,'取付維持');
+  assert.equal(partial.impact('PCB-0742')[0].status,'取外済');
+  const planned=Assembly.index(run('service',repair.slice(0,4)).state);
+  assert.equal(planned.impact('PCB-0801')[0].status,'計画引当');
+  const events=[...repair,{type:'unit_order',order:{...repair[0].order,id:'D2',remove:[3]}},{type:'start',id:'D2',at:135}];
+  const second=Assembly.index(run('service',events).state);
+  assert.equal(second.impact('PCB-0742')[0].status,'取外済');
+  assert.equal(second.impact('PCB-0801')[0].status,'取付維持');
+  assert.equal(second.impact('CASE-01#1')[0].status,'分解中');
+});
+test('shortage excludes retained parts, pending receipts and cleared holds',{skip},()=>{
+  const rows=Assembly.forecast(run('service',repair.slice(0,4)));
+  assert.equal(rows[0].id,'Q9-1');
+  assert.equal(rows[0].held,1);
+  assert.equal(rows[0].shortage,1);
+  assert.equal(rows.find(r=>r.id==='A9-1').status,'前工程待ち');
+  assert(!rows.some(r=>r.id.startsWith('D1-')));
+  const cleared=run('service',[{type:'disposition',lot:'Q9-1',at:105,good:1,scrap:0,reason:'再検査'}]);
+  assert.equal(Assembly.forecast(cleared).find(r=>r.id==='Q9-1').status,'引当済');
+});
+test('dispatch modes agree between native and WebAssembly during board replacement',{skip},()=>{
+  for(const method of ['base','ga','sa','mix']){
+    const v=run('service',repair,method);
+    const data=Assembly.index(v.state);
+    assert.equal(data.impact('PCB-0801')[0].active,true);
+    assert.equal(data.impact('PCB-0742')[0].active,false);
+    assert.equal(data.expand('B1').find(p=>p.position==='1.3').p.identity,'PIN-A#1');
+    assert.equal(v.state.tracking.parts.B1[2].use_no,1);
+  }
+});

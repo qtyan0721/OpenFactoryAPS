@@ -84,9 +84,21 @@ pub(super) struct Draw {
     to: u64,
     strands: Vec<Strand>,
 }
+fn default_priority() -> u64 {
+    100
+}
+fn until_horizon() -> u64 {
+    MAX_MINUTE
+}
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Substitute {
+    #[serde(default = "default_priority")]
+    priority: u64,
+    #[serde(default)]
+    valid_from: u64,
+    #[serde(default = "until_horizon")]
+    valid_until: u64,
     port: usize,
     item: String,
 }
@@ -108,6 +120,8 @@ enum Step {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct UnitOrder {
+    // One-based removed ports. Absence means the original full teardown.
+    remove: Option<Vec<usize>>,
     serial: String,
     action: Step,
     id: String,
@@ -123,6 +137,11 @@ struct Event {
 }
 #[derive(Debug, Clone, Serialize)]
 struct Part {
+    source: String,
+    use_no: u64,
+    kept: bool,
+    // Bind to this exact build, including after a later rebuild of the child.
+    child_work: Option<String>,
     lot: String,
     identity: String,
     substitute: bool,
@@ -131,6 +150,10 @@ struct Part {
 pub(super) struct Tracking {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub wire_plans: BTreeMap<String, super::wire::WirePlan>,
+    pub kept: BTreeMap<String, String>,
+    external: BTreeMap<String, String>,
+    origins: BTreeMap<String, String>,
+    uses: BTreeMap<String, u64>,
     pub lengths: BTreeMap<String, Vec<Strand>>,
     draws: BTreeMap<String, Vec<Draw>>,
     pub losses: BTreeMap<String, Vec<Draw>>,
@@ -141,6 +164,32 @@ pub(super) struct Tracking {
     owner: BTreeMap<String, String>,
     parts: BTreeMap<String, Vec<Part>>,
     recovered: BTreeMap<String, String>,
+}
+impl Tracking {
+    // Batch projection collapses several jobs into one. Always propagate
+    // against each physical member's own input and output.
+    pub(super) fn propagate_single(&mut self, w: &Work, source_qty: u64) {
+        if w.inputs.len() != 1 || w.outputs.len() != 1 {
+            return;
+        }
+        if matches!(w.spec.kind, Kind::Inspect | Kind::Process) {
+            let k = &w.inputs[0];
+            if source_qty == w.spec.inputs[0].qty {
+                let source = self.origins.get(k).unwrap_or(k).clone();
+                self.origins.insert(w.outputs[0].clone(), source);
+                if let Some(external) = self.external.get(k).cloned() {
+                    self.external.insert(w.outputs[0].clone(), external);
+                }
+                if let Some(identity) = self.recovered.get(k).cloned() {
+                    self.recovered.insert(w.outputs[0].clone(), identity);
+                }
+            }
+            if let Some(sn) = self.carriers.get(k).cloned() {
+                self.live.insert(sn.clone(), w.outputs[0].clone());
+                self.carriers.insert(w.outputs[0].clone(), sn);
+            }
+        }
+    }
 }
 fn key(code: &str, revision: usize) -> String {
     format!("{code}/{revision}")
@@ -223,13 +272,16 @@ impl State {
                 .ok_or("代替対象の部品位置が不正です")?;
             check(
                 label(&alt.item)
+                    && (1..=999).contains(&alt.priority)
+                    && alt.valid_from < alt.valid_until
+                    && alt.valid_until <= MAX_MINUTE
                     && port.item != alt.item
                     && seen.insert((alt.port, &alt.item))
                     && self
                         .lots
                         .values()
                         .any(|l| l.material.item == alt.item && l.material.unit == port.unit),
-                "代替品には同じ単位で登録した別品目を重複なく指定してください",
+                "代替品の単位・重複・優先順（1〜999）・開始と終了の順序を確認してください",
             )?;
         }
         self.tracking.rules.insert(id, rule);
@@ -262,12 +314,16 @@ impl State {
                 "取り消せるのは最後の未着手指示だけです",
             )?;
             history.pop();
+            for k in &self.work[self.position(id)?].outputs {
+                self.tracking.kept.remove(k);
+            }
             self.tracking.owner.remove(id);
         }
         Ok(())
     }
     pub(super) fn unit_order(&mut self, order: UnitOrder) -> Result<()> {
         let UnitOrder {
+            remove,
             serial,
             action,
             id,
@@ -282,6 +338,7 @@ impl State {
         check(prev.end.is_some(), "前の作業が完了していません")?;
         let limit = prev.end.unwrap().max(self.clock);
         let mut spec = self.spec(&prev.spec.code, prev.revision)?;
+        let mut fixed = Vec::new();
         let actual = match action {
             Step::Disassemble => {
                 check(
@@ -295,12 +352,36 @@ impl State {
                     .ok_or("個体の現行ロットが不明です")?;
                 let parent = &self.lots[current];
                 check(
-                    parent.reserved == 0 && parent.counts.as_ref().is_some_and(|c| c.good == 1),
+                    !self.tracking.kept.contains_key(current)
+                        && parent.reserved == 0
+                        && parent.counts.as_ref().is_some_and(|c| c.good == 1),
                     "分解対象は未引当で良品の完成品に限ります",
                 )?;
+                if let Some(ports) = remove {
+                    let chosen: BTreeSet<_> = ports.iter().copied().collect();
+                    check(
+                        !ports.is_empty()
+                            && chosen.len() == ports.len()
+                            && ports.iter().all(|p| (1..=prev.inputs.len()).contains(p)),
+                        "取り外す位置を1か所以上、重複なく指定してください",
+                    )?;
+                    for i in 1..=prev.inputs.len() {
+                        if !chosen.contains(&i) {
+                            fixed.push(format!("{id}-{i}"));
+                        }
+                    }
+                }
                 spec.kind = Kind::Dismantle;
                 spec.minutes = self.tracking.rules[&key(&spec.code, prev.revision)].minutes;
-                spec.name = format!("分解　{}", spec.name);
+                spec.name = format!(
+                    "{}　{}",
+                    if fixed.is_empty() {
+                        "分解"
+                    } else {
+                        "部分分解"
+                    },
+                    spec.name
+                );
                 spec.outputs = spec
                     .inputs
                     .iter()
@@ -318,28 +399,36 @@ impl State {
                     last.action == Step::Disassemble,
                     "分解完了後に再組立を指示してください",
                 )?;
+                check(remove.is_none(), "再組立時に分解対象は変更できません")?;
+                for (i, k) in prev.outputs.iter().enumerate() {
+                    if self.tracking.kept.contains_key(k) {
+                        check(
+                            inputs.get(i) == Some(k),
+                            "残した部品の取付位置と個体は変更できません",
+                        )?;
+                    }
+                }
                 inputs
             }
             Step::Build => return Err("初回の個体番号は組立着手時に指定してください".into()),
         };
         let owner = prev.id.clone();
-        self.add_operation(
-            id.clone(),
-            prev.ticket.clone(),
-            spec,
-            prev.revision,
-            actual,
-            due,
-            Some(limit),
-        )?;
-        if action == Step::Disassemble {
-            self.tracking.owner.insert(id.clone(), owner);
-        }
+        let ticket = prev.ticket.clone();
+        let revision = prev.revision;
+        // The new event authorizes only this rebuild to draw the retained WIP.
+        // Replaying a rejected command discards all of these changes.
         self.tracking.units.get_mut(&serial).unwrap().push(Event {
-            work: id,
+            work: id.clone(),
             action,
             reason,
         });
+        self.add_operation(id.clone(), ticket, spec, revision, actual, due, Some(limit))?;
+        if action == Step::Disassemble {
+            self.tracking.owner.insert(id.clone(), owner);
+        }
+        for k in fixed {
+            self.tracking.kept.insert(k, serial.clone());
+        }
         Ok(())
     }
 
@@ -594,6 +683,8 @@ impl State {
                         .unwrap_or_else(|| {
                             format!("{}@{}..{}", lot, l.consumed, l.consumed + p.qty)
                         })
+                } else if let Some(external) = t.external.get(lot) {
+                    format!("EXT:{external}")
                 } else if let Some(sn) = t.carriers.get(lot) {
                     format!("SN:{sn}")
                 } else {
@@ -602,7 +693,26 @@ impl State {
                         .cloned()
                         .unwrap_or_else(|| format!("{}#{}", lot, l.consumed + 1))
                 };
+                let kept = t.kept.contains_key(lot);
+                let uses = t.uses.entry(identity.clone()).or_default();
+                if !kept {
+                    *uses += 1;
+                }
+                let child_work = t
+                    .carriers
+                    .get(lot)
+                    .and_then(|sn| t.units.get(sn))
+                    .and_then(|history| {
+                        history.iter().rev().find(|e| {
+                            e.action != Step::Disassemble && t.parts.contains_key(&e.work)
+                        })
+                    })
+                    .map(|e| e.work.clone());
                 parts.push(Part {
+                    source: t.origins.get(lot).unwrap_or(lot).clone(),
+                    use_no: *uses,
+                    kept,
+                    child_work,
                     lot: lot.clone(),
                     identity,
                     substitute: p.item != l.material.item,
@@ -640,16 +750,7 @@ impl State {
             t.parts.insert(w.id.clone(), parts);
         }
         if matches!(w.spec.kind, Kind::Inspect | Kind::Process) {
-            let k = &w.inputs[0];
-            if self.lots[k].material.qty == w.spec.inputs[0].qty {
-                if let Some(identity) = t.recovered.get(k).cloned() {
-                    t.recovered.insert(w.outputs[0].clone(), identity);
-                }
-            }
-            if let Some(sn) = t.carriers.get(k).cloned() {
-                t.live.insert(sn.clone(), w.outputs[0].clone());
-                t.carriers.insert(w.outputs[0].clone(), sn);
-            }
+            t.propagate_single(w, self.lots[&w.inputs[0]].material.qty);
         }
         if w.spec.kind == Kind::Dismantle {
             let sn = t
@@ -668,6 +769,10 @@ impl State {
                     t.carriers.insert(lot.clone(), child);
                 }
                 t.recovered.insert(lot.clone(), part.identity.clone());
+                t.origins.insert(lot.clone(), part.source.clone());
+                if let Some(external) = part.identity.strip_prefix("EXT:") {
+                    t.external.insert(lot.clone(), external.into());
+                }
                 if let Some(d) = t
                     .draws
                     .get(owner)
@@ -680,3 +785,97 @@ impl State {
         Ok(())
     }
 }
+
+impl State {
+    pub(super) fn register_external(
+        &mut self,
+        lot: &str,
+        material: &Port,
+        tag: String,
+    ) -> Result<()> {
+        check(material.qty==1 && material.unit!="mm" && tag.len()<=64 && !tag.is_empty() &&
+            tag.bytes().all(|c|c.is_ascii_alphanumeric()||b"-._/".contains(&c)),
+            "外部シリアルは線材以外の受入1点に、半角英数字と - . _ / を64文字以内で指定してください")?;
+        check(
+            !self
+                .tracking
+                .external
+                .values()
+                .any(|s| s.eq_ignore_ascii_case(&tag)),
+            "この外部シリアルは既に受入済みです",
+        )?;
+        self.tracking.external.insert(lot.into(), tag);
+        Ok(())
+    }
+
+    // A retained position is an internal WIP edge, never pickable inventory.
+    pub(super) fn check_retained(&self, lot: &str, w: &Work) -> Result<()> {
+        if let Some(sn) = self.tracking.kept.get(lot) {
+            let history = &self.tracking.units[sn];
+            check(
+                history
+                    .last()
+                    .is_some_and(|ev| ev.work == w.id && ev.action == Step::Rebuild)
+                    && history
+                        .iter()
+                        .rev()
+                        .nth(1)
+                        .is_some_and(|ev| self.lots[lot].producer.as_ref() == Some(&ev.work)),
+                "取付中の部品は同じ個体の再組立に限り使用できます",
+            )?;
+        }
+        Ok(())
+    }
+    pub(super) fn complete_retained(&self, w: &Work, counts: Vec<Count>) -> Result<Vec<Count>> {
+        if w.spec.kind != Kind::Dismantle {
+            return Ok(counts);
+        }
+        let kept = &self.tracking.kept;
+        check(
+            counts.len() == w.outputs.iter().filter(|k| !kept.contains_key(*k)).count(),
+            "取り外した位置だけを位置順に判定してください",
+        )?;
+        let mut it = counts.into_iter();
+        Ok(w.outputs
+            .iter()
+            .enumerate()
+            .map(|(i, k)| {
+                if kept.contains_key(k) {
+                    Count {
+                        good: w.spec.outputs[i].qty,
+                        hold: 0,
+                        scrap: 0,
+                    }
+                } else {
+                    it.next().unwrap()
+                }
+            })
+            .collect())
+    }
+    pub(super) fn part_window(&self, w: &Work) -> (u64, u64) {
+        let mut window = (0, MAX_MINUTE);
+        if w.spec.kind != Kind::Assemble {
+            return window;
+        }
+        if let Some(rule) = self.tracking.rules.get(&key(&w.spec.code, w.revision)) {
+            for (i, k) in w.inputs.iter().enumerate() {
+                if self.tracking.kept.contains_key(k) {
+                    continue;
+                }
+                let item = &self.lots[k].material.item;
+                if let Some(sub) = rule
+                    .substitutes
+                    .iter()
+                    .find(|s| s.port == i + 1 && s.item == *item)
+                {
+                    window.0 = window.0.max(sub.valid_from);
+                    window.1 = window.1.min(sub.valid_until);
+                }
+            }
+        }
+        window
+    }
+}
+
+pub(super) const WINDOW_ERROR: &str =
+    "代替品の使用可能期間外です。部品または日程を見直してください";

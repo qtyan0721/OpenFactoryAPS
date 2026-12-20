@@ -18,6 +18,10 @@ const files={
   'examples/import.json':'examples/import.json',
   'OpenFactoryAPS_v0.10_import.xlsx':'examples/import.xlsx',
   'examples/wire.json':'examples/wire.json',
+  'examples/service.json':'examples/service.json',
+  'examples/repair.json':'examples/repair.json',
+  'service.md':'docs/service.md',
+  'design-review-v0.17.md':'docs/design-review-v0.17.md',
   'wire.md':'docs/wire.md',
   'examples/line.json':'examples/line.json',
   'tracking.md':'docs/tracking.md',
@@ -74,6 +78,20 @@ assert.deepEqual(cut.lengths['MID1-2'].map(s=>[s.root,s.from,s.to,s.reverse]),[
 assert.equal(cut.losses.MID1.length,2);
 assert.equal(cut.lengths['END1-1'][0].from,11555);
 assert.equal(cut.lengths['END1-1'][0].grid.size,245);
+for(const name of ['service','repair']){
+  const res=spawnSync(resolve(dir,binary),['examples/'+name+'.json'],{cwd:dir,encoding:'utf8'});
+  assert.equal(res.status,0,res.stderr);
+  const {state,schedule}=JSON.parse(res.stdout),t=state.tracking;
+  assert.equal(t.parts.P1[1].identity,'EXT:PCB-0742');
+  assert.equal(t.parts.P1[0].child_work,'A1');
+  assert.equal(schedule.find(r=>r.id==='P9').status,'blocked');
+  if(name==='repair'){
+    assert.equal(t.kept['D1-3'],'SYS-1001');
+    assert.equal(state.lots['D1-2'].counts.hold,1);
+    assert.equal(t.parts.B1[1].identity,'EXT:PCB-0801');
+    assert.equal(t.parts.B1[2].use_no,1);
+  }
+}
 const furnace=spawnSync(resolve(dir,binary),['examples/furnace.json'],{cwd:dir,encoding:'utf8'});
 assert.equal(furnace.status,0,furnace.stderr);
 const batch=JSON.parse(furnace.stdout);
@@ -87,4 +105,4 @@ writeFileSync(resolve(dir,'BUILD.txt'),'OpenFactoryAPS\nhttps://github.com/qtyan
 const sums=[...Object.keys(files),'BUILD.txt'].sort().map(name=>
   createHash('sha256').update(readFileSync(resolve(dir,name))).digest('hex')+'  '+name);
 writeFileSync(resolve(dir,'SHA256SUMS.txt'),sums.join('\n')+'\n');
-console.log('Validated all eight bundled examples on',process.platform,process.arch);
+console.log('Validated all ten bundled examples on',process.platform,process.arch);

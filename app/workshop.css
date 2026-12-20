@@ -283,3 +283,51 @@
  .wfStock>div{margin-left:0}
  .wfBox,.wfStock,.wfPlan{padding:12px}
 }
+
+/* Assembly service and impact lookup */
+.auPanel{max-width:1450px;margin:0 auto}
+#workshop .auWarn{background:#fff4e6;border-color:#e8bd86;color:#904707}
+.auBadge{display:inline-block;border-radius:4px;padding:3px 8px;background:#eaf0f6;color:#3a5269;font-size:12px;font-weight:650;white-space:nowrap}
+.auBadge.on{background:#ddf3ed;color:#065e4e}
+.auBadge.wait{background:#fff0d5;color:#824110}
+.auBadge.bad{background:#fde6e8;color:#8b2336}
+.auTree .swScroll,.auPanel .swScroll{margin-top:13px}
+.auInfo{background:#edf4fa;color:#284e70;margin:18px 0 12px;padding:13px 16px;border-radius:7px;border-left:4px solid #2972aa}
+.auInfo strong{color:#173d58}
+.auNode{display:inline-block;padding-left:calc(var(--level)*22px);font-weight:600}
+.auNode i{display:inline-block;width:13px;height:12px;border-left:2px solid #8cacc1;border-bottom:2px solid #8cacc1;border-radius:0 0 0 4px;margin:0 8px 2px -16px}
+.auNode small{color:#4c697f}
+.auPos{color:#436882;font-variant-numeric:tabular-nums}
+.auTree td,.auPanel td{white-space:nowrap}
+.auPick{display:grid;grid-template-columns:repeat(auto-fit,minmax(215px,1fr));gap:12px}
+.auPick label{display:flex;align-items:center;gap:12px;background:#f3f7fa;padding:12px;border:1px solid #c8d6df;border-radius:7px;cursor:pointer;overflow-wrap:anywhere}
+.auPick label:has(input:checked){background:#fff2da;border-color:#bc7725;color:#743a01}
+.auPick input,.auAlt input[type=checkbox]{width:18px;height:18px;min-height:18px;accent-color:#006855;flex:none;margin:0}
+.auPick small,.auFixed b{display:block;margin-top:4px}
+.auFixed{background:#e7f4ee;color:#075743;padding:12px;border-radius:6px;font-size:13px}
+.auAlt{padding:8px 10px;background:#f4f8fa;border:1px solid #dce6ef;border-radius:6px}
+.auAlt label{display:flex;gap:8px;align-items:center}
+.auDates:not([hidden]){display:flex;flex-wrap:wrap;gap:12px;margin-top:10px}
+.auDates input{width:90px}
+#trImpact{min-width:270px;margin-left:10px}
+.mtBar.retained,.mtPill.retained{background:#2d527d}
+@media(max-width:780px){
+ #trImpact{display:block;min-width:0;width:100%;margin:5px 0 0}
+ .auPick{grid-template-columns:minmax(0,1fr)}
+ .auPanel{padding:14px}
+ .auTree .swBetween,.auPanel .swBetween{gap:7px}
+}
+
+
+.auConfirm { display:grid; gap:5px; margin-block:10px; overflow-wrap:anywhere }
+.auConfirm>div { padding:6px 9px; background:#fff; border-inline-start:3px solid #84afbc }
+@media(max-width:660px){
+  .auGrade thead { display:none }
+  .auGrade table, .auGrade tbody, .auGrade tr { display:block; min-width:0; width:100% }
+  .auGrade tr { border-bottom:1px solid #bbccd4; padding:6px 0 }
+  .auGrade td { display:inline-block; border:none; white-space:normal; padding:4px 6px }
+  .auGrade td:first-child::before {content:"位置 "}
+  .auGrade td:last-child { display:block }
+  .auGrade label, .auGrade select { width:100%; max-width:100% }
+  .auPanel .swScroll::before {content:"表を左右にスクロールできます"; display:block; padding:5px; color:#506578; font-size:12px }
+}

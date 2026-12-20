@@ -1,5 +1,16 @@
 # 試験記録
 
+## 0.17.0
+
+架空の組立・修理データで Rust 86件、Node.js 27件、ブラウザー内の操作シナリオ1件、PostgreSQLの結合試験22件を実行した。Chrome 用のシナリオはローカルの Node.js ではスキップし、同じ関数を Playwright から Chromium で実行した。複数OSの同一試験は重複計上しない。
+
+- `tests/service.rs` で位置ごとの分解、維持した部品の持出し防止、取消、回収と再使用、外部番号の重複、代替期間の境界、設備と要員の解放、計画確定を検査する。`tests/furnace.rs` で2枚の受入番号が個別に保持されることを検査する。
+- `tests/production.test.js` でRustとWebAssemblyの結果を比較し、中間ロット、解束後の芯、下位個体、交換済みと分解中の区別、保留解除による不足解消を検査する。
+- `scripts/check-service.py` で位置2だけを保留回収し、新しい基板へ交換する。試算の無効化、未判定の拒否、再読込、検索、狭い画面も検査する。`APS_CHROMIUM` にブラウザーのパス、任意の第1引数に配布HTMLを指定できる。
+- `server_tests/test_planning.py` で権限、古い版、維持位置の変更拒否、要求IDによる再送と過去版を検査する。別途、2セッションで実際に指示が競合し、取得し直して修理を引き継げることも確認した。
+
+[独立レビューと修正結果](design-review-v0.17.md)　／　[操作と期待値](service.md)
+
 ## 0.16.0
 
 [線材加工の例](../examples/wire.json) は [操作ガイド](wire.md) と同じ4作業。架空の2芯束を使う。Linux 上で Rust 72件、Node.js 24件（Chrome 操作の1件を含む）、PostgreSQL 結合試験21件。Windows CI は同じ Rust とブラウザー以外の Node.js 試験を実行する。両OSの重複分は合計に加えない。
