@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from .core import execute
 
 Method = Literal["base", "ga", "sa", "mix"]
-Seed = Literal["demo", "ready", "blank", "line", "service", "cutting", "cutcost", "mrp", "delivery", "dispatch", "staff", "workforce"]
+Seed = Literal["demo", "ready", "blank", "line", "service", "cutting", "cutcost", "mrp", "delivery", "dispatch", "staff", "workforce", "revisions"]
 PATH = "/api/v1/workshops/{name}"
 OPERATIONS = {"mrp_receive", "start", "forecast", "finish", "receive", "start_run", "forecast_run", "finish_run"}
 PLANNING = {"undo_plan", "redo_plan", "mrp_delivery", "mrp_time", "mrp_rebind", "mrp_plan", "mrp_supply", "mrp_cancel", "mrp_reschedule", "cut_plan", "cancel_cuts", "wire_order", "register_coil", "unit_rule", "unit_order", "plan", "cancel", "revise", "master", "rules", "furnace_recipe", "load_run", "unload_run"}
@@ -87,8 +87,9 @@ def install(app, connect, actor):
                 "SELECT * FROM aps_event WHERE workshop=%s AND request_id=%s", (name, body.request_id)
             ).fetchone()
             if duplicate:
-                if (duplicate["actor"] != user[0] or duplicate["command"] != body.command
-                        or duplicate["revision"] != body.revision + 1):
+                # JSONB may reorder keys. Python equality also equates true, 1 and 1.0.
+                if (duplicate["actor"] != user[0] or duplicate["revision"] != body.revision + 1
+                        or json.dumps(duplicate["command"], sort_keys=True) != json.dumps(body.command, sort_keys=True)):
                     raise HTTPException(409, "同じ要求番号に異なる登録内容が指定されています。")
                 return render(name, entries(con, name, current), body.method, user)
             if current != body.revision:

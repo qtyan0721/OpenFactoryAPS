@@ -48,6 +48,7 @@ impl Availability {
 }
 struct Step<'a> {
     num: usize,
+    minimum: u64,
     skill: &'a str,
     phase: u8,
     a: u64,
@@ -66,6 +67,7 @@ struct Pattern<'a> {
     load: u64,
     unload: u64,
     counts: [usize; 3],
+    minimum: [u64; 3],
     skills: [&'a str; 3],
     monitor: bool,
     rotate: bool,
@@ -75,7 +77,7 @@ struct Pattern<'a> {
     scaled: bool,
 }
 impl<'a> Pattern<'a> {
-    fn new(rules: &'a Rules, w: &Work, fixed_speed: bool) -> Self {
+    fn new(rules: &'a Rules, w: &'a Work, fixed_speed: bool) -> Self {
         let p = rules.need(w);
         let c = p.and_then(|p| p.crew.as_ref());
         let skills =
@@ -83,7 +85,12 @@ impl<'a> Pattern<'a> {
         let counts = c.map_or([0, usize::from(!skills[1].is_empty()), 0], |c| c.counts);
         let monitor = c.is_some_and(|c| c.monitor);
         let rotate = c.is_some_and(|c| c.handover);
-        let scaled = counts[1] > 0 && !fixed_speed && !monitor && !rotate;
+        let minimum = c.map_or([0; 3], |c| c.min_efficiency);
+        let scaled = counts[1] > 0
+            && !fixed_speed
+            && !monitor
+            && !rotate
+            && !c.is_some_and(|p| p.fixed_time);
         let mut speeds = vec![100];
         if scaled {
             speeds = rules
@@ -99,6 +106,7 @@ impl<'a> Pattern<'a> {
             load: c.map_or(0, |c| c.load),
             unload: c.map_or(0, |c| c.unload),
             counts,
+            minimum,
             skills,
             monitor,
             rotate,
@@ -123,6 +131,7 @@ impl<'a> Pattern<'a> {
             }
             result.push(Step {
                 num,
+                minimum: self.minimum[i],
                 skill: self.skills[i],
                 phase: if self.whole { 3 } else { i as u8 },
                 a,
@@ -155,6 +164,7 @@ fn staff_step(
         for (k, w) in rules.workers.iter().enumerate() {
             if (!support && w.helper())
                 || !w.skills.iter().any(|s| s == step.skill)
+                || w.speed(step.skill) < step.minimum
                 || step.speed.is_some_and(|v| w.speed(step.skill) < v)
             {
                 continue;
@@ -376,6 +386,7 @@ fn validate_pin(
             };
             let w = &rules.workers[i];
             if !w.skills.iter().any(|s| s == st.skill)
+                || w.speed(st.skill) < st.minimum
                 || (!policy.support && w.helper())
                 || st.shared != d.shared
                 || d.a < st.a
@@ -621,11 +632,12 @@ impl<'a> Dispatch<'a> {
                 .filter(|w| {
                     (policy.support || !w.helper())
                         && w.skills.iter().any(|s| s == pattern.skills[k])
+                        && w.speed(pattern.skills[k]) >= pattern.minimum[k]
                 })
                 .count()
                 < n
             {
-                return Err("必要な資格を持つ担当者の人数が不足しています");
+                return Err("必要な資格を持つ担当者の人数が不足しています。最低能率と勤務条件も確認してください");
             }
         }
         let mut best = None;

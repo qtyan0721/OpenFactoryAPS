@@ -189,6 +189,7 @@ enum Command {
     },
     Master {
         previous: usize,
+        copy_conditions_from: Option<usize>,
         spec: Master,
     },
     Receive {
@@ -263,6 +264,8 @@ struct Lot {
 struct Work {
     #[serde(skip_serializing_if = "Option::is_none")]
     order: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    frozen_condition: Option<capacity::Requirement>,
     run: Option<String>,
     baseline_run: Option<String>,
     #[serde(skip)]
@@ -525,6 +528,7 @@ impl State {
         )?;
         let w = Work {
             order: None,
+            frozen_condition: None,
             run: None,
             baseline_run: None,
             member_due: vec![],
@@ -638,14 +642,28 @@ impl State {
                     "すべて登録済みです。重複する取込は保存しません",
                 )?;
             }
-            Command::Master { previous, spec } => {
+            Command::Master {
+                previous,
+                spec,
+                copy_conditions_from,
+            } => {
                 spec.validate(self.catalog.machines.len())?;
                 for p in spec.inputs.iter().chain(&spec.outputs) {
                     self.check_unit(p)?;
                 }
                 let versions = self.masters.entry(spec.code.clone()).or_default();
                 check(versions.len() == previous, "工程マスタが更新されています")?;
-                check(versions.last() != Some(&spec), "変更内容がありません")?;
+                if let Some(source) = copy_conditions_from {
+                    check(
+                        (1..=previous).contains(&source),
+                        "コピー元の工程版がありません",
+                    )?;
+                    if let Some(rules) = self.rules.as_mut() {
+                        rules.copy_conditions(&spec.code, source, previous + 1)?;
+                    }
+                } else {
+                    check(versions.last() != Some(&spec), "変更内容がありません")?;
+                }
                 versions.push(spec);
             }
             Command::Receive {
@@ -718,6 +736,8 @@ impl State {
                         && not_before.unwrap_or(0) <= MAX_MINUTE,
                     "着手後の変更または納期が不正です",
                 )?;
+                check(w.frozen_condition.is_none() || revision==w.revision,
+                    "発行時の条件を固定した指示です。別の工程版を使う場合は新しい指示を発行してください")?;
                 let spec = self.spec(&w.spec.code, revision)?;
                 check(
                     spec.outputs == w.spec.outputs && spec.kind == w.spec.kind,
@@ -1265,7 +1285,7 @@ pub fn replay(input: Workshop) -> Result<Value> {
         "demo" => &["masters", "orders", "actuals"],
         "ready" | "workforce" => &["masters", "orders"],
         "blank" | "line" | "service" | "cutting" | "cutcost" | "mrp" | "delivery" | "dispatch"
-        | "staff" => &[],
+        | "staff" | "revisions" => &[],
         _ => return Err("初期データがありません".into()),
     };
     for section in sections {
@@ -1326,6 +1346,13 @@ pub fn replay(input: Workshop) -> Result<Value> {
     }
     if input.seed == "staff" {
         let example: Workshop = serde_json::from_str(include_str!("../examples/staff.json"))
+            .map_err(|e| e.to_string())?;
+        for cmd in example.events {
+            state.apply(cmd)?;
+        }
+    }
+    if input.seed == "revisions" {
+        let example: Workshop = serde_json::from_str(include_str!("../examples/revisions.json"))
             .map_err(|e| e.to_string())?;
         for cmd in example.events {
             state.apply(cmd)?;

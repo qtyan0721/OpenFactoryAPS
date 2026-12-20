@@ -57,10 +57,17 @@ struct Worker {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     profile: Option<Profile>,
 }
-#[derive(Default, Serialize, Deserialize, Debug, Clone)]
+#[derive(Default, Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 #[serde(default, deny_unknown_fields)]
-struct Requirement {
+pub(super) struct Requirement {
     code: String,
+    // An absent revision is the legacy default. Null must not silently widen scope.
+    #[serde(
+        default,
+        deserialize_with = "explicit_revision",
+        skip_serializing_if = "Option::is_none"
+    )]
+    revision: Option<usize>,
     alternatives: Vec<usize>,
     skill: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -98,6 +105,11 @@ impl Assignment {
             || self.tool.is_some() && self.tool == b.tool
     }
 }
+fn explicit_revision<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> std::result::Result<Option<usize>, D::Error> {
+    usize::deserialize(d).map(Some)
+}
 impl Rules {
     pub(super) fn has_worker(&self, id: &str) -> bool {
         self.workers.iter().any(|worker| worker.id == id)
@@ -105,8 +117,58 @@ impl Rules {
     fn setting(&self, w: &Work) -> Option<&Override> {
         self.overrides.iter().find(|o| o.id == w.id)
     }
-    fn need(&self, w: &Work) -> Option<&Requirement> {
-        self.processes.iter().find(|v| v.code == w.spec.code)
+    // One whole row wins. A deliberate empty alternative list or no skill on
+    // the specific revision must never pick up a later change to the default.
+    pub(super) fn resolve(&self, code: &str, revision: usize) -> Option<&Requirement> {
+        let mut fallback = None;
+        for v in self.processes.iter().filter(|p| p.code == code) {
+            match v.revision {
+                Some(n) if n == revision => return Some(v),
+                None => fallback = Some(v),
+                _ => {}
+            }
+        }
+        fallback
+    }
+    fn need<'a>(&'a self, w: &'a Work) -> Option<&'a Requirement> {
+        w.frozen_condition
+            .as_ref()
+            .or_else(|| self.resolve(&w.spec.code, w.revision))
+    }
+    pub(super) fn capture(&self, code: &str, revision: usize) -> Requirement {
+        self.resolve(code, revision)
+            .cloned()
+            .unwrap_or_else(|| Requirement {
+                code: code.to_owned(),
+                ..Default::default()
+            })
+    }
+    // One physical run can only use one set of requirements. The provenance
+    // (explicit or inherited) does not affect compatibility.
+    pub(super) fn same_run_conditions(&self, members: &[&Work]) -> bool {
+        let normalized = |w: &Work| {
+            let mut p = self.need(w).cloned().unwrap_or_default();
+            p.revision = None;
+            p.code.clear();
+            p
+        };
+        let first = normalized(members[0]);
+        members[1..].iter().all(|w| normalized(w) == first)
+    }
+    pub(super) fn copy_conditions(
+        &mut self,
+        code: &str,
+        source: usize,
+        target: usize,
+    ) -> Result<()> {
+        check(
+            self.processes.len() < 256,
+            "工程条件は共通と版別を合わせて256件までです",
+        )?;
+        let mut entry = self.capture(code, source);
+        entry.revision = Some(target);
+        self.processes.push(entry);
+        Ok(())
     }
     fn setup(&self, lane: usize, from: Option<&str>, to: &str) -> u64 {
         self.changes
@@ -132,10 +194,10 @@ impl Rules {
             check(
                 self.need(w)
                     .and_then(|p| p.lead_skill())
-                    .is_some_and(|skill| {
-                        self.workers
-                            .iter()
-                            .any(|v| &v.id == id && v.skills.contains(skill))
+                    .is_some_and(|(skill, minimum)| {
+                        self.workers.iter().any(|v| {
+                            &v.id == id && v.skills.contains(skill) && v.speed(skill) >= minimum
+                        })
                     }),
                 "この作業に必要な資格を持つ担当者を指定してください",
             )?;
@@ -238,9 +300,21 @@ impl Rules {
         for v in &self.processes {
             let mut unique = BTreeSet::new();
             check(
-                state.masters.contains_key(&v.code)
-                    && processes.insert(&v.code)
-                    && v.alternatives.len() <= 8
+                state
+                    .masters
+                    .get(&v.code)
+                    .is_some_and(|all| v.revision.is_none_or(|n| n > 0 && n <= all.len())),
+                &format!(
+                    "工程 {} の指定版がありません。登録済みの工程版を選択してください",
+                    v.code
+                ),
+            )?;
+            check(
+                processes.insert((&v.code, v.revision)),
+                "工程条件の重複です。工程ごとに共通1件、各版1件までです",
+            )?;
+            check(
+                v.alternatives.len() <= 8
                     && v.alternatives.iter().all(|&m| m < n && unique.insert(m))
                     && v.skill.as_deref().is_none_or(ident)
                     && v.tool.as_deref().is_none_or(ident),
@@ -565,6 +639,7 @@ impl State {
         let tools: Vec<_> = rules
             .processes
             .iter()
+            .chain(self.work.iter().filter_map(|w| w.frozen_condition.as_ref()))
             .filter_map(|v| v.tool.as_deref())
             .collect::<BTreeSet<_>>()
             .into_iter()

@@ -257,10 +257,9 @@ impl State {
             head.due = *head.member_due.iter().min().unwrap();
             head.not_before = members.iter().map(|w| w.not_before).max().unwrap();
             if head.start.is_none() {
-                p.rules
-                    .as_mut()
-                    .unwrap()
-                    .merge_members(&members, &run.recipe);
+                let rules = p.rules.as_mut().unwrap();
+                check(rules.same_run_conditions(&members), "同じ炉ランの発行時条件と現在の工程条件が異なります。ランを解除して同じ条件で編成してください")?;
+                rules.merge_members(&members, &run.recipe);
             }
             for &i in &indices[1..] {
                 let w = &self.work[i];

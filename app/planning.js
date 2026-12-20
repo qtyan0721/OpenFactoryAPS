@@ -159,6 +159,17 @@ const Planning = (() => {
     }
     return tracks.length?tracks:[[]];
   }
-  return {end,overlap,index,chain,utilization,usage,score,compare,condition,candidates,differences,pack};
+  // A scoped row owns the complete requirement, including deliberately empty values.
+  const exact=(rules,code,rev=0)=>rules?.processes?.find(p=>p.code===code&&(p.revision??0)===rev);
+  const requirement=(rules,code,rev)=>exact(rules,code,rev)||exact(rules,code);
+  function editRequirement(rules,code,rev){
+    const row=exact(rules,code,rev);
+    if(row)return row;
+    const next=structuredClone(exact(rules,code)??{code,alternatives:[]});
+    if(rev)next.revision=rev;
+    rules.processes.push(next);
+    return next;
+  }
+  return {exact,requirement,editRequirement,end,overlap,index,chain,utilization,usage,score,compare,condition,candidates,differences,pack};
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=Planning;

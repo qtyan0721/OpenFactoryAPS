@@ -2,7 +2,7 @@
 // Only a validated, replayable journal may replace a dataset.
 const WorkshopJournal=(()=>{
   'use strict';
-  const versions=['24','23','22','21','20','19','18','17','16','15','12','11','10','09'];
+  const versions=['25','24','23','22','21','20','19','18','17','16','15','12','11','10','09'];
   const key=(seed,v=versions[0])=>'OpenFactoryAPS.v'+v+'.'+seed;
   const changed='別画面の更新があります。記録を退避し、最新版を取得してください。';
   function validate(log){
@@ -10,6 +10,13 @@ const WorkshopJournal=(()=>{
       typeof r.actor!=='string'||typeof r.recorded_at!=='string'||
       typeof r.command?.type!=='string'))throw Error('履歴の形式または更新番号が不正です。');
     return log;
+  }
+  // Reopening uses the full recorded count. "base" is the longest method
+  // name, even when the last edit was made under "ga", "sa" or "mix".
+  function checkReplaySize(seed,log){
+    const request={schema:'aps.workshop.v1',seed,method:'base',events:log.map(r=>r.command),recorded:log.length};
+    if(new TextEncoder().encode(JSON.stringify(request)).length>4*1024*1024)
+      throw Error('保存後の再読込に必要なデータが4 MiBを超えます。元の記録は変更していません。「保存・接続」で記録を退避し、今回の入力を減らしてください。');
   }
   function lookup(seed){
     for(const v of versions){
@@ -37,6 +44,7 @@ const WorkshopJournal=(()=>{
     if(source!==key(seed)){
       // Migration keeps the old key intact, including on quota failure.
       try{
+        checkReplaySize(seed,log);
         if(localStorage.getItem(key(seed))!==null||localStorage.getItem(source)!==raw)throw Error(changed);
         localStorage.setItem(key(seed),raw);
       }catch{entry.readOnly=true;}
@@ -45,6 +53,7 @@ const WorkshopJournal=(()=>{
   }
   function store(entry,log){
     if(entry.readOnly)throw Error('旧版の記録は読取専用です。先に記録を保存してください。');
+    checkReplaySize(entry.seed,log);
     if(entry.unavailable)return false;
     const k=key(entry.seed),source=entry.source||k;
     let now,old;

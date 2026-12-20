@@ -141,6 +141,27 @@ class WorkshopTests(unittest.TestCase):
         return self.request("POST", self.url + "/commands",
                             dict(revision=rev, request_id=key or str(uuid4()), command=action), who)
 
+    def test_versioned_conditions_are_atomic_and_retain_issued_bom(self):
+        self.url = "/api/v1/workshops/revisions"
+        original = self.request("GET", self.url, who="viewer").json()
+        rules = original["state"]["rules"]
+        row = next(p for p in rules["processes"] if p.get("revision") == 2)
+        row["revision"] = 3
+        cmd = dict(type="rules", rules=rules)
+        self.assertEqual(self.send(cmd, who="planner").status_code, 422)
+        row.update(revision=2, skill="QA", tool="J3")
+        rules["processes"][0].update(skill="S2", tool="REPLACED")
+        self.assertEqual(self.send(cmd, who="operator").status_code, 403)
+        self.assertEqual(self.send(cmd, who="planner").json()["revision"], 1)
+        self.assertEqual(self.send(cmd, who="planner").status_code, 409)
+        new = self.request("GET", self.url, who="viewer").json()
+        self.assertEqual(original["state"]["catalog"], new["state"]["catalog"])
+        schedule = {r["id"]: r for r in new["schedule"]}
+        self.assertEqual(schedule["OLD-1-A"]["worker"], "A")
+        self.assertEqual(schedule["NEW-1-A"]["worker"], "C")
+        self.assertEqual(schedule["OLD-1-A"]["tool"], "J1")
+        self.assertEqual(new["state"]["catalog"]["issued_conditions"]["NEW"]["A"]["requirement"]["tool"], "J2")
+
     def test_workforce_crew_is_verified_on_start_and_replayed(self):
         self.url = "/api/v1/workshops/workforce"
         original = self.request("GET", self.url, who="viewer").json()

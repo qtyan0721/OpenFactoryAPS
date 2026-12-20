@@ -472,3 +472,38 @@ test('phase crews, shared attention, cost search and start agree in native and W
   assert.equal(started.state.work.find(w=>w.id==='E1').start,0);
   assert.deepEqual(started.schedule.find(w=>w.id==='E1').team,team);
 });
+
+test('mixed production replay agrees on the BOM, order history and assignments',{skip},()=>{
+  const conditions=run('revisions').state.rules;
+  conditions.processes.find(p=>p.revision===2).tool='J3';
+  for(const method of ['base','ga','sa','mix']){
+    const result=run('revisions',[{type:'rules',rules:conditions}],method);
+    assert.deepEqual(result.schedule.filter(r=>r.id.endsWith('-A')).map(r=>r.tool).sort(),['J1','J3']);
+    const c=result.state.catalog;
+    assert.equal(c.issued_conditions.NEW.A.requirement.tool,'J2');
+    assert.equal(c.routes.HAR[1].inputs.length,4);
+  }
+});
+
+test('revised and cancelled work changes live usage without rewriting the order at issue',{skip},()=>{
+  const m=require('../app/masters.js');
+  const commands=[
+    {type:'import',batch:{receipts:[{lot:'T02',item:'TERM',qty:20}]}},
+    {type:'revise',id:'NEW-1-A',revision:1,inputs:['W01','T02'],due:90}
+  ];
+  const v=run('revisions',commands);
+  const c=v.state.catalog;
+  assert.equal(c.orders.NEW.lots.T,'T01');
+  assert.equal(c.orders.NEW.revision,2);
+  assert.equal(v.state.lots.T01.reserved,2);
+  assert.equal(v.state.lots.T02.reserved,2);
+  assert.equal(m.usage(v.state,'FIT',2).pending.length,0);
+  assert.deepEqual(m.usage(v.state,'FIT',1).pending.map(w=>w.id),['NEW-1-A']);
+  assert.deepEqual(m.materialUsage(v.state,'圧着端子').reserved.map(x=>x.ref),['T01','T02']);
+  for(const id of ['NEW-1-I','NEW-1-A','OLD-1-I','OLD-1-A'])commands.push({type:'cancel',id});
+  const cancelled=run('revisions',commands);
+  assert.equal(cancelled.state.work.length,0);
+  assert.equal(m.materialUsage(cancelled.state,'圧着端子').reserved.length,0);
+  assert.deepEqual(cancelled.state.catalog.orders,c.orders);
+  assert.deepEqual(cancelled.state.catalog.issued_conditions,c.issued_conditions);
+});
