@@ -57,6 +57,12 @@ export APS_USERS="$(.venv/bin/python -c 'import json,secrets; print(json.dumps({
 - `aps_workshop` の対象行をロックし、権限・版・要求IDを確認する。`aps_event` の追加、Rust による全件の再検証、版の増加を同一トランザクションで処理する。古い版は 409。入力の不整合は 422。重複した同一要求は再登録せず現在の版を返す。
 - 試作段階では各版が初期例と計算アルゴリズムに依存する。アプリと DB の版を一緒に管理し、更新前に控えを取る。別版への移行や監査用の改ざん防止は未実装。
 
+### マスタ・指示の一括登録
+
+`command` に `{"type":"import","batch":{...}}` を指定する。[サンプル](../examples/import.json) の events[0] が1件のコマンド。items、machines、masters、routes、receipts、orders の順に解決し、未指定の集合は空とする。取込時の役割は、材料受入のみが operator、材料受入を含まない計画とマスタが planner、組合せが publisher。Excelの元ファイルは送らない。1操作は変換後192,000バイトまで。履歴全体の再生には4 MiBの上限がある。
+
+v0.9と同じデータベース構造を使う。新版の登録を行うと旧版の計算核はそのイベントを再生できないため、更新前にバックアップを取得し、UI、サーバー、計算核を一緒に更新する。
+
 ## 最適化の比較 API の受入条件
 
 ルートは `/api/v1/boards/{name}`。`name` は `tiny` または `factory`。認証は Bearer ヘッダー。入力の詳細は [ローカル API 仕様](http://127.0.0.1:8000/docs) にある。

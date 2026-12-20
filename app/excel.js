@@ -1,0 +1,225 @@
+// Value-only XLSX reader. No macros, formulas, external data fetches or ZIP extraction to disk.
+const ExcelImport=(()=>{
+'use strict';
+const template=/*xlsx*/'';
+const bytes=()=>Uint8Array.from(atob(template),c=>c.charCodeAt(0));
+function ensure(value,reason='読み込めない形式です。通常の .xlsx ファイルを選んでください。'){
+  if(!value)throw Error(reason);
+}
+function crc32(buf){
+  let n=-1;
+  for(const b of buf){
+    n^=b;
+    for(let i=0;i<8;i++)n=(n>>>1)^((n&1)?0xedb88320:0);
+  }
+  return (~n)>>>0;
+}
+async function unzip(buf){
+  ensure(buf.length>=22&&buf.length<=3*1024*1024,'ファイルは3 MiB以内の .xlsx を指定してください。');
+  const view=new DataView(buf.buffer,buf.byteOffset,buf.length);
+  const short=i=>view.getUint16(i,true),long=i=>view.getUint32(i,true);
+  const decode=arr=>new TextDecoder('utf-8',{fatal:true}).decode(arr);
+  let end=buf.length-22;
+  while(end>=Math.max(0,buf.length-65557)&&long(end)!==0x06054b50)end--;
+  ensure(end>=0&&long(end)===0x06054b50&&short(end+4)===0&&short(end+6)===0&&end+22+short(end+20)===buf.length);
+  const count=short(end+10),map=new Map();
+  let pos=long(end+16),total=0;
+  ensure(count<=256&&pos+long(end+12)===end&&count===short(end+8));
+  const start=pos;
+  for(let i=0;i<count;i++){
+    ensure(pos+46<=end&&long(pos)===0x02014b50);
+    const size=long(pos+24),compressed=long(pos+20),method=short(pos+10),off=long(pos+42),crc=long(pos+16);
+    const name=decode(buf.subarray(pos+46,pos+46+short(pos+28)));
+    total+=size;
+    ensure(size<=4*1024*1024&&total<=12*1024*1024,'展開後の容量が上限を超えます。ファイルを分割してください。');
+    ensure(!map.has(name)&&!name.includes('..')&&!name.includes('\\')&&!name.startsWith('/')&&(short(pos+8)&1)===0);
+    ensure(!/(vbaproject|activex|externallinks|embeddings|connections\.xml|macrosheets)/i.test(name),'マクロ・埋め込み・外部接続のあるブックは対象外です。');
+    ensure((method===0||method===8)&&off+30<=start&&long(off)===0x04034b50&&short(off+8)===method);
+    const data=off+30+short(off+26)+short(off+28);
+    ensure(data+compressed<=start&&decode(buf.subarray(off+30,off+30+short(off+26)))===name);
+    map.set(name,{data,compressed,method,size,crc});
+    pos+=46+short(pos+28)+short(pos+30)+short(pos+32);
+  }
+  ensure(pos===end);
+  const cache=new Map();
+  async function read(name){
+    if(cache.has(name))return cache.get(name);
+    const info=map.get(name);ensure(info);
+    const {data,compressed,method,size,crc}=info;
+    let raw=buf.subarray(data,data+compressed);
+    if(method===8){
+      if(typeof DecompressionStream==='undefined')throw Error('解凍機能が必要です。新しいEdgeまたはChromeで開いてください。');
+      const stream=new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+      const reader=stream.getReader(),expanded=new Uint8Array(size);
+      let offset=0;
+      try{
+        while(true){
+          const {value,done}=await reader.read();
+          if(done)break;
+          ensure(offset+value.length<=size);
+          expanded.set(value,offset);offset+=value.length;
+        }
+      }finally{await reader.cancel();}
+      ensure(offset===size);
+      raw=expanded;
+    }
+    ensure(raw.length===size&&crc32(raw)===crc,'ファイルの内部データに破損があります。');
+    const xml=decode(raw);
+    ensure(!/<!DOCTYPE|<!ENTITY/i.test(xml));
+    const doc=new DOMParser().parseFromString(xml,'application/xml');
+    ensure(doc.getElementsByTagName('parsererror').length===0);
+    cache.set(name,doc);
+    return doc;
+  }
+  return {read,has:key=>map.has(key)};
+}
+const tags=(el,tag)=>Array.from(el.getElementsByTagNameNS('*',tag));
+const literal=el=>tags(el,'t').filter(t=>t.parentElement.localName!=='rPh').map(t=>t.textContent).join('');
+function colNr(address){
+  const m=/^([A-Z]{1,3})[1-9]\d*$/.exec(address);
+  ensure(m,'セルの位置を読み取れません。');
+  return [...m[1]].reduce((n,c)=>n*26+c.charCodeAt(0)-64,0)-1;
+}
+async function workbook(buf){
+  const zip=await unzip(buf);
+  const xml=await zip.read('xl/workbook.xml'),rels=await zip.read('xl/_rels/workbook.xml.rels');
+  const links=new Map();
+  for(const rel of tags(rels,'Relationship')){
+    if(!rel.getAttribute('Type')?.endsWith('/worksheet'))continue;
+    const path=rel.getAttribute('Target')||'';
+    ensure(!rel.hasAttribute('TargetMode')||rel.getAttribute('TargetMode')==='Internal');
+    const key=path.startsWith('/')?path.slice(1):'xl/'+path;
+    ensure(/^xl\/worksheets\/[^/]+\.xml$/.test(key)&&![...links.values()].includes(key));
+    links.set(rel.getAttribute('Id'),key);
+  }
+  const strings=zip.has('xl/sharedStrings.xml')?tags(await zip.read('xl/sharedStrings.xml'),'si').map(literal):[];
+  const list=[];
+  let used=0;
+  const sheets=tags(xml,'sheet');
+  ensure(sheets.length<=20,'シート数の上限は20です。');
+  for(const sheet of sheets){
+    const name=sheet.getAttribute('name');
+    if(['hidden','veryHidden'].includes(sheet.getAttribute('state')))continue;
+    const id=Array.from(sheet.attributes).find(a=>a.localName==='id')?.value;
+    const path=links.get(id);
+    if(!path)continue;
+    const doc=await zip.read(path);
+    const rows=[];
+    for(const r of tags(doc,'row')){
+      const cells=[],line=Number(r.getAttribute('r'));
+      ensure(Number.isSafeInteger(line)&&line>0&&line<=1048576);
+      for(const c of tags(r,'c')){
+        const k=colNr(c.getAttribute('r'));
+        ensure(++used<=50000&&k<256,'セル数または列数の上限を超えています。');
+        const type=c.getAttribute('t'),value=tags(c,'v')[0]?.textContent??'';
+        ensure(!tags(c,'f').length&&type!=='e',name+' '+c.getAttribute('r')+'　数式・エラーセルは値に変換してください。');
+        let v=value;
+        if(type==='s'){
+          ensure(/^\d+$/.test(value)&&Number(value)<strings.length);
+          v=strings[Number(value)];
+        }else if(type==='inlineStr')v=literal(c);
+        ensure(v.length<=2048&&cells[k]===undefined,'長すぎる値または重複セルがあります。');
+        cells[k]=v.trim();
+      }
+      if(cells.some(Boolean))rows.push({line,cells});
+    }
+    if(rows.length)list.push({name,rows});
+  }
+  ensure(list.length,'読み込めるシートがありません。');
+  return list;
+}
+const fields={
+  '品目':['品目コード','品目名','単位'],
+  '設備':['設備コード','設備名'],
+  '工程':['工程コード','工程版','工程名','種別','設備コード','標準分','投入','出力'],
+  '経路':['経路コード','経路版','経路名','ステップ','工程コード','工程版','供給元'],
+  '材料':['ロット番号','品目コード','数量'],
+  '製造指示':['指示番号','製番','経路コード','経路版','セット数','開始下限分','期限分','材料ロット']
+};
+const types={'加工':'process','検査':'inspect','集合':'gather','解束':'separate','分割':'split','切断':'split','分割・切断':'split','組立':'assemble','チップ化':'dice'};
+const keys={'品目':'items','設備':'machines','工程':'masters','経路':'routes','材料':'receipts','製造指示':'orders'};
+const normalize=x=>String(x||'').normalize('NFKC').replace(/\s+/g,'');
+function mapSheet(sheet,kind,header){
+  const fieldsForKind=fields[kind]||[];
+  const score=r=>fieldsForKind.filter(f=>r.cells.map(normalize).includes(f)).length;
+  const best=sheet.rows.slice(0,20).reduce((a,b)=>score(a)>=score(b)?a:b);
+  const row=sheet.rows.find(r=>r.line===header)||best,labels=row.cells.map(normalize);
+  return {...sheet,kind,header:row.line,cols:fieldsForKind.map(k=>labels.indexOf(k)===labels.lastIndexOf(k)?labels.indexOf(k):-1)};
+}
+const autoMap=sheets=>sheets.map(s=>mapSheet(s,Object.hasOwn(fields,s.name)?s.name:''));
+function integer(x,min=1){
+  ensure(/^[0-9]+$/.test(x)&&Number.isSafeInteger(+x)&&+x>=min,'整数 '+min+' 以上を指定してください。入力値 '+x);
+  return +x;
+}
+function parts(src){
+  return src.split(',').map(token=>{
+    const m=/^([A-Z0-9][A-Z0-9_-]*)\*(\d+)$/.exec(token.trim());
+    ensure(m,'入出力は RED*1000,BLUE*1000 のように指定します。');
+    return {item:m[1],qty:integer(m[2])};
+  });
+}
+function bindings(src){
+  const pairs=new Map();
+  for(const token of src.split(',')){
+    const m=/^([A-Z0-9][A-Z0-9_-]*)=([A-Z0-9][A-Z0-9_-]*)$/.exec(token.trim());
+    ensure(m&&!pairs.has(m[1]),'材料ロットは R=ST-RED,B=ST-BLUE のように指定し、材料欄を重複させないでください。');
+    pairs.set(m[1],m[2]);
+  }
+  return Object.fromEntries(pairs);
+}
+function convert(sheets){
+  const batch={},refs=new Map(),errors=[],group=new Map();
+  for(const {kind,name,rows,cols,header} of sheets){
+    if(!kind)continue;
+    const fieldsForKind=fields[kind],dest=keys[kind];
+    const missing=fieldsForKind.filter((_,i)=>!(cols[i]>=0));
+    if(missing.length||new Set(cols).size!==cols.length){
+      errors.push(name+'　列の不足または重複　'+missing.join('、'));continue;
+    }
+    for(const {line,cells} of rows){
+      if(line<=header)continue;
+      const vals=cols.map(i=>cells[i]||'');
+      const pos=name+' '+line+'行';
+      try{
+        const gap=vals.findIndex(v=>!v);
+        ensure(gap===-1,'未入力の項目　'+fieldsForKind[gap]);
+        const [a,b,c,d,e,f,g,h]=vals;
+        let obj,key;
+        switch(kind){
+          case '品目': obj={code:a,name:b,unit:c};key=a;break;
+          case '設備': obj={code:a,name:b};key=a;break;
+          case '材料': obj={lot:a,item:b,qty:integer(c)};key=a;break;
+          case '工程':
+            ensure(Object.hasOwn(types,d),'工程種別が不正です。');
+            obj={code:a,revision:integer(b),name:c,kind:types[d],machine:e,minutes:integer(f),inputs:parts(g),outputs:parts(h)};
+            key=a+' v'+obj.revision;break;
+          case '経路':{
+            const revision=integer(b);
+            key=a+' v'+revision;
+            obj=group.get(key)||{code:a,revision,name:c,steps:[]};
+            ensure(obj.name===c,'同じ経路の名称が一致しません。');
+            ensure(!obj.steps.some(s=>s.key===d),'同一経路内に同じステップがあります。');
+            obj.steps.push({key:d,code:e,revision:integer(f),sources:g.split(',').map(v=>v.trim())});
+            if(group.has(key))continue;
+            group.set(key,obj);break;
+          }
+          case '製造指示':
+            obj={id:a,ticket:b,route:c,revision:integer(d),sets:integer(e),not_before:integer(f,0),due:integer(g),lots:bindings(h)};
+            key=a;break;
+          default:throw Error('未対応シートです。');
+        }
+        const ref=kind+' '+key;
+        ensure(!refs.has(ref),'重複しています　'+ref+'　'+refs.get(ref));
+        refs.set(ref,pos);
+        (batch[dest]??=[]).push(obj);
+      }catch(err){errors.push(pos+'　'+err.message);}
+      if(errors.length>=25)throw Error(errors.join('\n')+'\n先頭25件を表示しています。');
+    }
+  }
+  if(errors.length)throw Error(errors.join('\n'));
+  ensure(refs.size,'対象シートと見出し行を確認してください。');
+  return {batch,refs};
+}
+return {bytes,unzip,workbook,autoMap,fields,mapSheet,convert};
+})();
+if(typeof module!=='undefined')module.exports=ExcelImport;

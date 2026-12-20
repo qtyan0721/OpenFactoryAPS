@@ -8,6 +8,7 @@
 *.key
 *.csv
 *.xls*
+!/examples/import.xlsx
 *.sqlite*
 *.bak
 *.dump

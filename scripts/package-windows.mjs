@@ -15,6 +15,9 @@ assert(!existsSync(dir),'Use a fresh build directory.');
 const files={
   [binary]:'target/release/'+binary,
   'OpenFactoryAPS.html':'dist/board.html',
+  'examples/import.json':'examples/import.json',
+  'OpenFactoryAPS_v0.10_import.xlsx':'examples/import.xlsx',
+  'catalog.md':'docs/catalog.md',
   'examples/replan.json':'examples/replan.json',
   'manufacturing.md':'docs/manufacturing.md',
   'examples/tiny.json':'examples/tiny.json',
@@ -30,6 +33,12 @@ for(const [name,score] of [['factory',[0,0,35,9,410]],['tiny',[0,0,30,4,125]]]){
   assert.equal(result.status,0,result.stderr);
   assert.deepEqual(JSON.parse(result.stdout).score,score);
 }
+const result=spawnSync(resolve(dir,binary),['examples/import.json'],{cwd:dir,encoding:'utf8'});
+assert.equal(result.status,0,result.stderr);
+const expanded=JSON.parse(result.stdout);
+assert.equal(expanded.schedule.length,14);
+assert.equal(expanded.state.lots['ST-RED'].reserved,2000);
+assert.equal(expanded.schedule.at(-1).b,190);
 const replan=spawnSync(resolve(dir,binary),['examples/replan.json'],{cwd:dir,encoding:'utf8'});
 assert.equal(replan.status,0,replan.stderr);
 const schedule=JSON.parse(replan.stdout).schedule;
@@ -39,4 +48,4 @@ writeFileSync(resolve(dir,'BUILD.txt'),'OpenFactoryAPS\nhttps://github.com/qtyan
 const sums=[...Object.keys(files),'BUILD.txt'].sort().map(name=>
   createHash('sha256').update(readFileSync(resolve(dir,name))).digest('hex')+'  '+name);
 writeFileSync(resolve(dir,'SHA256SUMS.txt'),sums.join('\n')+'\n');
-console.log('Validated all three bundled examples on',process.platform,process.arch);
+console.log('Validated all four bundled examples on',process.platform,process.arch);

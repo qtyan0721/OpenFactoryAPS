@@ -1,0 +1,344 @@
+{
+  "schema": "aps.workshop.v1",
+  "seed": "blank",
+  "events": [
+    {
+      "type": "import",
+      "batch": {
+        "items": [
+          {
+            "code": "RED",
+            "name": "赤線",
+            "unit": "mm"
+          },
+          {
+            "code": "BLUE",
+            "name": "青線",
+            "unit": "mm"
+          },
+          {
+            "code": "PAIR",
+            "name": "2芯束線",
+            "unit": "mm"
+          },
+          {
+            "code": "WIRE",
+            "name": "赤線・切断品",
+            "unit": "mm"
+          },
+          {
+            "code": "SUB",
+            "name": "基板",
+            "unit": "枚"
+          },
+          {
+            "code": "EPI",
+            "name": "エピウェハ",
+            "unit": "枚"
+          },
+          {
+            "code": "DIE",
+            "name": "チップ",
+            "unit": "個"
+          },
+          {
+            "code": "TERM",
+            "name": "端子",
+            "unit": "個"
+          },
+          {
+            "code": "MOD",
+            "name": "モジュール",
+            "unit": "台"
+          },
+          {
+            "code": "FIN",
+            "name": "検査済モジュール",
+            "unit": "台"
+          }
+        ],
+        "machines": [
+          {
+            "code": "EP02",
+            "name": "成長炉 02"
+          }
+        ],
+        "masters": [
+          {
+            "code": "GAT",
+            "name": "線材の集合",
+            "kind": "gather",
+            "minutes": 30,
+            "revision": 1,
+            "machine": "MC01",
+            "inputs": [
+              {
+                "item": "RED",
+                "qty": 1000
+              },
+              {
+                "item": "BLUE",
+                "qty": 1000
+              }
+            ],
+            "outputs": [
+              {
+                "item": "PAIR",
+                "qty": 1000
+              }
+            ]
+          },
+          {
+            "code": "SEP",
+            "name": "芯線の解束",
+            "kind": "separate",
+            "minutes": 20,
+            "revision": 1,
+            "machine": "MC02",
+            "inputs": [
+              {
+                "item": "PAIR",
+                "qty": 1000
+              }
+            ],
+            "outputs": [
+              {
+                "item": "RED",
+                "qty": 1000
+              },
+              {
+                "item": "BLUE",
+                "qty": 1000
+              }
+            ]
+          },
+          {
+            "code": "CUT",
+            "name": "赤線の切断",
+            "kind": "split",
+            "minutes": 15,
+            "revision": 1,
+            "machine": "MC03",
+            "inputs": [
+              {
+                "item": "RED",
+                "qty": 1000
+              }
+            ],
+            "outputs": [
+              {
+                "item": "WIRE",
+                "qty": 500
+              },
+              {
+                "item": "WIRE",
+                "qty": 500
+              }
+            ]
+          },
+          {
+            "code": "EG2",
+            "name": "エピ成長",
+            "kind": "process",
+            "minutes": 60,
+            "revision": 1,
+            "machine": "EP02",
+            "inputs": [
+              {
+                "item": "SUB",
+                "qty": 1
+              }
+            ],
+            "outputs": [
+              {
+                "item": "EPI",
+                "qty": 1
+              }
+            ]
+          },
+          {
+            "code": "DIE",
+            "name": "チップ化",
+            "kind": "dice",
+            "minutes": 20,
+            "revision": 1,
+            "machine": "MC05",
+            "inputs": [
+              {
+                "item": "EPI",
+                "qty": 1
+              }
+            ],
+            "outputs": [
+              {
+                "item": "DIE",
+                "qty": 4
+              }
+            ]
+          },
+          {
+            "code": "ASM",
+            "name": "モジュール組立",
+            "kind": "assemble",
+            "minutes": 35,
+            "revision": 1,
+            "machine": "MC06",
+            "inputs": [
+              {
+                "item": "WIRE",
+                "qty": 500
+              },
+              {
+                "item": "BLUE",
+                "qty": 1000
+              },
+              {
+                "item": "DIE",
+                "qty": 1
+              },
+              {
+                "item": "TERM",
+                "qty": 1
+              }
+            ],
+            "outputs": [
+              {
+                "item": "MOD",
+                "qty": 1
+              }
+            ]
+          },
+          {
+            "code": "QA",
+            "name": "通電検査",
+            "kind": "inspect",
+            "minutes": 15,
+            "revision": 1,
+            "machine": "MC07",
+            "inputs": [
+              {
+                "item": "MOD",
+                "qty": 1
+              }
+            ],
+            "outputs": [
+              {
+                "item": "FIN",
+                "qty": 1
+              }
+            ]
+          }
+        ],
+        "routes": [
+          {
+            "code": "MOD-A",
+            "name": "センサー組立",
+            "revision": 1,
+            "steps": [
+              {
+                "key": "G",
+                "code": "GAT",
+                "revision": 1,
+                "sources": [
+                  "@R",
+                  "@B"
+                ]
+              },
+              {
+                "key": "S",
+                "code": "SEP",
+                "revision": 1,
+                "sources": [
+                  "G.1"
+                ]
+              },
+              {
+                "key": "B",
+                "code": "CUT",
+                "revision": 1,
+                "sources": [
+                  "S.1"
+                ]
+              },
+              {
+                "key": "E",
+                "code": "EG2",
+                "revision": 1,
+                "sources": [
+                  "@W"
+                ]
+              },
+              {
+                "key": "D",
+                "code": "DIE",
+                "revision": 1,
+                "sources": [
+                  "E.1"
+                ]
+              },
+              {
+                "key": "A",
+                "code": "ASM",
+                "revision": 1,
+                "sources": [
+                  "B.1",
+                  "S.2",
+                  "D.1",
+                  "@T"
+                ]
+              },
+              {
+                "key": "Q",
+                "code": "QA",
+                "revision": 1,
+                "sources": [
+                  "A.1"
+                ]
+              }
+            ]
+          }
+        ],
+        "receipts": [
+          {
+            "lot": "ST-RED",
+            "item": "RED",
+            "qty": 4000
+          },
+          {
+            "lot": "ST-BLUE",
+            "item": "BLUE",
+            "qty": 4000
+          },
+          {
+            "lot": "ST-SUB",
+            "item": "SUB",
+            "qty": 4
+          },
+          {
+            "lot": "ST-TERM",
+            "item": "TERM",
+            "qty": 4
+          }
+        ],
+        "orders": [
+          {
+            "id": "OF100",
+            "ticket": "S100",
+            "route": "MOD-A",
+            "revision": 1,
+            "sets": 2,
+            "not_before": 0,
+            "due": 300,
+            "lots": {
+              "R": "ST-RED",
+              "B": "ST-BLUE",
+              "W": "ST-SUB",
+              "T": "ST-TERM"
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "method": "base"
+}

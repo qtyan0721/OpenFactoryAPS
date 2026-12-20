@@ -4,6 +4,7 @@ import os
 import secrets
 import threading
 import unittest
+from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 from uuid import uuid4
 
@@ -178,6 +179,50 @@ class WorkshopTests(unittest.TestCase):
         self.assertEqual(result["journal"][-1]["command"]["reason"],"再検査")
         self.assertEqual(self.send(decision, rev=2, who="publisher").status_code,422)
         self.assertEqual(self.request("GET",self.url).json()["revision"],2)
+
+    def import_example(self):
+        self.url = "/api/v1/workshops/blank"
+        path = Path(__file__).resolve().parents[1] / "examples" / "import.json"
+        return json.loads(path.read_text(encoding="utf-8"))["events"][0]
+
+    def test_atomic_order_import_and_retry(self):
+        event = self.import_example()
+        key = str(uuid4())
+        for who in ["viewer", "planner", "operator"]:
+            self.assertEqual(self.send(event, who=who).status_code, 403)
+        saved = self.send(event, who="publisher", key=key)
+        self.assertEqual(saved.status_code, 200, saved.text[:300])
+        self.assertEqual(len(saved.json()["schedule"]), 14)
+        self.assertEqual(self.send(event, who="publisher", key=key).json(), saved.json())
+        self.assertEqual(self.send(event, who="publisher", rev=1).status_code, 422)
+        state = self.request("GET", self.url).json()
+        self.assertEqual(state["revision"], 1)
+        self.assertEqual(state["state"]["lots"]["ST-RED"]["reserved"], 2000)
+        self.assertEqual(self.request("GET", self.url+"?revision=0").json()["schedule"], [])
+
+    def test_late_import_failure_preserves_original_inventory(self):
+        event = self.import_example()
+        order = event["batch"]["orders"][0]
+        event["batch"]["orders"].append({**order, "id": "OF101", "sets": 3})
+        res = self.send(event, who="publisher")
+        self.assertEqual(res.status_code, 422)
+        self.assertIn("残量不足", res.json()["detail"])
+        snapshot = self.request("GET", self.url).json()
+        self.assertEqual(snapshot["state"]["lots"], {})
+        self.assertEqual(snapshot["state"]["catalog"]["items"], {})
+        self.assertEqual(snapshot["revision"], 0)
+
+    def test_separate_planner_and_operator_imports(self):
+        event = self.import_example()
+        receipts = dict(type="import", batch={"receipts":event["batch"].pop("receipts")})
+        orders = dict(type="import", batch={"orders":event["batch"].pop("orders")})
+        self.assertEqual(self.send(event, who="planner").status_code, 200)
+        self.assertEqual(self.send(receipts, rev=1, who="operator").status_code, 200)
+        self.assertEqual(self.send(orders, rev=2, who="operator").status_code, 403)
+        self.assertEqual(self.send(orders, rev=2, who="planner").status_code, 200)
+        forged = dict(type="import", batch={"orders": [], "commands":[{"type":"issue","method":"base"}]})
+        self.assertEqual(self.send(forged, rev=3, who="planner").status_code, 422)
+        self.assertEqual(self.request("GET", self.url).json()["revision"], 3)
 
     def test_two_clients_only_one_consumption(self):
         self.url = "/api/v1/workshops/ready"

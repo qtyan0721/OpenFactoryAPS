@@ -120,3 +120,43 @@
 .swLoadTrack div{display:flex;margin-top:4px}
 .swLoadTrack i,.swLoadTrack b{height:13px;background:#127969}
 .swLoadTrack b{background:#ffbf50}
+
+/* Master data and workbook preview */
+#swNav{gap:4px;overflow-x:auto;flex-wrap:nowrap}
+#swNav button{white-space:nowrap;padding-inline:12px}
+#swMessage{white-space:pre-wrap}
+.catSplit,.catImport{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}
+.catImport{grid-template-columns:1.15fr 1fr;align-items:stretch}
+.catImport .swHint{margin:12px 0 0}
+.catImport .swFile{color:#fff;background:var(--green);border-color:var(--green);padding:9px 16px}
+.catSplit .swFields{grid-template-columns:repeat(auto-fit,minmax(135px,1fr))}
+.catSplit .swFields label,.catStepTop label,.catSources label{min-width:0}
+.catRow{padding:14px 16px;margin:10px 0;border:1px solid var(--line);border-radius:8px;background:#f7fafd}
+.catStepTop,.catSources{display:grid;gap:14px;align-items:end;grid-template-columns:120px minmax(140px,2fr) 100px auto}
+.catStepTop select,.catStepTop input,.catSources input{display:block;width:100%;margin:5px 0 0}
+.catSources{margin:12px 0;grid-template-columns:repeat(auto-fit,minmax(145px,1fr))}
+.catRow p{color:#365366}
+#catPreview{scroll-margin-top:16px}
+#catMap{margin-top:16px}
+#workshop .catMap{margin-top:10px;border-radius:6px;border:1px solid var(--line);padding:0 16px 4px;background:#fff}
+#workshop .catMap summary{font-size:13px;cursor:pointer;color:#23445c;padding:12px 0 8px}
+.catMap summary b{display:inline-block;min-width:175px;color:#183752}
+.catMap summary span{display:inline-block;min-width:175px}
+.catMap .swLine{padding:10px 0 0}
+#workshop .catMap .swFields{grid-template-columns:repeat(auto-fit,minmax(138px,1fr))}
+.catMap .swFields label{min-width:0}
+.catMap[open] summary{border-bottom:1px solid var(--line);margin-bottom:6px}
+.catMap .swScroll{margin-bottom:12px}
+.catTotals{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;padding:16px 0}
+.catTotals span{padding:12px 14px;background:#eff6fa;color:#325671;font-size:13px;border-radius:6px}
+.catTotals b{font-size:18px;color:#113d5a}
+.catTotals span:nth-child(3){background:#e0f2eb;color:#066152}
+.catTotals span:nth-child(3) b{color:#075844}
+@media(max-width:880px){
+ .catSplit,.catImport{grid-template-columns:1fr}
+ .catStepTop{grid-template-columns:1fr 1fr}
+ .catTotals{grid-template-columns:1fr 1fr}
+ #swNav button{padding-inline:9px}
+ .catMap summary b,.catMap summary span{min-width:100px}
+ .catMap label select{display:block;margin:3px 0}
+}

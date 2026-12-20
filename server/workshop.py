@@ -55,12 +55,21 @@ def install(app, connect, actor):
     @app.post(PATH + "/commands")
     def write(name: Seed, body: Submit, user=Depends(actor)):
         kind = body.command.get("type")
-        if not isinstance(kind, str) or kind not in OPERATIONS | PLANNING | {"issue","disposition"}:
+        if not isinstance(kind, str) or kind not in OPERATIONS | PLANNING | {"issue", "disposition", "import"}:
             raise HTTPException(422, "未対応の操作です。")
-        if not (user[1] == "publisher" or (user[1] == "planner" and kind in PLANNING)
+        importing = kind == "import"
+        allowed = False
+        if importing:
+            batch = body.command.get("batch")
+            if not isinstance(batch, dict):
+                raise HTTPException(422, "取込データの形式が不正です。")
+            # Mixed stock receipts and planning require both permissions.
+            allowed = ((user[1] == "planner" and not batch.get("receipts"))
+                       or (user[1] == "operator" and set(batch) == {"receipts"}))
+        if not (allowed or user[1] == "publisher" or (user[1] == "planner" and kind in PLANNING)
                 or (user[1] == "operator" and kind in OPERATIONS)):
             raise HTTPException(403, "この操作を行う権限がありません。")
-        if len(json.dumps(body.command, ensure_ascii=False).encode()) > 3000:
+        if len(json.dumps(body.command, ensure_ascii=False).encode()) > (192_000 if importing else 3000):
             raise HTTPException(413, "登録内容が大きすぎます。")
         if kind == "issue" and body.command.get("method") != body.method:
             raise HTTPException(422, "表示中の計算方式と確定対象が異なります。")

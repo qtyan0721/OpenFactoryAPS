@@ -17,7 +17,7 @@ def solve(model: dict, params: dict) -> dict:
 
 
 def execute(request: dict) -> dict:
-    payload = json.dumps(request, ensure_ascii=False).encode()
+    payload = json.dumps(request, ensure_ascii=False, separators=(",", ":")).encode()
     if len(payload) > 4 * 1024 * 1024:
         raise HTTPException(413, "計算データが上限を超えています。")
     if not AVAILABLE.acquire(timeout=1):

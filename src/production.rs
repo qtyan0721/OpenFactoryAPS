@@ -2,6 +2,8 @@
 //! by input/output ports. Only accepted quantities are available to successors.
 use super::*;
 use serde_json::{json, Value};
+mod catalog;
+use catalog::{Batch, Catalog};
 
 const MAX_MINUTE: u64 = 31 * 1440;
 pub const LANES: [&str; 8] = [
@@ -21,6 +23,8 @@ pub struct Workshop {
     schema: String,
     seed: String,
     events: Vec<Command>,
+    #[serde(default)]
+    preview: Option<Batch>,
     method: String,
 }
 
@@ -67,6 +71,9 @@ struct Count {
 #[derive(Deserialize, Debug)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 enum Command {
+    Import {
+        batch: Batch,
+    },
     Master {
         previous: usize,
         spec: Master,
@@ -149,6 +156,7 @@ struct Work {
 }
 #[derive(Default, Serialize)]
 struct State {
+    catalog: Catalog,
     masters: BTreeMap<String, Vec<Master>>,
     lots: BTreeMap<String, Lot>,
     work: Vec<Work>,
@@ -172,13 +180,13 @@ fn valid_port(p: &Port) -> bool {
         && (1..=1_000_000_000).contains(&p.qty)
 }
 impl Master {
-    fn validate(&self) -> Result<()> {
+    fn validate(&self, lanes: usize) -> Result<()> {
         check(
             ident(&self.code) && label(&self.name),
             "工程コードまたは名称が不正です",
         )?;
         check(
-            self.lane < LANES.len() && (1..=720).contains(&self.minutes),
+            self.lane < lanes && (1..=720).contains(&self.minutes),
             "設備と標準時間を確認してください",
         )?;
         let (i, o) = (&self.inputs, &self.outputs);
@@ -296,8 +304,18 @@ impl State {
     fn apply(&mut self, cmd: Command) -> Result<()> {
         // Errors discard the entire temporary replay state. No partially applied command is persisted.
         match cmd {
+            Command::Import { batch } => {
+                let change = self.import(batch)?;
+                check(
+                    !change.added.is_empty(),
+                    "すべて登録済みです。重複する取込は保存しません",
+                )?;
+            }
             Command::Master { previous, spec } => {
-                spec.validate()?;
+                spec.validate(self.catalog.machines.len())?;
+                for p in spec.inputs.iter().chain(&spec.outputs) {
+                    self.check_unit(p)?;
+                }
                 let versions = self.masters.entry(spec.code.clone()).or_default();
                 check(versions.len() == previous, "工程マスタが更新されています")?;
                 check(versions.last() != Some(&spec), "変更内容がありません")?;
@@ -308,6 +326,7 @@ impl State {
                     ident(&lot) && valid_port(&material) && !self.lots.contains_key(&lot),
                     "受入ロットの重複、品目または数量の不正です",
                 )?;
+                self.check_unit(&material)?;
                 let qty = material.qty;
                 self.lots.insert(
                     lot.clone(),
@@ -573,7 +592,7 @@ impl State {
             "計算方法が不正です",
         )?;
         let mut result: Vec<ScheduleRow> = vec![];
-        let mut available = [self.clock; LANES.len()];
+        let mut available = vec![self.clock; self.catalog.machines.len()];
         let mut jobs = vec![];
         let mut choice = BTreeMap::new();
         let mut order = vec![];
@@ -656,9 +675,11 @@ impl State {
                 model: Model {
                     mode: "production".into(),
                     jobs,
-                    lanes: LANES
+                    lanes: self
+                        .catalog
+                        .machines
                         .iter()
-                        .map(|s| (s.to_string(), String::new()))
+                        .map(|s| (s.name.clone(), String::new()))
                         .collect(),
                     start: Plan {
                         order,
@@ -668,7 +689,7 @@ impl State {
                     fixed: String::new(),
                     setup: Setup {
                         initial: None,
-                        defaults: vec![0; LANES.len()],
+                        defaults: vec![0; self.catalog.machines.len()],
                         changes: vec![],
                     },
                     stops: vec![],
@@ -711,8 +732,10 @@ pub fn replay(input: Workshop) -> Result<Value> {
             .apply(event)
             .map_err(|e| format!("変更 {}　{e}", seq + 1))?;
     }
+    let changes = input.preview.map(|batch| state.import(batch)).transpose()?;
     let schedule = state.schedule(&input.method)?;
+    let lanes: Vec<_> = state.catalog.machines.iter().map(|s| &s.name).collect();
     Ok(
-        json!({"schema":"aps.workshop.v1","seed":input.seed,"revision":version,"state":state,"schedule":schedule,"lanes":LANES,"method":input.method}),
+        json!({"schema":"aps.workshop.v1","seed":input.seed,"revision":version,"state":state,"schedule":schedule,"lanes":lanes,"changes":changes,"method":input.method}),
     )
 }

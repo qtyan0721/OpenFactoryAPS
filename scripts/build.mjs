@@ -4,8 +4,9 @@ const load=p=>readFileSync(p,'utf8');
 const wasm=readFileSync('target/wasm32-unknown-unknown/web/schedule_browser.wasm');
 let h=load('app/index.html').replace('<link rel="stylesheet" href="style.css">',()=>'<style>'+load('app/style.css')+'</style>');
 h=h.replace('<link rel="stylesheet" href="workshop.css">',()=>'<style>'+load('app/workshop.css')+'</style>');
-for(const file of ['engine','bridge','shared','ui','trace','workshop']){
+for(const file of ['engine','bridge','shared','ui','trace','excel','catalog','workshop']){
   let js=load('app/'+file+'.js');
+  if(file==='excel')js=js.replace("/*xlsx*/''","'"+readFileSync('examples/import.xlsx').toString('base64')+"'");
   if(file==='bridge')js=js.replace("/*bundle*/''","'"+wasm.toString('base64')+"'");
   h=h.replace('<script src="'+file+'.js"></script>',()=>'<script>'+js+'</script>');
 }

@@ -1,10 +1,16 @@
 # OpenFactoryAPS
 
-**工程マスタ、ロット履歴、実績連動の生産計画　v0.9.0**
+**工程経路と部品表、Excel取込、実績連動の生産計画　v0.10.0**
 
 Rust の計算ライブラリを単体 HTML では WebAssembly、共有版ではサーバー上の実行ファイルとして使用する。架空の線材、エピ成長、チップ化、組立、検査を1つの計画で試せる。現場導入前の試作。
 
-![基準計画と実績見込を並べた設備別ガント](docs/workshop.png)
+## Excelから計画を作る
+
+単体HTMLで「新規データ」→「Excel取込」→「ひな形で試す」→「登録前に確認」と進む。空データでは製造指示1件から2セット、計14作業の予定を確認できる。「確認した内容を登録」で作業と材料予約を一括登録する。再度同じファイルを選んでも二重に予約しない。
+
+[取込手順と部品表の仕様](docs/catalog.md)　／　[入力用ブック](examples/import.xlsx)　／　[同じデータの計算例](examples/import.json)
+
+![工程経路から展開した設備別ガント](docs/workshop.png)
 
 ## 製造管理を試す
 
@@ -44,6 +50,7 @@ rustup target add wasm32-unknown-unknown
 cargo fmt --all --check
 cargo test --locked
 cargo build --release --locked
+cargo run --release --locked -- examples/import.json
 cargo run --release --locked -- examples/replan.json
 cargo run --release --locked -- examples/factory.json
 cargo build --locked --profile web -p schedule-browser --target wasm32-unknown-unknown
@@ -58,6 +65,7 @@ node scripts/bench.cjs
 
 |場所|役割|
 |---|---|
+|`src/production/catalog.rs`|品目・設備・版指定経路、材料所要量、製造指示の展開|
 |`src/production.rs`|工程版・ロット・実績の再生、再計画、保留判定|
 |`src/lib.rs`|入力検査、先行関係の検査、共通の日程生成、評価|
 |`src/search.rs`|順序交叉、交換・挿入、設備変更、焼きなまし、全列挙|
