@@ -15,6 +15,7 @@ from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ConfigDict, Field
 
 from .core import ROOT, solve
+from . import workshop
 
 SCHEMA = Path(__file__).with_name("schema.sql").read_text(encoding="utf-8")
 DEFAULTS = {"mode": "base", "seed": 42, "budget": 1200, "protect_lateness": True}
@@ -68,7 +69,7 @@ def user_list(raw: str) -> list:
             raise ValueError
         for actor, record in users.items():
             key = record["token"]
-            if (not actor.strip() or record["role"] not in ("viewer", "planner", "publisher")
+            if (not actor.strip() or record["role"] not in ("viewer", "planner", "publisher", "operator")
                     or not isinstance(key, str) or not key.isascii() or not key.isalnum()
                     or len(key) < 32 or key in seen):
                 raise ValueError
@@ -100,7 +101,7 @@ def create_app(dsn: str | None = None, users: str | None = None) -> FastAPI:
                 solve(current, DEFAULTS)
         yield
 
-    app = FastAPI(title="OpenFactoryAPS", version="0.8.0", lifespan=startup)
+    app = FastAPI(title="OpenFactoryAPS", version="0.9.0", lifespan=startup)
 
     @app.exception_handler(psycopg.Error)
     async def db_error(_, __):
@@ -232,4 +233,5 @@ def create_app(dsn: str | None = None, users: str | None = None) -> FastAPI:
             return save(con, name, body, user[0], board["model"],
                         proposal=proposal, solution=verified)
 
+    workshop.install(app, connect, actor)
     return app

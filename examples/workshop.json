@@ -1,0 +1,630 @@
+{
+  "masters": [
+    {
+      "type": "master",
+      "previous": 0,
+      "spec": {
+        "code": "GAT",
+        "name": "線材の集合",
+        "kind": "gather",
+        "lane": 0,
+        "minutes": 30,
+        "inputs": [
+          {
+            "item": "赤線",
+            "unit": "mm",
+            "qty": 1000
+          },
+          {
+            "item": "青線",
+            "unit": "mm",
+            "qty": 1000
+          }
+        ],
+        "outputs": [
+          {
+            "item": "2芯束線",
+            "unit": "mm",
+            "qty": 1000
+          }
+        ]
+      }
+    },
+    {
+      "type": "master",
+      "previous": 0,
+      "spec": {
+        "code": "SEP",
+        "name": "芯線の解束",
+        "kind": "separate",
+        "lane": 1,
+        "minutes": 20,
+        "inputs": [
+          {
+            "item": "2芯束線",
+            "unit": "mm",
+            "qty": 1000
+          }
+        ],
+        "outputs": [
+          {
+            "item": "赤線",
+            "unit": "mm",
+            "qty": 1000
+          },
+          {
+            "item": "青線",
+            "unit": "mm",
+            "qty": 1000
+          }
+        ]
+      }
+    },
+    {
+      "type": "master",
+      "previous": 0,
+      "spec": {
+        "code": "CUT",
+        "name": "赤線の切断",
+        "kind": "split",
+        "lane": 2,
+        "minutes": 15,
+        "inputs": [
+          {
+            "item": "赤線",
+            "unit": "mm",
+            "qty": 1000
+          }
+        ],
+        "outputs": [
+          {
+            "item": "赤線・切断品",
+            "unit": "mm",
+            "qty": 500
+          },
+          {
+            "item": "赤線・切断品",
+            "unit": "mm",
+            "qty": 500
+          }
+        ]
+      }
+    },
+    {
+      "type": "master",
+      "previous": 0,
+      "spec": {
+        "code": "EPI",
+        "name": "エピ成長",
+        "kind": "process",
+        "lane": 3,
+        "minutes": 60,
+        "inputs": [
+          {
+            "item": "基板",
+            "unit": "枚",
+            "qty": 1
+          }
+        ],
+        "outputs": [
+          {
+            "item": "エピウェハ",
+            "unit": "枚",
+            "qty": 1
+          }
+        ]
+      }
+    },
+    {
+      "type": "master",
+      "previous": 0,
+      "spec": {
+        "code": "DIE",
+        "name": "チップ化",
+        "kind": "dice",
+        "lane": 4,
+        "minutes": 20,
+        "inputs": [
+          {
+            "item": "エピウェハ",
+            "unit": "枚",
+            "qty": 1
+          }
+        ],
+        "outputs": [
+          {
+            "item": "チップ",
+            "unit": "個",
+            "qty": 4
+          }
+        ]
+      }
+    },
+    {
+      "type": "master",
+      "previous": 0,
+      "spec": {
+        "code": "ASM",
+        "name": "モジュール組立",
+        "kind": "assemble",
+        "lane": 5,
+        "minutes": 35,
+        "inputs": [
+          {
+            "item": "赤線・切断品",
+            "unit": "mm",
+            "qty": 500
+          },
+          {
+            "item": "青線",
+            "unit": "mm",
+            "qty": 1000
+          },
+          {
+            "item": "チップ",
+            "unit": "個",
+            "qty": 1
+          },
+          {
+            "item": "端子",
+            "unit": "個",
+            "qty": 1
+          }
+        ],
+        "outputs": [
+          {
+            "item": "モジュール",
+            "unit": "台",
+            "qty": 1
+          }
+        ]
+      }
+    },
+    {
+      "type": "master",
+      "previous": 0,
+      "spec": {
+        "code": "QA",
+        "name": "通電検査",
+        "kind": "inspect",
+        "lane": 6,
+        "minutes": 15,
+        "inputs": [
+          {
+            "item": "モジュール",
+            "unit": "台",
+            "qty": 1
+          }
+        ],
+        "outputs": [
+          {
+            "item": "検査済モジュール",
+            "unit": "台",
+            "qty": 1
+          }
+        ]
+      }
+    }
+  ],
+  "orders": [
+    {
+      "type": "receive",
+      "lot": "RED-1",
+      "material": {
+        "item": "赤線",
+        "unit": "mm",
+        "qty": 1000
+      }
+    },
+    {
+      "type": "receive",
+      "lot": "BLUE-1",
+      "material": {
+        "item": "青線",
+        "unit": "mm",
+        "qty": 1000
+      }
+    },
+    {
+      "type": "receive",
+      "lot": "WAF-1",
+      "material": {
+        "item": "基板",
+        "unit": "枚",
+        "qty": 1
+      }
+    },
+    {
+      "type": "receive",
+      "lot": "RED-2",
+      "material": {
+        "item": "赤線",
+        "unit": "mm",
+        "qty": 1000
+      }
+    },
+    {
+      "type": "receive",
+      "lot": "BLUE-2",
+      "material": {
+        "item": "青線",
+        "unit": "mm",
+        "qty": 1000
+      }
+    },
+    {
+      "type": "receive",
+      "lot": "WAF-2",
+      "material": {
+        "item": "基板",
+        "unit": "枚",
+        "qty": 1
+      }
+    },
+    {
+      "type": "receive",
+      "lot": "TERM",
+      "material": {
+        "item": "端子",
+        "unit": "個",
+        "qty": 4
+      }
+    },
+    {
+      "type": "plan",
+      "id": "G1",
+      "ticket": "W101",
+      "code": "GAT",
+      "revision": 1,
+      "inputs": [
+        "RED-1",
+        "BLUE-1"
+      ],
+      "due": 35
+    },
+    {
+      "type": "plan",
+      "id": "S1",
+      "ticket": "W101",
+      "code": "SEP",
+      "revision": 1,
+      "inputs": [
+        "G1-1"
+      ],
+      "due": 60
+    },
+    {
+      "type": "plan",
+      "id": "B1",
+      "ticket": "W101",
+      "code": "CUT",
+      "revision": 1,
+      "inputs": [
+        "S1-1"
+      ],
+      "due": 85
+    },
+    {
+      "type": "plan",
+      "id": "E1",
+      "ticket": "E101",
+      "code": "EPI",
+      "revision": 1,
+      "inputs": [
+        "WAF-1"
+      ],
+      "due": 70
+    },
+    {
+      "type": "plan",
+      "id": "D1",
+      "ticket": "E101",
+      "code": "DIE",
+      "revision": 1,
+      "inputs": [
+        "E1-1"
+      ],
+      "due": 95
+    },
+    {
+      "type": "plan",
+      "id": "A1",
+      "ticket": "M101",
+      "code": "ASM",
+      "revision": 1,
+      "inputs": [
+        "B1-1",
+        "S1-2",
+        "D1-1",
+        "TERM"
+      ],
+      "due": 130
+    },
+    {
+      "type": "plan",
+      "id": "Q1",
+      "ticket": "M101",
+      "code": "QA",
+      "revision": 1,
+      "inputs": [
+        "A1-1"
+      ],
+      "due": 145
+    },
+    {
+      "type": "plan",
+      "id": "G2",
+      "ticket": "W102",
+      "code": "GAT",
+      "revision": 1,
+      "inputs": [
+        "RED-2",
+        "BLUE-2"
+      ],
+      "due": 120
+    },
+    {
+      "type": "plan",
+      "id": "S2",
+      "ticket": "W102",
+      "code": "SEP",
+      "revision": 1,
+      "inputs": [
+        "G2-1"
+      ],
+      "due": 145
+    },
+    {
+      "type": "plan",
+      "id": "B2",
+      "ticket": "W102",
+      "code": "CUT",
+      "revision": 1,
+      "inputs": [
+        "S2-1"
+      ],
+      "due": 170
+    },
+    {
+      "type": "plan",
+      "id": "E2",
+      "ticket": "E102",
+      "code": "EPI",
+      "revision": 1,
+      "inputs": [
+        "WAF-2"
+      ],
+      "due": 140
+    },
+    {
+      "type": "plan",
+      "id": "D2",
+      "ticket": "E102",
+      "code": "DIE",
+      "revision": 1,
+      "inputs": [
+        "E2-1"
+      ],
+      "due": 165
+    },
+    {
+      "type": "plan",
+      "id": "A2",
+      "ticket": "M102",
+      "code": "ASM",
+      "revision": 1,
+      "inputs": [
+        "B2-1",
+        "S2-2",
+        "D2-1",
+        "TERM"
+      ],
+      "due": 205
+    },
+    {
+      "type": "plan",
+      "id": "Q2",
+      "ticket": "M102",
+      "code": "QA",
+      "revision": 1,
+      "inputs": [
+        "A2-1"
+      ],
+      "due": 220
+    },
+    {
+      "type": "issue",
+      "method": "base"
+    }
+  ],
+  "actuals": [
+    {
+      "type": "start",
+      "id": "G1",
+      "at": 0
+    },
+    {
+      "type": "finish",
+      "id": "G1",
+      "at": 45,
+      "counts": [
+        {
+          "good": 1000,
+          "hold": 0,
+          "scrap": 0
+        }
+      ]
+    },
+    {
+      "type": "start",
+      "id": "E1",
+      "at": 0
+    },
+    {
+      "type": "finish",
+      "id": "E1",
+      "at": 75,
+      "counts": [
+        {
+          "good": 1,
+          "hold": 0,
+          "scrap": 0
+        }
+      ]
+    },
+    {
+      "type": "start",
+      "id": "S1",
+      "at": 45
+    },
+    {
+      "type": "finish",
+      "id": "S1",
+      "at": 65,
+      "counts": [
+        {
+          "good": 1000,
+          "hold": 0,
+          "scrap": 0
+        },
+        {
+          "good": 1000,
+          "hold": 0,
+          "scrap": 0
+        }
+      ]
+    },
+    {
+      "type": "start",
+      "id": "B1",
+      "at": 65
+    },
+    {
+      "type": "finish",
+      "id": "B1",
+      "at": 80,
+      "counts": [
+        {
+          "good": 500,
+          "hold": 0,
+          "scrap": 0
+        },
+        {
+          "good": 500,
+          "hold": 0,
+          "scrap": 0
+        }
+      ]
+    },
+    {
+      "type": "start",
+      "id": "G2",
+      "at": 45
+    },
+    {
+      "type": "finish",
+      "id": "G2",
+      "at": 85,
+      "counts": [
+        {
+          "good": 1000,
+          "hold": 0,
+          "scrap": 0
+        }
+      ]
+    },
+    {
+      "type": "start",
+      "id": "D1",
+      "at": 75
+    },
+    {
+      "type": "finish",
+      "id": "D1",
+      "at": 100,
+      "counts": [
+        {
+          "good": 3,
+          "hold": 0,
+          "scrap": 1
+        }
+      ]
+    },
+    {
+      "type": "start",
+      "id": "E2",
+      "at": 75
+    },
+    {
+      "type": "start",
+      "id": "A1",
+      "at": 100
+    },
+    {
+      "type": "finish",
+      "id": "A1",
+      "at": 140,
+      "counts": [
+        {
+          "good": 1,
+          "hold": 0,
+          "scrap": 0
+        }
+      ]
+    },
+    {
+      "type": "start",
+      "id": "S2",
+      "at": 85
+    },
+    {
+      "type": "finish",
+      "id": "S2",
+      "at": 105,
+      "counts": [
+        {
+          "good": 1000,
+          "hold": 0,
+          "scrap": 0
+        },
+        {
+          "good": 1000,
+          "hold": 0,
+          "scrap": 0
+        }
+      ]
+    },
+    {
+      "type": "start",
+      "id": "B2",
+      "at": 105
+    },
+    {
+      "type": "finish",
+      "id": "B2",
+      "at": 120,
+      "counts": [
+        {
+          "good": 500,
+          "hold": 0,
+          "scrap": 0
+        },
+        {
+          "good": 500,
+          "hold": 0,
+          "scrap": 0
+        }
+      ]
+    },
+    {
+      "type": "start",
+      "id": "Q1",
+      "at": 140
+    },
+    {
+      "type": "forecast",
+      "id": "E2",
+      "eta": 170
+    }
+  ]
+}

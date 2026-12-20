@@ -15,6 +15,8 @@ assert(!existsSync(dir),'Use a fresh build directory.');
 const files={
   [binary]:'target/release/'+binary,
   'OpenFactoryAPS.html':'dist/board.html',
+  'examples/replan.json':'examples/replan.json',
+  'manufacturing.md':'docs/manufacturing.md',
   'examples/tiny.json':'examples/tiny.json',
   'examples/factory.json':'examples/factory.json',
   'README.md':'docs/windows.md',
@@ -28,8 +30,13 @@ for(const [name,score] of [['factory',[0,0,35,9,410]],['tiny',[0,0,30,4,125]]]){
   assert.equal(result.status,0,result.stderr);
   assert.deepEqual(JSON.parse(result.stdout).score,score);
 }
+const replan=spawnSync(resolve(dir,binary),['examples/replan.json'],{cwd:dir,encoding:'utf8'});
+assert.equal(replan.status,0,replan.stderr);
+const schedule=JSON.parse(replan.stdout).schedule;
+assert.equal(schedule.find(r=>r.id==='E2').b,210);
+assert.equal(schedule.find(r=>r.id==='Q2').b,280);
 writeFileSync(resolve(dir,'BUILD.txt'),'OpenFactoryAPS\nhttps://github.com/qtyan0721/OpenFactoryAPS/commit/'+revision+'\n');
 const sums=[...Object.keys(files),'BUILD.txt'].sort().map(name=>
   createHash('sha256').update(readFileSync(resolve(dir,name))).digest('hex')+'  '+name);
 writeFileSync(resolve(dir,'SHA256SUMS.txt'),sums.join('\n')+'\n');
-console.log('Validated both bundled examples on',process.platform,process.arch);
+console.log('Validated all three bundled examples on',process.platform,process.arch);

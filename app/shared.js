@@ -14,7 +14,7 @@ function connectBoard(current, reset) {
   const showRoles=()=>{
     $('auth').hidden=$('connect').hidden=!!snapshot;
     $('disconnect').hidden=$('refresh').hidden=$('actions').hidden=!snapshot;
-    const canEdit=!snapshot||snapshot.role!=='viewer';
+    const canEdit=!snapshot||['publisher','planner'].includes(snapshot.role);
     $('reason').hidden=$('propose').hidden=!canEdit;
     $('addStop').disabled=!canEdit;
     $('approve').hidden=snapshot?.role!=='publisher';
@@ -84,7 +84,7 @@ function connectBoard(current, reset) {
     }
     $('stopList').replaceChildren(...d.stops.map((z,i)=>{
       const b=document.createElement('button');
-      b.disabled=snapshot?.role==='viewer';
+      b.disabled=['operator','viewer'].includes(snapshot?.role);
       b.textContent=d.lanes[z.m][0]+'　'+Planner.time(z.start)+'〜'+Planner.time(z.end)+(b.disabled?'':'　解除 ×');
       b.onclick=()=>run(()=>setStops(d.stops.filter((_,k)=>k!==i)));
       return b;

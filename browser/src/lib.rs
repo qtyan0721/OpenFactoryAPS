@@ -17,9 +17,7 @@ pub extern "C" fn reserve_input(size: usize) -> *mut u8 {
 pub extern "C" fn execute() -> usize {
     BUFFER.with(|buf| {
         let mut data = buf.borrow_mut();
-        let result = serde_json::from_slice::<schedule_core::Request>(&data)
-            .map_err(|e| e.to_string())
-            .and_then(|r| schedule_core::solve(&r))
+        let result = schedule_core::execute(&data)
             .and_then(|v| serde_json::to_vec(&v).map_err(|e| e.to_string()));
         *data = match result {
             Ok(v) => v,

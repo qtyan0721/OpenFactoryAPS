@@ -3,13 +3,15 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>生産日程ボード ｜ 最適化の比較</title>
+<title>OpenFactoryAPS ｜ 工程・生産・製造履歴</title>
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="workshop.css">
 </head>
 <body>
-<header><span class="brand"><svg width="31" height="31" viewBox="0 0 32 32" fill="none" aria-hidden="true"><rect x="1" y="3" width="18" height="6" rx="2" fill="#70e2c4"/><rect x="8" y="13" width="23" height="6" rx="2" fill="#fff"/><rect x="2" y="23" width="13" height="6" rx="2" fill="#70e2c4"/><path d="M23 4v5m-5 13v8" stroke="#70e2c4" stroke-width="2"/></svg>生産日程ボード</span>
-<div class="tag">OpenFactoryAPS　0.8　｜　<span id="engine"></span></div>
-<div class="tools"><select id="case" aria-label="検討する例題"><option value="factory">混流生産　8 製番</option><option value="tiny">全列挙と照合　5 製番</option></select><button id="reset">初期化</button></div></header>
+<div id="workshop" hidden></div>
+<div id="legacy"><header><span class="brand"><svg width="31" height="31" viewBox="0 0 32 32" fill="none" aria-hidden="true"><rect x="1" y="3" width="18" height="6" rx="2" fill="#70e2c4"/><rect x="8" y="13" width="23" height="6" rx="2" fill="#fff"/><rect x="2" y="23" width="13" height="6" rx="2" fill="#70e2c4"/><path d="M23 4v5m-5 13v8" stroke="#70e2c4" stroke-width="2"/></svg>生産日程ボード</span>
+<div class="tag">OpenFactoryAPS　0.9　｜　<span id="engine"></span></div>
+<div class="tools"><select id="case" aria-label="検討する例題"><option value="factory">混流生産　8 製番</option><option value="tiny">全列挙と照合　5 製番</option></select><button id="reset">初期化</button><button id="returnShop" hidden>製造管理へ</button></div></header>
 <main>
 <div class="headline"><div><h1>日程の調整 <span class="badge" id="which"></span></h1><p id="intro"></p></div>
 <div class="tools"><label class="protect"><input type="checkbox" id="protect" checked>遅れ合計を増やさない</label><label>乱数シード <input id="seed" required type="number" min="0" max="4294967295" value="42"></label><label>評価回数 <select id="budget"><option>300</option><option selected>1200</option><option>4800</option></select></label><button class="primary" id="run">▷　3 方式を比較</button></div></div>
@@ -55,9 +57,11 @@
 <p>手動案を作成後、「3 方式を比較」でその案から探索します。各方式は同じシードと評価回数を使用し、指定した開始下限を守ります。「遅れ合計を増やさない」を選ぶと、探索の出発案よりも遅れ合計が増える候補は結果から外れます。条件を変えたら比較を再実行してください。製番の優先順と、許可された組立台の選択を探索します。設備選択は探索時の初期値です。同点なら先に得た候補を残します。表の行を選ぶと案をプレビューできます。別案から手動編集すると、以前の比較結果は破棄されます。</p>
 <p>前提製番がそろった順に、空き時間への後挿入をせず各設備の末尾へ配置します。混流例は 08:00〜16:00 の 480 分を所定枠とし、超過分も表示。日負荷の分母は 480 分から所定枠内の停止時間を引いた値です。重なる停止を二重には数えません。休憩・人員・在庫・品質保留は未設定。材料は使用可と仮定します。5 製番の例では、先頭固定下の全 24 順列も検査します。◆ は固定作業を示します。</p>
 <p>探索は Rust の WebAssembly 版を優先します。利用できない環境では JavaScript で計算します。選択された方式は比較表上部に表示されます。未接続時はこの端末のメモリ上で試算します。比較結果は JSON で保存できます。共有版に接続したときだけ同じサーバーの計画 API を利用します。未保存の試算は再読み込みで破棄されます。</p></details>
-</main>
+</main></div>
 <script src="engine.js"></script>
 <script src="bridge.js"></script>
 <script src="shared.js"></script>
 <script src="ui.js"></script>
+<script src="trace.js"></script>
+<script src="workshop.js"></script>
 </body></html>

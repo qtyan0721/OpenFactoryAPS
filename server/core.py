@@ -13,7 +13,11 @@ AVAILABLE = BoundedSemaphore(4)
 
 
 def solve(model: dict, params: dict) -> dict:
-    payload = json.dumps({"schema": "aps.demo.v1", "model": model, **params}).encode()
+    return execute({"schema": "aps.demo.v1", "model": model, **params})
+
+
+def execute(request: dict) -> dict:
+    payload = json.dumps(request, ensure_ascii=False).encode()
     if len(payload) > 4 * 1024 * 1024:
         raise HTTPException(413, "計算データが上限を超えています。")
     if not AVAILABLE.acquire(timeout=1):
@@ -25,6 +29,9 @@ def solve(model: dict, params: dict) -> dict:
                 "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "LANG"
             }},
         )
+        if proc.returncode == 2 and request["schema"] == "aps.workshop.v1":
+            err = proc.stderr.decode("utf-8", "replace").strip()
+            raise HTTPException(422, err.removeprefix("schedule-core: ")[:180])
         if proc.returncode == 2:
             raise HTTPException(422, "計画条件が不正か、設備停止が固定作業と重なっています。")
         if proc.returncode != 0:

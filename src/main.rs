@@ -20,8 +20,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     if buf.len() as u64 > limit {
         return Err("input exceeds 4 MiB".into());
     }
-    let req = serde_json::from_slice(&buf)?;
-    let output = schedule_core::solve(&req)?;
+    let output = schedule_core::execute(&buf)?;
     serde_json::to_writer(io::stdout().lock(), &output)?;
     Ok(())
 }

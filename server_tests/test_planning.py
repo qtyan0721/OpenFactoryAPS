@@ -22,7 +22,7 @@ SHUTDOWN = dict(revision=1, reason="tool change", stops=[dict(m=0, start=30, end
 
 class PlanningTests(unittest.TestCase):
     def setUp(self):
-        self.keys = {name: secrets.token_hex(24) for name in ["planner", "viewer", "publisher", "other"]}
+        self.keys = {name: secrets.token_hex(24) for name in ["planner", "viewer", "publisher", "other", "operator"]}
         users = json.dumps({k: dict(token=v, role="publisher" if k == "other" else k)
                             for k, v in self.keys.items()})
         root = os.environ["APS_TEST_DSN"]
@@ -126,6 +126,84 @@ class PlanningTests(unittest.TestCase):
         board = self.request("GET", FACTORY).json()
         self.assertEqual(board["revision"],1)
         self.assertIsNone(board["published"])
+
+
+
+
+class WorkshopTests(unittest.TestCase):
+    setUp = PlanningTests.setUp
+    request = PlanningTests.request
+    url = "/api/v1/workshops/demo"
+
+    def send(self, action, rev=0, who="operator", key=None):
+        return self.request("POST", self.url + "/commands",
+                            dict(revision=rev, request_id=key or str(uuid4()), command=action), who)
+
+    def test_idempotence_and_old_revision(self):
+        action = dict(type="forecast", id="E2", eta=205)
+        key = str(uuid4())
+        first = self.send(action, key=key)
+        self.assertEqual(first.status_code, 200, first.text)
+        self.assertEqual(first.json()["revision"], 1)
+        self.assertEqual(self.send(action, key=key).json(), first.json())
+        self.assertEqual(self.send({**action, "eta":210}, key=key).status_code, 409)
+        self.assertEqual(self.send(action).status_code, 409)
+        self.assertEqual(self.request("GET", self.url + "?revision=0").json()["revision"], 0)
+        current = self.request("GET", self.url).json()
+        self.assertEqual(current["journal"][0]["actor"], "operator")
+        self.assertEqual(next(r for r in current["schedule"] if r["id"] == "D2")["a"], 205)
+
+    def test_roles_and_bad_quantities_rollback(self):
+        issue = dict(type="issue", method="base")
+        self.assertEqual(self.send(issue).status_code, 403)
+        self.assertEqual(self.send(issue, who="planner").status_code, 403)
+        bad = dict(type="finish", id="E2", at=180, counts=[dict(good=2,hold=0,scrap=0)])
+        self.assertEqual(self.send(bad).status_code, 422)
+        self.assertEqual(self.request("GET",self.url).json()["revision"], 0)
+        good = {**bad,"counts":[dict(good=0,hold=1,scrap=0)]}
+        self.assertEqual(self.send(good,who="viewer").status_code, 403)
+        result = self.send(good).json()
+        self.assertEqual(sum(r["status"]=="blocked" for r in result["schedule"]),3)
+        self.assertEqual(self.send(issue,rev=1,who="publisher").status_code,422)
+        self.assertEqual(self.request("GET", self.url).json()["revision"], 1)
+
+    def test_quality_release_is_publisher_only_and_reschedules(self):
+        held = dict(type="finish", id="E2", at=180, counts=[dict(good=0, hold=1, scrap=0)])
+        self.assertEqual(self.send(held).status_code, 200)
+        decision = dict(type="disposition", lot="E2-1", at=190, good=1, scrap=0, reason="再検査")
+        for role in ["operator", "viewer", "planner"]:
+            self.assertEqual(self.send(decision, rev=1, who=role).status_code, 403)
+        result = self.send(decision, rev=1, who="publisher").json()
+        self.assertEqual(next(r for r in result["schedule"] if r["id"]=="D2")["a"],190)
+        self.assertEqual(result["journal"][-1]["command"]["reason"],"再検査")
+        self.assertEqual(self.send(decision, rev=2, who="publisher").status_code,422)
+        self.assertEqual(self.request("GET",self.url).json()["revision"],2)
+
+    def test_two_clients_only_one_consumption(self):
+        self.url = "/api/v1/workshops/ready"
+        event = dict(type="start",id="G1",at=5)
+        barrier = threading.Barrier(2,timeout=10)
+        def race(who):
+            barrier.wait()
+            return self.send(event,who=who).status_code
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            statuses=list(pool.map(race,["operator","publisher"]))
+        self.assertEqual(sorted(statuses),[200,409])
+        s=self.request("GET",self.url).json()
+        self.assertEqual(s["state"]["lots"]["RED-1"]["consumed"],1000)
+        self.assertEqual(len(s["journal"]),1)
+
+    def test_master_revision_and_unstarted_edit(self):
+        state=self.request("GET",self.url).json()["state"]
+        spec=state["masters"]["DIE"][0]
+        spec["minutes"]=45
+        result=self.send(dict(type="master",previous=1,spec=spec),who="planner")
+        self.assertEqual(result.status_code,200,result.text)
+        updated=self.send(dict(type="revise",id="D2",revision=2,due=200,inputs=["E2-1"]),rev=1,who="planner")
+        self.assertEqual(updated.status_code,200)
+        w={r["id"]:r for r in updated.json()["state"]["work"]}
+        self.assertEqual(w["D1"]["spec"]["minutes"],20)
+        self.assertEqual(w["D2"]["spec"]["minutes"],45)
 
 
 if __name__ == "__main__":

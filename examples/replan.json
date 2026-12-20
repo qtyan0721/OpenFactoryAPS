@@ -1,0 +1,8 @@
+{
+  "schema": "aps.workshop.v1",
+  "seed": "demo",
+  "method": "mix",
+  "events": [
+    {"type": "forecast", "id": "E2", "eta": 210}
+  ]
+}

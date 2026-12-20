@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
+pub mod production;
 mod search;
 type Result<T> = std::result::Result<T, String>;
 pub type Score = [u64; 5];
@@ -122,7 +123,7 @@ struct Problem<'a> {
     pos: Vec<usize>,
     steps: usize,
     alts: Vec<usize>,
-    fixed: usize,
+    fixed: Option<usize>,
     stops: Vec<Vec<(u64, u64)>>,
 }
 fn check(ok: bool, msg: &str) -> Result<()> {
@@ -138,8 +139,8 @@ impl<'a> Problem<'a> {
         let n = d.jobs.len();
         let m = d.lanes.len();
         check(
-            (3..=512).contains(&n) && (1..=256).contains(&m),
-            "expected 3..512 jobs and 1..256 lanes",
+            (1..=512).contains(&n) && (1..=256).contains(&m),
+            "expected 1..512 jobs and 1..256 lanes",
         )?;
         check(
             !d.mode.is_empty()
@@ -192,13 +193,19 @@ impl<'a> Problem<'a> {
                 }
             }
         }
-        let fixed = *indices.get(d.fixed.as_str()).ok_or("unknown pinned job")?;
-        check(
-            d.jobs[fixed].pred.is_empty()
-                && d.jobs[fixed].rel == 0
-                && d.jobs[fixed].ops[0].resources.len() == 1,
-            "pinned step is not fixed at origin",
-        )?;
+        // An empty fixed id is reserved for replanning the remaining operations.
+        let fixed = if d.fixed.is_empty() {
+            None
+        } else {
+            let i = *indices.get(d.fixed.as_str()).ok_or("unknown pinned job")?;
+            check(
+                d.jobs[i].pred.is_empty()
+                    && d.jobs[i].rel == 0
+                    && d.jobs[i].ops[0].resources.len() == 1,
+                "pinned step is not fixed at origin",
+            )?;
+            Some(i)
+        };
         check(d.stops.len() <= 4096, "too many calendar intervals")?;
         let mut stops = vec![Vec::new(); m];
         for z in &d.stops {
@@ -254,13 +261,16 @@ impl<'a> Problem<'a> {
             fixed,
             stops,
         };
-        let j = &d.jobs[fixed];
-        let resource = j.ops[0].resources[0];
-        let duration = j.ops[0].min + problem.setup(d.setup.initial.as_deref(), &j.group, resource);
-        check(
-            problem.available(resource, 0, duration) == 0,
-            "equipment stop conflicts with fixed operation",
-        )?;
+        if let Some(fixed) = fixed {
+            let j = &d.jobs[fixed];
+            let resource = j.ops[0].resources[0];
+            let duration =
+                j.ops[0].min + problem.setup(d.setup.initial.as_deref(), &j.group, resource);
+            check(
+                problem.available(resource, 0, duration) == 0,
+                "equipment stop conflicts with fixed operation",
+            )?;
+        }
         Ok(problem)
     }
     fn available(&self, m: usize, mut start: u64, duration: u64) -> u64 {
@@ -283,7 +293,7 @@ impl<'a> Problem<'a> {
             .collect::<std::result::Result<Vec<_>, _>>()?;
         check(
             order.len() == n
-                && order[0] == self.fixed
+                && self.fixed.is_none_or(|f| order[0] == f)
                 && order.iter().collect::<BTreeSet<_>>().len() == n,
             "invalid priority permutation or pin",
         )?;
@@ -303,7 +313,9 @@ impl<'a> Problem<'a> {
             }
         }
         check(
-            x.choice.len() == n && count == x.delays.len() && waits[self.pos[self.fixed]] == 0,
+            x.choice.len() == n
+                && count == x.delays.len()
+                && self.fixed.is_none_or(|f| waits[self.pos[f]] == 0),
             "unknown key or pin conflict",
         )?;
         Ok((Candidate { order, machines }, waits))
@@ -410,4 +422,14 @@ pub fn solve(r: &Request) -> Result<Solution> {
         x: out,
         rows,
     })
+}
+
+/// The same entry point for the CLI, WebAssembly and the shared service.
+pub fn execute(bytes: &[u8]) -> Result<serde_json::Value> {
+    let value: serde_json::Value = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+    if value.get("schema").and_then(|s| s.as_str()) == Some("aps.workshop.v1") {
+        return production::replay(serde_json::from_value(value).map_err(|e| e.to_string())?);
+    }
+    let req: Request = serde_json::from_value(value).map_err(|e| e.to_string())?;
+    serde_json::to_value(solve(&req)?).map_err(|e| e.to_string())
 }

@@ -1,0 +1,89 @@
+"""Serialize writes per workshop, validate with the same Rust kernel as the UI."""
+import json
+from typing import Literal
+from uuid import UUID
+
+from fastapi import Depends, HTTPException
+from psycopg.types.json import Jsonb
+from pydantic import BaseModel, ConfigDict, Field
+
+from .core import execute
+
+Method = Literal["base", "ga", "sa", "mix"]
+Seed = Literal["demo", "ready", "blank"]
+PATH = "/api/v1/workshops/{name}"
+OPERATIONS = {"start", "forecast", "finish", "receive"}
+PLANNING = {"plan", "cancel", "revise", "master"}
+STALE = "他の端末から更新されました。最新版を取得して入力を確認してください。"
+
+
+class Submit(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    revision: int = Field(ge=0, le=1000, strict=True)
+    request_id: UUID
+    command: dict
+    method: Method = "base"
+
+
+def install(app, connect, actor):
+    def entries(con, name, revision):
+        rows = con.execute(
+            "SELECT revision, actor, recorded_at, command FROM aps_event "
+            "WHERE workshop=%s AND revision<=%s ORDER BY revision",
+            (name, revision)
+        ).fetchall()
+        if len(rows) != revision:
+            raise HTTPException(503, "履歴に欠落があるため更新を中止しました。")
+        return rows
+
+    def render(name, rows, method, user):
+        result = execute(dict(schema="aps.workshop.v1", seed=name, method=method,
+                              events=[r["command"] for r in rows]))
+        result.update(actor=user[0], role=user[1], journal=rows)
+        return result
+
+    @app.get(PATH)
+    def read(name: Seed, method: Method = "base", revision: int | None = None, user=Depends(actor)):
+        with connect() as con:
+            current = con.execute("SELECT revision FROM aps_workshop WHERE name=%s", (name,)).fetchone()
+            ver = current["revision"] if revision is None else revision
+            if not 0 <= ver <= current["revision"]:
+                raise HTTPException(404, "指定の版がありません。")
+            rows = entries(con, name, ver)
+        return render(name, rows, method, user)
+
+    @app.post(PATH + "/commands")
+    def write(name: Seed, body: Submit, user=Depends(actor)):
+        kind = body.command.get("type")
+        if not isinstance(kind, str) or kind not in OPERATIONS | PLANNING | {"issue","disposition"}:
+            raise HTTPException(422, "未対応の操作です。")
+        if not (user[1] == "publisher" or (user[1] == "planner" and kind in PLANNING)
+                or (user[1] == "operator" and kind in OPERATIONS)):
+            raise HTTPException(403, "この操作を行う権限がありません。")
+        if len(json.dumps(body.command, ensure_ascii=False).encode()) > 3000:
+            raise HTTPException(413, "登録内容が大きすぎます。")
+        if kind == "issue" and body.command.get("method") != body.method:
+            raise HTTPException(422, "表示中の計算方式と確定対象が異なります。")
+        with connect() as con:
+            current = con.execute("SELECT revision FROM aps_workshop WHERE name=%s FOR UPDATE",
+                                  (name,)).fetchone()["revision"]
+            duplicate = con.execute(
+                "SELECT * FROM aps_event WHERE workshop=%s AND request_id=%s", (name, body.request_id)
+            ).fetchone()
+            if duplicate:
+                if (duplicate["actor"] != user[0] or duplicate["command"] != body.command
+                        or duplicate["revision"] != body.revision + 1):
+                    raise HTTPException(409, "同じ要求番号に異なる登録内容が指定されています。")
+                return render(name, entries(con, name, current), body.method, user)
+            if current != body.revision:
+                raise HTTPException(409, STALE)
+            if current >= 1000:
+                raise HTTPException(409, "試行版の履歴上限に達しました。")
+            con.execute(
+                "INSERT INTO aps_event(workshop,revision,request_id,actor,command) "
+                "VALUES(%s,%s,%s,%s,%s)",
+                (name, current + 1, body.request_id, user[0], Jsonb(body.command)),
+            )
+            result = render(name, entries(con, name, current + 1), body.method, user)
+            con.execute("UPDATE aps_workshop SET revision=revision+1 WHERE name=%s", (name,))
+        return result

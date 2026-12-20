@@ -23,8 +23,13 @@ impl Rng {
                 .unwrap();
         } else {
             let n = x.order.len();
-            let i = 1 + self.idx(n - 1);
-            let j = 1 + (i + self.idx(n - 2)) % (n - 1);
+            let offset = usize::from(p.fixed.is_some());
+            let size = n - offset;
+            if size < 2 {
+                return;
+            }
+            let i = offset + self.idx(size);
+            let j = offset + (i - offset + 1 + self.idx(size - 1)) % size;
             if self.random() < 0.5 {
                 x.order.swap(i, j);
             } else {
@@ -34,7 +39,7 @@ impl Rng {
         }
     }
     fn cross(&mut self, p: &Problem, a: &Candidate, b: &Candidate) -> Candidate {
-        let k = 1 + self.idx(a.order.len() - 1);
+        let k = 1 + self.idx(a.order.len().saturating_sub(1));
         let mut x = a.clone();
         x.order.truncate(k);
         x.order
@@ -159,7 +164,8 @@ pub(super) fn optimize(
             run.sa(r.budget);
         }
         "exact"
-            if p.d.jobs.len() == 5
+            if p.fixed.is_some()
+                && p.d.jobs.len() == 5
                 && p.d.lanes.len() == 1
                 && p.alts.is_empty()
                 && p.d
