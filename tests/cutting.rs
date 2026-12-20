@@ -387,3 +387,19 @@ fn planning_cannot_push_other_work_past_the_horizon() {
     event(&mut v, json!({"type":"issue","method":"mix"}));
     assert!(run(&v).is_err());
 }
+
+#[test]
+fn trim_and_remnants_are_not_shipped_as_ordered_pieces() {
+    let mut v = sample();
+    accept(&mut v);
+    event(&mut v, start());
+    let mut done = finish();
+    done["counts"][2] = json!({"good":0,"hold":330,"scrap":0});
+    event(&mut v, done);
+    assert_eq!(run(&v).unwrap()["delivery"]["orders"]["#NEST1"]["eta"], 42);
+    v["events"][2]["counts"][1] = json!({"good":0,"hold":600,"scrap":0});
+    assert_eq!(
+        run(&v).unwrap()["delivery"]["orders"]["#NEST1"]["eta"],
+        Value::Null
+    );
+}

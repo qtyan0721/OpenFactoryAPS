@@ -47,7 +47,7 @@ const Workforce=(()=>{
         <td>${number(m.late)}分</td><td>${rate(m)}</td><td>${number(m.idle)}分</td>
         <td><b>${valid?yen(m.total):'—'}</b> ${recommended&&ok.length>1?'最小':''}</td><td>${choose&&valid?choose(i):''}</td></tr>`;
     }).join('');
-    return tbl(['人員条件','未割付','通常人件費','残業費・時間','応援','遅れ合計','稼働率','遊休','評価額',''],body);
+    return tbl(['人員条件','未割付','通常人件費','残業費・時間','応援','計画遅れ合計','稼働率','遊休','評価額',''],body);
   }
   return {band,detail,compare};
 })();
@@ -64,7 +64,7 @@ function createLaborPanel({$,e,card,select,flag,code,day,input,button,tbl,empty,
   const current=()=>rules().workers.find(w=>w.id===person)||rules().workers[0];
   const chooseWorker=()=>select('cWfWorker','作業者',rules().workers.map(w=>[w.id,w.id]),current().id);
   const help='人件費は作業に割り付けた時間分の見積です。同時監視の重複時間は1回だけ数えます。';
-  const economics='評価額 ＝（通常人件費 ＋ 残業費）× 人件費の重み ＋ 遅れ分数 × 遅れ単価 ＋ 遊休分数 × 遊休単価。稼働率は実績時点から最終完了までの対象設備の可動時間に占める占有時間です。';
+  const economics='計画遅れは未完了作業の予定と輸送時間で比較します。出荷判定を含む納入見込みは「納期影響」で確認してください。評価額 ＝（通常人件費 ＋ 残業費）× 人件費の重み ＋ 遅れ分数 × 遅れ単価 ＋ 遊休分数 × 遊休単価。稼働率は実績時点から最終完了までの対象設備の可動時間に占める占有時間です。';
   function cost(){
     const v=tested||rules().labor||defaults;
     const form=n('Late','遅れ単価（円/分）',v.late,0,100000)+n('Idle','遊休単価（円/分）',v.idle,0,100000)

@@ -79,3 +79,14 @@ test('order sheet supports planned arrivals alongside received lot IDs',()=>{
   assert.deepEqual(convert('R=@IN-101,B=B-01,T=T-01,C=C-01'),{R:'@IN-101',B:'B-01',T:'T-01',C:'C-01'});
   for(const bad of ['R=@','R=@@IN-101','R=@IN-101,R=R-01'])assert.throws(()=>convert(bad),/材料ロット/);
 });
+
+test('QA03 mapped Excel booleans are rejected with the source cell, unrelated columns are ignored',()=>{
+  for(const flag of ['TRUE','FALSE']){
+    const sheet=table('材料',[['備考','数量','ロット番号','品目コード'],[flag,'1','L','RED'],['',flag,'M','RED']]);
+    sheet.rows[1].logical={0:'A2'};
+    sheet.rows[2].logical={1:'B3'};
+    assert.throws(()=>excel.convert(excel.autoMap([sheet])),/材料 3行.*B3.*数量.*論理値/);
+    sheet.rows.pop();
+    assert.deepEqual(excel.convert(excel.autoMap([sheet])).batch.receipts,[{lot:'L',item:'RED',qty:1}]);
+  }
+});

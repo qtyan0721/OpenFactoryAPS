@@ -18,6 +18,8 @@ const files={
   'gantt.md':'docs/gantt.md',
   'examples/workforce.json':'examples/workforce.json',
   'roadmap.md':'docs/roadmap.md',
+  'CHANGELOG.md':'CHANGELOG.md',
+  'design-review-hotfix.md':'docs/design-review-hotfix.md',
   'validation.md':'docs/validation.md',
   'workforce24.png':'docs/workforce24.png',
   'matrix24.png':'docs/matrix24.png',

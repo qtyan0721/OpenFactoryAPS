@@ -36,9 +36,11 @@ def install(app, connect, actor):
             raise HTTPException(503, "履歴に欠落があるため更新を中止しました。")
         return rows
 
-    def render(name, rows, method, user):
+    def render(name, rows, method, user, *, pending=False):
+        # Never accept a prefix length from the caller. A just-inserted command
+        # must pass the new checks before this transaction can commit.
         result = execute(dict(schema="aps.workshop.v1", seed=name, method=method,
-                              events=[r["command"] for r in rows]))
+                              recorded=len(rows) - int(pending), events=[r["command"] for r in rows]))
         result.update(actor=user[0], role=user[1], journal=rows)
         return result
 
@@ -109,6 +111,6 @@ def install(app, connect, actor):
                 "VALUES(%s,%s,%s,%s,%s)",
                 (name, current + 1, body.request_id, user[0], Jsonb(body.command)),
             )
-            result = render(name, entries(con, name, current + 1), body.method, user)
+            result = render(name, entries(con, name, current + 1), body.method, user, pending=True)
             con.execute("UPDATE aps_workshop SET revision=revision+1 WHERE name=%s", (name,))
         return result

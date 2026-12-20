@@ -95,11 +95,13 @@ fn actual_assignment_is_verified_snapshotted_and_carried_forward() {
     let after = ready(json!([sample(), start, done]), "base").unwrap();
     assert_eq!(row(&after, "E1")["a"], 65);
     assert_eq!(row(&after, "E1")["setup"], 15);
-    let running = ready(
-        json!([sample(),start,done,command(&after,"E1"),{"type":"rules","rules":{}}]),
-        "base",
-    )
-    .unwrap();
+    let next = command(&after, "E1");
+    let removal = json!({"type":"rules","rules":{}});
+    assert!(ready(json!([sample(), start, done, next, removal]), "base")
+        .unwrap_err()
+        .contains("OP01"));
+    let retained = json!({"type":"rules","rules":{"workers":sample()["rules"]["workers"]}});
+    let running = ready(json!([sample(), start, done, next, retained]), "base").unwrap();
     let r = row(&running, "E1");
     assert_eq!(r["b"], 140);
     assert_eq!(r["worker"], "OP01");

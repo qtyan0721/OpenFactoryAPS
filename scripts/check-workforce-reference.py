@@ -23,8 +23,12 @@ def audit(v):
     processes = {p['code']: p for p in rules['processes']}
     assignments = defaultdict(list)
     machines = set()
+    deadlines, finishes = {}, {}
     for row, work in zip(v['schedule'], v['state']['work'], strict=True):
         assert row['id'] == work['id'] and row['status'] == 'pending', row
+        ticket = '#' + work['ticket']
+        deadlines[ticket] = min(deadlines.get(ticket,work['due']), work['due'])
+        finishes[ticket] = max(finishes.get(ticket,0), row['b'])
         code = work['spec']['code']
         process = processes[code]
         crew = process['crew']
@@ -74,7 +78,18 @@ def audit(v):
             assert inside(minute, normal)
             regular += p['wage'] * 100
     regular, overtime = [(cost + 3000) // 6000 for cost in (regular, overtime)]
-    late = sum(max(-x['margin'], 0) for x in v['delivery']['orders'].values())
+    # This fixture has no shipping lead time. The staffing score uses job
+    # completion; release eligibility for split wire outputs is a separate test.
+    orders = v['delivery']['orders']
+    assert orders.keys() == deadlines.keys()
+    for ticket, order in orders.items():
+        assert order['due'] == deadlines[ticket] and order['shipping'] == 0
+        if ticket in {'#W101', '#W102'}:
+            assert order['blocked'] and order['margin'] is None and order['eta'] is None
+        else:
+            assert order['eta'] == finishes[ticket]
+            assert order['margin'] == deadlines[ticket] - finishes[ticket]
+    late = sum(max(finishes[k] - deadlines[k], 0) for k in finishes)
     horizon = max(r['b'] for r in v['schedule'])
     available = sum(t // 1440 not in rules.get('holidays', []) for t in range(horizon))
     capacity = available * len(v['lanes'])

@@ -34,6 +34,10 @@ pub struct Workshop {
     schema: String,
     seed: String,
     events: Vec<Command>,
+    // Already accepted journal prefix. Only the server decides this for shared data.
+    // Its historical decisions must remain readable after stricter roster validation.
+    #[serde(default)]
+    recorded: usize,
     #[serde(default)]
     preview: Option<Batch>,
     #[serde(default)]
@@ -944,7 +948,7 @@ impl State {
                     rows.iter().all(|r| r.status != "blocked"),
                     "未割付作業を解消してから確定してください",
                 )?;
-                check(self.can_issue(&rows),"着手中の見込が非稼働時間に重なるか、作業予定が計画期間の範囲外です。停止予定や見込を確認してください")?;
+                check(self.forecasts_fit_calendars(&rows),"着手中の見込が非稼働時間に重なるか、作業予定が計画期間の範囲外です。停止予定や見込を確認してください")?;
                 if let Some(record) = snapshot {
                     let expected = Snapshot {
                         version: if self.runs.is_empty() {
@@ -991,7 +995,27 @@ impl State {
         Ok(())
     }
 
-    fn can_issue(&self, rows: &[ScheduleRow]) -> bool {
+    // Old journals may refer to retired people. An unassigned job (worker=None)
+    // and an active assignment with a dangling ID have different semantics.
+    fn missing_workers(&self) -> std::collections::BTreeSet<(String, String)> {
+        let mut missing = std::collections::BTreeSet::new();
+        for work in self
+            .work
+            .iter()
+            .filter(|w| w.start.is_some() && w.end.is_none())
+        {
+            if let Some(actual) = &work.actual {
+                for id in actual.assigned_workers() {
+                    if !self.rules.as_ref().is_some_and(|r| r.has_worker(id)) {
+                        missing.insert((work.id.clone(), id.clone()));
+                    }
+                }
+            }
+        }
+        missing
+    }
+
+    fn forecasts_fit_calendars(&self, rows: &[ScheduleRow]) -> bool {
         if rows.iter().any(|r| {
             r.reason == capacity::HORIZON_ERROR
                 || (matches!(r.status, "pending" | "running") && r.b.is_none_or(|b| b > MAX_MINUTE))
@@ -1229,7 +1253,9 @@ impl State {
 
 pub fn replay(input: Workshop) -> Result<Value> {
     check(
-        input.schema == "aps.workshop.v1" && input.events.len() <= 1000,
+        input.schema == "aps.workshop.v1"
+            && input.events.len() <= 1000
+            && input.recorded <= input.events.len(),
         "製造記録の形式または件数が不正です",
     )?;
     let mut state = State::default();
@@ -1320,9 +1346,28 @@ pub fn replay(input: Workshop) -> Result<Value> {
         if change == Some(seq) {
             previous = Some((state.clone(), seq, event.change_label()));
         }
+        // A legacy orphan must not prevent completion or incremental repair.
+        // New edits (including undo/redo) cannot introduce more orphans.
+        let new = seq >= input.recorded;
+        let editing = new
+            && matches!(
+                event,
+                Command::Rules { .. } | Command::UndoPlan { .. } | Command::RedoPlan { .. }
+            );
+        let before = editing.then(|| state.missing_workers());
+        if new && matches!(event, Command::Issue { .. }) {
+            if let Some((job, worker)) = state.missing_workers().first() {
+                return Err(format!("変更 {}　着手中の作業 {job} の担当者 {worker} を再登録するか、完了実績を登録してください", seq + 1));
+            }
+        }
         history
             .apply(&mut state, seq + 1, event)
             .map_err(|e| format!("変更 {}　{e}", seq + 1))?;
+        if let Some(before) = before {
+            if let Some((job, worker)) = state.missing_workers().difference(&before).next() {
+                return Err(format!("変更 {}　着手中の作業 {job} の担当者 {worker} は削除できません。完了後に変更してください", seq + 1));
+            }
+        }
     }
     check(
         [
@@ -1353,7 +1398,11 @@ pub fn replay(input: Workshop) -> Result<Value> {
         &mrp,
         previous,
     )?;
-    let valid_forecasts = state.can_issue(&schedule);
+    let mut missing_workers: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for (job, worker) in state.missing_workers() {
+        missing_workers.entry(job).or_default().push(worker);
+    }
+    let valid_forecasts = missing_workers.is_empty() && state.forecasts_fit_calendars(&schedule);
     let closed = state.calendar();
     let route_lanes: BTreeMap<_, _> = state
         .work
@@ -1370,6 +1419,6 @@ pub fn replay(input: Workshop) -> Result<Value> {
     let workforce = state.staff_report(&schedule);
     let lanes: Vec<_> = state.catalog.machines.iter().map(|s| &s.name).collect();
     Ok(
-        json!({"schema":"aps.workshop.v1","workforce":workforce,"cutting":cutting,"mrp":mrp,"delivery":delivery,"seed":input.seed,"revision":version,"state":state,"schedule":schedule,"lanes":lanes,"route_lanes":route_lanes,"plan_history":plan_history,"worker_closed":worker_closed,"closed":closed,"valid_forecasts":valid_forecasts,"changes":changes,"method":input.method}),
+        json!({"schema":"aps.workshop.v1","workforce":workforce,"cutting":cutting,"mrp":mrp,"delivery":delivery,"seed":input.seed,"revision":version,"state":state,"schedule":schedule,"lanes":lanes,"route_lanes":route_lanes,"plan_history":plan_history,"worker_closed":worker_closed,"closed":closed,"valid_forecasts":valid_forecasts,"missing_workers":missing_workers,"changes":changes,"method":input.method}),
     )
 }

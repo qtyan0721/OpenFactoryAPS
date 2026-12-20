@@ -274,6 +274,7 @@ fn monitor_is_tracked_but_never_supplies_a_product() {
     let result = evaluate(&v).unwrap();
     assert_eq!(result["state"]["lots"]["E3-1"]["counts"]["good"], 1);
     assert_eq!(row(&result, "E3")["b"], 75);
+    assert_eq!(result["delivery"]["orders"]["#E103"]["eta"], Value::Null);
     apply(&mut v, dice);
     assert!(evaluate(&v).unwrap_err().contains("監視用"));
 }
