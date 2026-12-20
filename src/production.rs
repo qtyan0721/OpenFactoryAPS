@@ -683,6 +683,9 @@ impl State {
                         )?;
                     }
                 }
+                if self.tracking.wire_plans.contains_key(&id) {
+                    check(at >= w.not_before, "線材指示の登録時点より前には戻せません")?;
+                }
                 self.track_start(i, at, offsets, serial, reason)?;
                 for (key, qty) in needed {
                     self.lots.get_mut(&key).unwrap().consumed += qty;

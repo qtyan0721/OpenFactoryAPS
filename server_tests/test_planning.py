@@ -335,6 +335,36 @@ class WorkshopTests(unittest.TestCase):
         self.assertEqual(result.status_code, 200, result.text[:240])
         self.assertEqual(len(result.json()["state"]["tracking"]["lengths"]["G1-1"]), 2)
 
+    def test_wire_order_permissions_and_transactional_preview(self):
+        self.url = "/api/v1/workshops/line"
+        path = Path(__file__).resolve().parents[1] / "examples" / "wire.json"
+        data = json.loads(path.read_text(encoding="utf-8"))["events"]
+        for role in ["operator", "viewer"]:
+            self.assertEqual(self.send(data[0], who=role).status_code, 403)
+        key = str(uuid4())
+        plan = self.send(data[0], 0, "planner", key)
+        self.assertEqual(plan.status_code, 200, plan.text[:240])
+        self.assertEqual(self.send(data[0], 0, "planner", key).json(), plan.json())
+        self.assertEqual(plan.json()["state"]["lots"]["C1-2"]["consumed"], 0)
+        self.assertEqual(self.send(data[0], 0, "publisher").status_code, 409)
+        self.assertEqual(self.send(data[1], 1, "planner").status_code, 403)
+        for i, cmd in enumerate(data[1:], 1):
+            if i == 3:
+                bad = dict(type="wire_order", order={**cmd["order"], "offset": 10})
+                self.assertEqual(self.send(bad, i, "planner").status_code, 422)
+                snap = self.request("GET", self.url).json()
+                self.assertEqual(snap["revision"], i)
+                self.assertNotIn("W-MID1", snap["state"]["masters"])
+            role = "planner" if cmd["type"] == "wire_order" else "operator"
+            result = self.send(cmd, i, role)
+            self.assertEqual(result.status_code, 200, result.text[:240])
+        state = self.request("GET", self.url).json()["state"]
+        self.assertEqual(state["tracking"]["lengths"]["END1-1"][0]["from"], 11555)
+        snapshot = self.request("GET", self.url + "?revision=4").json()["state"]
+        self.assertNotIn("MID1", snapshot["tracking"]["losses"])
+        self.assertEqual(snapshot["tracking"]["wire_plans"]["MID1"]["target"], 2)
+        self.assertEqual(snapshot["lots"]["REV1-1"]["reserved"], 1195)
+
     def test_serialized_recovery_race_substitute_and_replay(self):
         self.url = "/api/v1/workshops/line"
         data = dict(serial="SN-1001", action="disassemble", id="R1", due=215, inputs=[], reason="端子交換")

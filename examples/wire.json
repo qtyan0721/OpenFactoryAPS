@@ -1,0 +1,19 @@
+{
+  "schema":"aps.workshop.v1",
+  "seed":"line",
+  "method":"base",
+  "events":[
+    {"type":"wire_order","order":{"id":"REV1","ticket":"WO-102","code":"W-REV1","lot":"C1-2","offset":0,"lane":7,"minutes":10,"due":180,"reason":"外周側から送り直す","job":{"kind":"reverse"}}},
+    {"type":"start","id":"REV1","at":75,"offsets":{"C1-2":0}},
+    {"type":"finish","id":"REV1","at":85,"counts":[{"good":1195,"hold":0,"scrap":0}]},
+    {"type":"wire_order","order":{"id":"MID1","ticket":"WO-102","code":"W-MID1","lot":"REV1-1","offset":0,"lane":2,"minutes":15,"due":180,"reason":"中央から試験片を採取","job":{"kind":"cut","begin":195,"length":500,"kerf":5}}},
+    {"type":"start","id":"MID1","at":85,"offsets":{"REV1-1":0}},
+    {"type":"finish","id":"MID1","at":100,"counts":[{"good":190,"hold":0,"scrap":0},{"good":500,"hold":0,"scrap":0},{"good":495,"hold":0,"scrap":0}]},
+    {"type":"wire_order","order":{"id":"LEN1","ticket":"WO-102","code":"W-LEN1","lot":"MID1-2","offset":0,"lane":7,"minutes":10,"due":180,"reason":"試験片の収縮を反映","job":{"kind":"scale","length":490}}},
+    {"type":"start","id":"LEN1","at":100,"offsets":{"MID1-2":0}},
+    {"type":"finish","id":"LEN1","at":110,"counts":[{"good":490,"hold":0,"scrap":0}]},
+    {"type":"wire_order","order":{"id":"END1","ticket":"WO-102","code":"W-END1","lot":"LEN1-1","offset":0,"lane":2,"minutes":10,"due":180,"reason":"収縮後の定寸切断","job":{"kind":"cut","begin":0,"length":245,"kerf":2}}},
+    {"type":"start","id":"END1","at":110,"offsets":{"LEN1-1":0}},
+    {"type":"finish","id":"END1","at":120,"counts":[{"good":245,"hold":0,"scrap":0},{"good":243,"hold":0,"scrap":0}]}
+  ]
+}
