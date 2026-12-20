@@ -17,11 +17,12 @@ def check(page):
     page.set_default_timeout(15000)
     page.on("dialog", lambda d: d.accept())
     page.goto(HTML.as_uri())
+    page.select_option("#swSeed", "demo")
     old = json.dumps([record(1, dict(type="forecast", id="E2", eta=210))])
-    page.evaluate("s=>localStorage.setItem('OpenFactoryAPS.v20.demo',s)", old)
+    page.evaluate("s=>localStorage.setItem('OpenFactoryAPS.v21.demo',s)", old)
     page.add_init_script("""const put = Storage.prototype.setItem;
         Storage.prototype.setItem = function(k,v){
-          if(k==='OpenFactoryAPS.v21.demo') throw new DOMException('Full','QuotaExceededError');
+          if(k==='OpenFactoryAPS.v22.demo') throw new DOMException('Full','QuotaExceededError');
           return put.call(this,k,v);
         };""")
     page.reload()

@@ -25,6 +25,7 @@ def check(page):
         page.locator("#workshop " + selector).first.click()
 
     page.goto(HTML.as_uri())
+    page.select_option("#swSeed", "demo")
     # Restore an earlier 0.9 event log without changing the original key.
     journal = [dict(actor="test", revision=1, recorded_at="2026-01-01T00:00:00Z",
                     command=dict(type="forecast", id="E2", eta=210))]

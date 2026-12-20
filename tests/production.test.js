@@ -392,3 +392,23 @@ test('receipt delays and constrained tentative operations agree across native an
     assert.ok(actual.delivery.operations[0].a>=155);
   }
 });
+
+test('dispatch recovery uses available material once and agrees in native and WebAssembly',{skip},()=>{
+  const P=require('../app/planning.js');
+  const v=run('dispatch');
+  const list=free=>P.candidates(v,'H104',l=>l.id==='R-01'?free:0);
+  assert(!list(999).some(x=>x.cmd.type==='mrp_rebind'));
+  const choices=list(1000);
+  assert(choices.length<=12&&choices.some(x=>x.cmd.type==='rules'));
+  const cmd=choices.find(x=>x.cmd.type==='mrp_rebind').cmd;
+  assert.deepEqual(cmd,{type:'mrp_rebind',job:'H104-1-G',supply:'IN-04',lot:'R-01'});
+  const next=run('dispatch',[cmd]);
+  assert.equal(P.score(v).minutes,80);
+  assert.deepEqual(P.score(next,v),{unknown:0,blocked:0,late:0,minutes:0,changed:25,setup:30});
+  assert.equal(P.differences(v,next).changed.length,5);
+  const assign=P.condition(v,[{id:'H104-1-A',lane:9}]);
+  for(const method of ['base','ga','sa','mix']){
+    const out=run('dispatch',[assign],method);
+    assert.equal(out.schedule.find(r=>r.id==='H104-1-A').lane,9);
+  }
+});

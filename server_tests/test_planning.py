@@ -141,6 +141,30 @@ class WorkshopTests(unittest.TestCase):
         return self.request("POST", self.url + "/commands",
                             dict(revision=rev, request_id=key or str(uuid4()), command=action), who)
 
+    def test_dispatch_shared_recovery_and_lane_override(self):
+        self.url = "/api/v1/workshops/dispatch"
+        def fetch():
+            return self.request("GET", self.url, who="viewer").json()
+        a = fetch()
+        self.assertEqual(a["route_lanes"]["H104-1-A"], [5, 9])
+        self.assertEqual(a["delivery"]["orders"]["H104"]["margin"], -25)
+        change = dict(type="mrp_rebind", job="H104-1-G", supply="IN-04", lot="R-01")
+        self.assertEqual(self.send(change, who="viewer").status_code, 403)
+        self.assertEqual(self.send(change, who="planner").status_code, 200)
+        b = fetch()
+        self.assertEqual(min(o["margin"] for o in b["delivery"]["orders"].values()), 5)
+        rules = b["state"]["rules"]
+        rules["overrides"].append(dict(id="H104-1-A", lane=9))
+        cmd = dict(type="rules", rules=rules)
+        self.assertEqual(self.send(cmd, 0, "planner").status_code, 409)
+        self.assertEqual(self.send(cmd, 1, "operator").status_code, 403)
+        self.assertEqual(self.send(cmd, 1, "planner").status_code, 200)
+        c = fetch()
+        self.assertEqual(next(r["lane"] for r in c["schedule"] if r["id"] == "H104-1-A"), 9)
+        rules["overrides"][-1]["lane"] = 6
+        self.assertEqual(self.send(cmd, 2, "planner").status_code, 422)
+        self.assertEqual(fetch()["revision"], 2)
+
     def test_delivery_impact_has_shared_revisions_and_separate_permissions(self):
         self.url = "/api/v1/workshops/delivery"
         edit = dict(type="mrp_reschedule", id="IN-101", at=150)

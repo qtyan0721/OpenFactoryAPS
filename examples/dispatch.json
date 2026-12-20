@@ -1,0 +1,668 @@
+{
+  "schema": "aps.workshop.v1",
+  "seed": "blank",
+  "method": "base",
+  "events": [
+    {
+      "type": "import",
+      "batch": {
+        "items": [
+          {
+            "code": "RED",
+            "name": "赤線",
+            "unit": "mm"
+          },
+          {
+            "code": "BLUE",
+            "name": "青線",
+            "unit": "mm"
+          },
+          {
+            "code": "PAIR",
+            "name": "2芯束線",
+            "unit": "mm"
+          },
+          {
+            "code": "TERM",
+            "name": "圧着端子",
+            "unit": "個"
+          },
+          {
+            "code": "CASE",
+            "name": "コネクタ",
+            "unit": "個"
+          },
+          {
+            "code": "UNIT",
+            "name": "ハーネス",
+            "unit": "本"
+          },
+          {
+            "code": "FIN",
+            "name": "検査済ハーネス",
+            "unit": "本"
+          },
+          {
+            "code": "TAIL",
+            "name": "圧着済線",
+            "unit": "本"
+          },
+          {
+            "code": "PACK",
+            "name": "仕上品",
+            "unit": "本"
+          }
+        ],
+        "masters": [
+          {
+            "code": "BUNDLE",
+            "revision": 1,
+            "name": "2芯集合",
+            "kind": "gather",
+            "machine": "MC01",
+            "minutes": 40,
+            "inputs": [
+              {
+                "item": "RED",
+                "qty": 1000
+              },
+              {
+                "item": "BLUE",
+                "qty": 1000
+              }
+            ],
+            "outputs": [
+              {
+                "item": "PAIR",
+                "qty": 1000
+              }
+            ]
+          },
+          {
+            "code": "CRIMP",
+            "revision": 1,
+            "name": "端子圧着",
+            "kind": "assemble",
+            "machine": "PRS",
+            "minutes": 35,
+            "inputs": [
+              {
+                "item": "PAIR",
+                "qty": 1000
+              },
+              {
+                "item": "TERM",
+                "qty": 4
+              }
+            ],
+            "outputs": [
+              {
+                "item": "TAIL",
+                "qty": 1
+              }
+            ]
+          },
+          {
+            "code": "FIT",
+            "revision": 1,
+            "name": "コネクタ組付",
+            "kind": "assemble",
+            "machine": "MC06",
+            "minutes": 60,
+            "inputs": [
+              {
+                "item": "TAIL",
+                "qty": 1
+              },
+              {
+                "item": "CASE",
+                "qty": 1
+              }
+            ],
+            "outputs": [
+              {
+                "item": "UNIT",
+                "qty": 1
+              }
+            ]
+          },
+          {
+            "code": "TEST",
+            "revision": 1,
+            "name": "導通検査",
+            "kind": "inspect",
+            "machine": "MC07",
+            "minutes": 30,
+            "inputs": [
+              {
+                "item": "UNIT",
+                "qty": 1
+              }
+            ],
+            "outputs": [
+              {
+                "item": "FIN",
+                "qty": 1
+              }
+            ]
+          },
+          {
+            "code": "PACK",
+            "revision": 1,
+            "name": "仕上・包装",
+            "kind": "process",
+            "machine": "PKG",
+            "minutes": 25,
+            "inputs": [
+              {
+                "item": "FIN",
+                "qty": 1
+              }
+            ],
+            "outputs": [
+              {
+                "item": "PACK",
+                "qty": 1
+              }
+            ]
+          }
+        ],
+        "routes": [
+          {
+            "code": "HNS",
+            "revision": 1,
+            "name": "2芯ハーネス",
+            "steps": [
+              {
+                "key": "G",
+                "code": "BUNDLE",
+                "revision": 1,
+                "sources": [
+                  "@R",
+                  "@B"
+                ]
+              },
+              {
+                "key": "C",
+                "code": "CRIMP",
+                "revision": 1,
+                "sources": [
+                  "G.1",
+                  "@T"
+                ]
+              },
+              {
+                "key": "A",
+                "code": "FIT",
+                "revision": 1,
+                "sources": [
+                  "C.1",
+                  "@C"
+                ]
+              },
+              {
+                "key": "I",
+                "code": "TEST",
+                "revision": 1,
+                "sources": [
+                  "A.1"
+                ]
+              },
+              {
+                "key": "P",
+                "code": "PACK",
+                "revision": 1,
+                "sources": [
+                  "I.1"
+                ]
+              }
+            ]
+          }
+        ],
+        "receipts": [
+          {
+            "lot": "R-01",
+            "item": "RED",
+            "qty": 8000
+          },
+          {
+            "lot": "B-01",
+            "item": "BLUE",
+            "qty": 10000
+          },
+          {
+            "lot": "T-01",
+            "item": "TERM",
+            "qty": 60
+          },
+          {
+            "lot": "C-01",
+            "item": "CASE",
+            "qty": 12
+          }
+        ],
+        "machines": [
+          {
+            "code": "PRS",
+            "name": "圧着機 01"
+          },
+          {
+            "code": "ASM2",
+            "name": "組立台 02"
+          },
+          {
+            "code": "PKG",
+            "name": "包装機 01"
+          }
+        ]
+      }
+    },
+    {
+      "type": "mrp_supply",
+      "id": "IN-04",
+      "item": "RED",
+      "qty": 1000,
+      "at": 120
+    },
+    {
+      "type": "import",
+      "batch": {
+        "orders": [
+          {
+            "id": "H101",
+            "ticket": "SO-101",
+            "route": "HNS",
+            "revision": 1,
+            "sets": 1,
+            "not_before": 0,
+            "due": 205,
+            "lots": {
+              "B": "B-01",
+              "R": "R-01",
+              "C": "C-01",
+              "T": "T-01"
+            }
+          },
+          {
+            "id": "H102",
+            "ticket": "SO-102",
+            "route": "HNS",
+            "revision": 1,
+            "sets": 1,
+            "not_before": 0,
+            "due": 250,
+            "lots": {
+              "B": "B-01",
+              "R": "R-01",
+              "C": "C-01",
+              "T": "T-01"
+            }
+          },
+          {
+            "id": "H103",
+            "ticket": "SO-103",
+            "route": "HNS",
+            "revision": 1,
+            "sets": 1,
+            "not_before": 0,
+            "due": 310,
+            "lots": {
+              "B": "B-01",
+              "R": "R-01",
+              "C": "C-01",
+              "T": "T-01"
+            }
+          },
+          {
+            "id": "H104",
+            "ticket": "SO-104",
+            "route": "HNS",
+            "revision": 1,
+            "sets": 1,
+            "not_before": 0,
+            "due": 355,
+            "lots": {
+              "B": "B-01",
+              "R": "@IN-04",
+              "C": "C-01",
+              "T": "T-01"
+            }
+          },
+          {
+            "id": "H105",
+            "ticket": "SO-105",
+            "route": "HNS",
+            "revision": 1,
+            "sets": 1,
+            "not_before": 0,
+            "due": 390,
+            "lots": {
+              "B": "B-01",
+              "R": "R-01",
+              "C": "C-01",
+              "T": "T-01"
+            }
+          },
+          {
+            "id": "H106",
+            "ticket": "SO-106",
+            "route": "HNS",
+            "revision": 1,
+            "sets": 1,
+            "not_before": 0,
+            "due": 460,
+            "lots": {
+              "B": "B-01",
+              "R": "R-01",
+              "C": "C-01",
+              "T": "T-01"
+            }
+          },
+          {
+            "id": "H107",
+            "ticket": "SO-107",
+            "route": "HNS",
+            "revision": 1,
+            "sets": 1,
+            "not_before": 0,
+            "due": 520,
+            "lots": {
+              "B": "B-01",
+              "R": "R-01",
+              "C": "C-01",
+              "T": "T-01"
+            }
+          },
+          {
+            "id": "H108",
+            "ticket": "SO-108",
+            "route": "HNS",
+            "revision": 1,
+            "sets": 1,
+            "not_before": 0,
+            "due": 570,
+            "lots": {
+              "B": "B-01",
+              "R": "R-01",
+              "C": "C-01",
+              "T": "T-01"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "type": "mrp_delivery",
+      "id": "H101",
+      "customer": "北浜電装",
+      "due": 230,
+      "shipping": 25
+    },
+    {
+      "type": "mrp_delivery",
+      "id": "H102",
+      "customer": "青木製作所",
+      "due": 275,
+      "shipping": 25
+    },
+    {
+      "type": "mrp_delivery",
+      "id": "H103",
+      "customer": "南星機器",
+      "due": 335,
+      "shipping": 25
+    },
+    {
+      "type": "mrp_delivery",
+      "id": "H104",
+      "customer": "和光テック",
+      "due": 380,
+      "shipping": 25
+    },
+    {
+      "type": "mrp_delivery",
+      "id": "H105",
+      "customer": "岩瀬制御",
+      "due": 415,
+      "shipping": 25
+    },
+    {
+      "type": "mrp_delivery",
+      "id": "H106",
+      "customer": "日向機工",
+      "due": 485,
+      "shipping": 25
+    },
+    {
+      "type": "mrp_delivery",
+      "id": "H107",
+      "customer": "北浜電装",
+      "due": 545,
+      "shipping": 25
+    },
+    {
+      "type": "mrp_delivery",
+      "id": "H108",
+      "customer": "南星機器",
+      "due": 595,
+      "shipping": 25
+    },
+    {
+      "type": "rules",
+      "rules": {
+        "processes": [
+          {
+            "code": "FIT",
+            "alternatives": [
+              9
+            ],
+            "skill": "FIT"
+          },
+          {
+            "code": "TEST",
+            "tool": "TEST01"
+          }
+        ],
+        "workers": [
+          {
+            "id": "P01",
+            "skills": [
+              "FIT"
+            ]
+          },
+          {
+            "id": "P02",
+            "skills": [
+              "FIT"
+            ]
+          }
+        ],
+        "stops": [
+          {
+            "lane": 0,
+            "start": 120,
+            "end": 145,
+            "reason": "芯線切替"
+          },
+          {
+            "lane": 5,
+            "start": 210,
+            "end": 260,
+            "reason": "治具点検"
+          },
+          {
+            "lane": 6,
+            "start": 360,
+            "end": 380,
+            "reason": "校正"
+          }
+        ],
+        "changes": [
+          {
+            "lane": 8,
+            "from": "X",
+            "to": "Y",
+            "minutes": 10
+          },
+          {
+            "lane": 8,
+            "from": "Y",
+            "to": "X",
+            "minutes": 10
+          }
+        ],
+        "overrides": [
+          {
+            "id": "H101-1-C",
+            "family": "X"
+          },
+          {
+            "id": "H102-1-C",
+            "family": "X"
+          },
+          {
+            "id": "H103-1-C",
+            "family": "Y"
+          },
+          {
+            "id": "H104-1-C",
+            "family": "Y"
+          },
+          {
+            "id": "H105-1-C",
+            "family": "Y"
+          },
+          {
+            "id": "H106-1-C",
+            "family": "X"
+          },
+          {
+            "id": "H107-1-C",
+            "family": "X"
+          },
+          {
+            "id": "H108-1-C",
+            "family": "Y"
+          }
+        ]
+      }
+    },
+    {
+      "type": "issue",
+      "method": "base"
+    },
+    {
+      "type": "start",
+      "id": "H101-1-G",
+      "at": 0,
+      "assigned": {
+        "lane": 0,
+        "family": "BUNDLE",
+        "worker": null,
+        "tool": null,
+        "setup": 0
+      }
+    },
+    {
+      "type": "finish",
+      "id": "H101-1-G",
+      "at": 40,
+      "counts": [
+        {
+          "good": 1000,
+          "hold": 0,
+          "scrap": 0
+        }
+      ]
+    },
+    {
+      "type": "start",
+      "id": "H101-1-C",
+      "at": 40,
+      "assigned": {
+        "lane": 8,
+        "family": "X",
+        "worker": null,
+        "tool": null,
+        "setup": 0
+      }
+    },
+    {
+      "type": "start",
+      "id": "H102-1-G",
+      "at": 40,
+      "assigned": {
+        "lane": 0,
+        "family": "BUNDLE",
+        "worker": null,
+        "tool": null,
+        "setup": 0
+      }
+    },
+    {
+      "type": "finish",
+      "id": "H101-1-C",
+      "at": 75,
+      "counts": [
+        {
+          "good": 1,
+          "hold": 0,
+          "scrap": 0
+        }
+      ]
+    },
+    {
+      "type": "start",
+      "id": "H101-1-A",
+      "at": 75,
+      "assigned": {
+        "lane": 5,
+        "family": "FIT",
+        "worker": "P01",
+        "tool": null,
+        "setup": 0
+      }
+    },
+    {
+      "type": "finish",
+      "id": "H102-1-G",
+      "at": 80,
+      "counts": [
+        {
+          "good": 1000,
+          "hold": 0,
+          "scrap": 0
+        }
+      ]
+    },
+    {
+      "type": "start",
+      "id": "H102-1-C",
+      "at": 80,
+      "assigned": {
+        "lane": 8,
+        "family": "X",
+        "worker": null,
+        "tool": null,
+        "setup": 0
+      }
+    },
+    {
+      "type": "start",
+      "id": "H103-1-G",
+      "at": 80,
+      "assigned": {
+        "lane": 0,
+        "family": "BUNDLE",
+        "worker": null,
+        "tool": null,
+        "setup": 0
+      }
+    },
+    {
+      "type": "mrp_reschedule",
+      "id": "IN-04",
+      "at": 190
+    }
+  ]
+}

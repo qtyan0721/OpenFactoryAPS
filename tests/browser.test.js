@@ -28,7 +28,7 @@ async function exercise(){
     await settle();
   };
   window.confirm=()=>true;
-  const read=()=>JSON.parse(localStorage.getItem('OpenFactoryAPS.v21.line')||'[]');
+  const read=()=>JSON.parse(localStorage.getItem('OpenFactoryAPS.v22.line')||'[]');
   const op=s=>'tr-fab-'+s;
   await settle();
   await fill('swSeed','line');
@@ -199,7 +199,7 @@ async function exercise(){
   await click('dl-plus');
   const impact=()=>$('#dlResult').innerText;
   check(impact().includes('90 分遅れ')&&impact().includes('35 分遅れ')&&impact().includes('余裕なし'),'direct and capacity delays');
-  check(!localStorage.getItem('OpenFactoryAPS.v21.delivery'),'trial must not persist');
+  check(!localStorage.getItem('OpenFactoryAPS.v22.delivery'),'trial must not persist');
   await fill('dlAt','11:99');
   check($('[data-op=dl-save]').disabled,'invalidated arrival preview');
   await click('dl-trial',null,true);
@@ -211,9 +211,26 @@ async function exercise(){
   await click('dl-time');
   check(impact().includes('見込未定')&&impact().includes('入荷遅れ'),'overdue impact');
   check(document.documentElement.scrollWidth<=window.innerWidth,'delivery layout must fit');
+  await fill('swSeed','dispatch');
+  check(document.querySelectorAll('.swBar').length===40&&$('.plStats').innerText.includes('80 分'),'planning board');
+  await click('pl-mode','order');
+  check(document.querySelectorAll('.plRows .swMachine').length===8,'one row per order');
+  await click('pl-mode','load');
+  check($('.plRows .plHeat').innerText==='100%','capacity by hour');
+  await click('pl-mode','machine');
+  await click('pl-filter','late');
+  check(document.querySelectorAll('.swBar').length===15,'highlight late orders');
+  await click('pl-clear');
+  await click('pl-solve');
+  for(let i=0;i<100&&!$('[data-op=pl-apply]');i++)await settle();
+  check(!localStorage.getItem('OpenFactoryAPS.v22.dispatch'),'recovery must be a preview');
+  check(document.querySelectorAll('.plProposal').length===25,'proposed change overlay');
+  check(document.documentElement.scrollWidth<=window.innerWidth,'planning board layout must fit');
+  await click('pl-apply');
+  check($('.plCustomer').innerText.includes('余裕 5 分'),'material recovery applied');
 }
 
-test('wire processing, partial repair, grading and component tracing cutting plans and MRP in Chrome',{
+test('wire processing, partial repair, grading and component tracing cutting plans, MRP and replanning in Chrome',{
   skip:process.platform!=='linux'||(!process.env.APS_CHROMIUM&&process.env.GITHUB_ACTIONS!=='true')
 },()=>{
   const dir=mkdtempSync(join(tmpdir(),'aps-browser-'));

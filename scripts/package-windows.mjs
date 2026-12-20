@@ -15,6 +15,8 @@ assert(!existsSync(dir),'Use a fresh build directory.');
 const files={
   [binary]:'target/release/'+binary,
   'OpenFactoryAPS.html':'dist/board.html',
+  'examples/dispatch.json':'examples/dispatch.json',
+  'planning.md':'docs/planning.md',
   'examples/delivery.json':'examples/delivery.json',
   'examples/delivery-delay.json':'examples/delivery-delay.json',
   'delivery.md':'docs/delivery.md',
@@ -66,6 +68,17 @@ for(const [name,expected] of [['delivery',[60,105,130]],['delivery-delay',[-90,-
   assert.deepEqual(['H101','H102','H103'].map(id=>impact.orders[id].margin),expected);
   assert.equal(impact.operations.length,9);
 }
+const dispatch=spawnSync(resolve(dir,binary),['examples/dispatch.json'],{cwd:dir,encoding:'utf8'});
+assert.equal(dispatch.status,0,dispatch.stderr);
+const board=JSON.parse(dispatch.stdout);
+assert.equal(board.schedule.length,40);
+assert.deepEqual(Object.values(board.delivery.orders).map(o=>o.margin).filter(m=>m<0),[-25,-45,-10]);
+assert.deepEqual(board.route_lanes['H104-1-A'],[5,9]);
+const recovery=spawnSync(resolve(dir,binary),[],{cwd:dir,encoding:'utf8',
+  input:JSON.stringify({schema:'aps.workshop.v1',seed:'dispatch',method:'base',
+    events:[{type:'mrp_rebind',job:'H104-1-G',supply:'IN-04',lot:'R-01'}]})});
+assert.equal(recovery.status,0,recovery.stderr);
+assert.deepEqual(Object.values(JSON.parse(recovery.stdout).delivery.orders).map(o=>o.margin),[15,20,20,5,10,25,55,65]);
 const material=spawnSync(resolve(dir,binary),['examples/mrp.json'],{cwd:dir,encoding:'utf8'});
 assert.equal(material.status,0,material.stderr);
 const report=JSON.parse(material.stdout).mrp.items;
@@ -156,4 +169,4 @@ writeFileSync(resolve(dir,'BUILD.txt'),'OpenFactoryAPS\nhttps://github.com/qtyan
 const sums=[...Object.keys(files),'BUILD.txt'].sort().map(name=>
   createHash('sha256').update(readFileSync(resolve(dir,name))).digest('hex')+'  '+name);
 writeFileSync(resolve(dir,'SHA256SUMS.txt'),sums.join('\n')+'\n');
-console.log('Validated all sixteen bundled examples on',process.platform,process.arch);
+console.log('Validated all seventeen bundled examples on',process.platform,process.arch);

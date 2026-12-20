@@ -60,6 +60,8 @@ pub(super) struct Override {
     family: Option<String>,
     earliest: u64,
     urgent: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    lane: Option<usize>,
     pin: bool,
 }
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
@@ -90,6 +92,27 @@ impl Rules {
             .iter()
             .find(|v| v.lane == lane && Some(v.from.as_str()) == from && v.to == to)
             .map_or(0, |v| v.minutes)
+    }
+    // An explicit lane restricts the solver. Only a route's approved machines
+    // are eligible. Pricing a cut or loading a batch is a separate operation.
+    pub(super) fn validate_lane(&self, state: &State, w: &Work) -> Result<()> {
+        let Some(o) = self.setting(w) else {
+            return Ok(());
+        };
+        let Some(m) = o.lane else { return Ok(()) };
+        check(
+            w.run.is_none() && !state.cutting.contains(&w.id),
+            "炉ランと取り合わせの設備は専用の指示で変更してください",
+        )?;
+        check(
+            m == w.spec.lane || self.need(w).is_some_and(|p| p.alternatives.contains(&m)),
+            "この工程の標準設備または登録済みの代替設備を指定してください",
+        )?;
+        check(
+            !(o.pin || w.baseline.is_some_and(|b| b[0] < self.freeze))
+                || w.baseline_lane == Some(m),
+            "固定・凍結した作業の設備は変更できません",
+        )
     }
     pub(super) fn validate(&self, state: &State) -> Result<()> {
         let n = state.catalog.machines.len();
@@ -166,6 +189,7 @@ impl Rules {
         let mut ids = BTreeSet::new();
         for o in &self.overrides {
             let w = &state.work[state.position(&o.id)?];
+            self.validate_lane(state, w)?;
             check(
                 w.start.is_none()
                     && ids.insert(&o.id)
@@ -268,6 +292,17 @@ impl State {
         }
     }
     pub(super) fn eligible(&self, w: &Work) -> Vec<usize> {
+        if let Some(m) = self
+            .rules
+            .as_ref()
+            .and_then(|r| r.setting(w))
+            .and_then(|o| o.lane)
+        {
+            return vec![m];
+        }
+        self.route_lanes(w)
+    }
+    pub(super) fn route_lanes(&self, w: &Work) -> Vec<usize> {
         let mut lanes = vec![w.spec.lane];
         // The stored duration and price apply to exactly the selected cutter.
         if self.cutting.contains(&w.id) {
@@ -803,6 +838,10 @@ impl Dispatch<'_> {
 // One run has one changeover family and one physical reservation.
 impl Rules {
     pub(super) fn validate_family(&self, w: &Work, code: &str) -> Result<()> {
+        check(
+            self.setting(w).is_none_or(|o| o.lane.is_none()),
+            "炉ランにまとめる前に個別の設備指定を解除してください",
+        )?;
         check(
             self.setting(w)
                 .and_then(|o| o.family.as_deref())

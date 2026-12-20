@@ -1,6 +1,10 @@
 # 共有版の起動と検証
 
-製造管理の9つのデータ領域と、最適化比較用の2つの例題を提供する。両画面の接続と履歴は独立している。実設備の制御は行わない。専用の試験用 PostgreSQL を使用する。
+製造管理の10個のデータ領域と、最適化比較用の2つの例題を提供する。両画面の接続と履歴は独立している。実設備の制御は行わない。専用の試験用 PostgreSQL を使用する。
+
+## 生産計画と納期回復
+
+`/api/v1/workshops/dispatch` が8製番の共有用サンプル。追加の行は起動時に登録する。更新前にDBを退避し、サーバーと端末を v0.22 にそろえる。画面の試算は取得した履歴と同じ計算方式を使い、端末内の WebAssembly で行う。反映時に `rules` または `mrp_rebind` を1件送る。サーバーは版、権限、設備の適合性と材料予約を再検証する。対象設備は `route_lanes`、指定は `state.rules.overrides[].lane`。表示方法は共有データに含めない。[納期回復案の使い方](planning.md) も参照。
 
 ## 入荷時刻と納入見込み
 
@@ -56,7 +60,7 @@ export APS_USERS="$(.venv/bin/python -c 'import json,secrets; print(json.dumps({
 
 ## 材料所要量の共有
 
-`/api/v1/workshops/mrp` がハーネスの架空の例。全領域で利用できる。更新前に記録を退避し、クライアントとサーバーを v0.21 にそろえる。起動時にサンプル用の行を追加する。画面の試算は端末の WebAssembly に `mrp_preview` として渡す。試算は履歴に保存されない。保存時は Rust が再検証する。結果は `mrp.items`、保存済み条件と入荷記録は `state.mrp` にある。
+`/api/v1/workshops/mrp` がハーネスの架空の例。全領域で利用できる。更新前に記録を退避し、クライアントとサーバーを v0.22 にそろえる。起動時にサンプル用の行を追加する。画面の試算は端末の WebAssembly に `mrp_preview` として渡す。試算は履歴に保存されない。保存時は Rust が再検証する。結果は `mrp.items`、保存済み条件と入荷記録は `state.mrp` にある。
 
 |操作|内容|担当|
 |---|---|---|
@@ -74,7 +78,7 @@ export APS_USERS="$(.venv/bin/python -c 'import json,secrets; print(json.dumps({
 
 ## 線材の取り合わせの共有
 
-サーバーとクライアントを v0.21 にそろえ、更新前にデータの退避と履歴再生を確認する。起動時に `/api/v1/workshops/cutting` の試験領域を追加する。新機能は他の領域でも使用できる。試算は画面側の WebAssembly で履歴を再生し、[試算例](../examples/cutting.json) と同じ `cut_preview` で行う。試算専用の HTTP API は使用しない。
+サーバーとクライアントを v0.22 にそろえ、更新前にデータの退避と履歴再生を確認する。起動時に `/api/v1/workshops/cutting` の試験領域を追加する。新機能は他の領域でも使用できる。試算は画面側の WebAssembly で履歴を再生し、[試算例](../examples/cutting.json) と同じ `cut_preview` で行う。試算専用の HTTP API は使用しない。
 
 - 計画担当と確定権限者は `cut_plan` に採用案の `plan` をそのまま渡す。方法は外側の `method` と一致させる。サーバーは版と権限を確認し、Rust で入力の残長、注文、本数、作業と割付を再検査する。一部だけの登録は行わない。
 - 同権限で `{"type":"cancel_cuts","id":"NEST1"}` を送ると未着手分を一括取消する。着手と完了は通常の作業コマンドで扱う。詳細は [操作手順](cutting.md) を参照。
@@ -109,7 +113,7 @@ export APS_USERS="$(.venv/bin/python -c 'import json,secrets; print(json.dumps({
 
 ### 炉ラン
 
-[操作手順](furnace.md) と [登録例](../examples/furnace.json) を参照。クライアントとサーバーをともに v0.21 に更新する。
+[操作手順](furnace.md) と [登録例](../examples/furnace.json) を参照。クライアントとサーバーをともに v0.22 に更新する。
 
 |権限|操作|検査内容|
 |---|---|---|

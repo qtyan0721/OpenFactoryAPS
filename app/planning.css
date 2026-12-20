@@ -1,0 +1,164 @@
+/* Compact planning surface. Keep row and time headers in the same scroll area. */
+#workshop:has(.plTop) .swMain{padding:12px clamp(10px,1.5vw,26px) 32px}
+#workshop .swTop{padding:9px 1.6vw}
+#swNav{padding-inline:1.4vw;gap:0}
+#swNav button{padding:10px 10px 8px;font-size:12px}
+#swNav .picked{background:#edf8f4;color:#006c60}
+.plTop{margin-bottom:10px;gap:6px}
+.plTop h1{display:inline;font-size:20px;margin-right:15px}
+.plTop span,.plMuted{font-size:12px;color:var(--sub)}
+.plTop .swLine{gap:6px}
+.plTop button,.plTop select,.plSide button,.plPane select,.plInfo button{font-size:12px;min-height:30px;padding:5px 10px}
+.plSolve{color:#075c90;border-color:#80b2cd;background:#f4fbff}
+.plStats{display:flex;gap:0;margin-bottom:10px;border-radius:7px;overflow:auto;background:white;border:1px solid var(--line)}
+.plStats button{flex:1;display:flex;align-items:center;justify-content:center;gap:9px;font-size:12px;padding:9px 12px;color:#425971;font-weight:500;white-space:nowrap;border:none;border-radius:0;border-right:1px solid #e0e8ef}
+.plStats button:last-child{border:none;flex:1.45}
+.plStats b{font-size:20px;line-height:1.2;color:#132f48}
+.plStats .plBad,.plBad b{color:#b03827}
+.plStats button[aria-pressed=true]{box-shadow:inset 0 -3px var(--green);background:#e9f6f1}
+.plStage{display:grid;grid-template-columns:minmax(0,1fr) 278px;align-items:start;gap:10px}
+.plStage .card,.plPane.card{border-radius:7px;border-color:#cedbe4}
+.plTools,.plSeg,.plZoom,.plTabs,.plRoute,.plFiltered{display:flex;align-items:center}
+.plTools{flex-wrap:wrap;gap:6px;padding:9px}
+.plTools button,.plTools select,.plTools input,.plTabs button{white-space:nowrap;min-height:29px;font-size:12px;padding:4px 9px;border-radius:4px}
+.plTools input{flex:1;min-width:120px;width:155px;max-width:250px;padding-left:9px}
+.plTools label{margin:auto auto auto 3px}
+.plTools select{font-weight:600}
+.plSeg button,.plZoom button{border-radius:0}
+.plSeg button:first-child,.plZoom button:first-child{border-radius:4px 0 0 4px}
+.plSeg button:last-child,.plZoom button:last-child{border-radius:0 4px 4px 0}
+.plSeg button+button,.plZoom button+button{margin-left:-1px}
+.plTools .plOn,.plTabs .plOn{background:#e8f4f2;color:#006254;border-color:#8fc3b8}
+.plSeg .plOn{background:#174562;color:white;border-color:#174562}
+.plZoom{margin-left:auto}
+.plFiltered{background:#eff7fc;padding:3px 11px;color:#24537a;font-size:12px}
+#plScroll{--names:128px;max-height:clamp(330px,55vh,705px);position:relative;isolation:isolate;scrollbar-width:thin}
+.plRows{position:relative}
+.plGrid .swLane{height:var(--r);grid-template-columns:var(--names) 1fr}
+.plGrid .swLane:last-child{border-bottom:0}
+.plGrid .swLane:nth-child(even){background:#f7fafd}
+.plGrid .swMachine{padding:0 11px;background:#f3f7fa;z-index:7;white-space:nowrap;overflow:hidden;font-size:12px}
+.plGrid .swMachine small,.plGrid .swMachine strong{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.plGrid .swMachine small{color:#476075}
+.plGrid .swMachine strong{font-weight:600}
+.plGauge{display:flex;align-items:center;font-size:10px;color:#4d6376;gap:6px;margin-top:2px}
+.plGauge i{display:block;width:70%;height:4px;border-radius:3px;background:#d5e1e9}
+.plGauge i i{background:#498595}
+.plGrid .plActive .swMachine{background:#e2f0fa;color:#113f65;box-shadow:inset 3px 0 #227eb6}
+.plGrid .swTrack{background-image:linear-gradient(to right,#d7e1ea 1px,transparent 1px,transparent 50%,#e6edf390 50%,#e6edf390 calc(50% + 1px),transparent calc(50% + 1px));background-size:var(--unit) 100%;min-width:0}
+.plGrid .swAxis{position:sticky;top:0;height:40px;background:#f2f6fa;z-index:8}
+.plGrid .swAxis .swMachine,.plGrid .plTotal .swMachine{background:#e8f0f6}
+.plTick{position:absolute;padding:3px 0 0 5px;font-size:11px;color:#344e65;font-weight:600;white-space:nowrap;border-left:1px solid #d6e2eb;inset-block:0}
+.plNow{position:absolute;bottom:0;transform:translateX(-50%);background:#c4512a;color:white;font-weight:600;font-size:11px;line-height:17px;padding:0 5px;border-radius:3px 3px 0 0}
+.plNow[style="left:0%"]{transform:none}
+.plDue{position:absolute;top:0;bottom:0;border-left:1px dashed #bf4734;pointer-events:none}
+.plDue:before{content:"";position:absolute;top:0;left:-5px;border:5px solid transparent;border-top-color:#bf4734}
+.swAxis .plDue{top:auto;bottom:0;border:0}
+.swAxis .plDue:before{top:-10px;border-width:6px}
+.plGrid .swClock{background:#da5728;z-index:4;opacity:.85}
+.plGrid .swBaseline{height:4px;top:5px;background:#96aabd;border-radius:1px}
+.plC0{--fill:#bbdafb;--edge:#3279bc;--ink:#103e69}
+.plC1{--fill:#a7e5d4;--edge:#008575;--ink:#0a5148}
+.plC2{--fill:#ffe2a1;--edge:#c7870e;--ink:#674003}
+.plC3{--fill:#ffcbbe;--edge:#d35e4a;--ink:#713323}
+.plC4{--fill:#dad0fd;--edge:#8566ce;--ink:#402e77}
+.plC5{--fill:#bde5f4;--edge:#278cb5;--ink:#125170}
+.plC6{--fill:#d1ebb4;--edge:#689846;--ink:#315524}
+.plC7{--fill:#d8dfe9;--edge:#62758a;--ink:#30455b}
+.plGrid .swBar{border:0;border-radius:3px;top:14px;height:28px;line-height:28px;min-width:2px;background:var(--fill);color:var(--ink);box-shadow:inset 3px 0 var(--edge),inset -1px 0 #fff;font-weight:650;text-align:center;letter-spacing:-.15px;outline-offset:0;z-index:1}
+.plGrid .swBar i{font-style:normal;font-size:9px;margin-right:2px}
+.plGrid .swBar.over{box-shadow:inset 3px 0 var(--edge),inset 0 -3px #dc4d36,inset -1px 0 white}
+.plGrid .swBar.plLit{outline:1px solid #255570;z-index:2}
+.plGrid .swBar.chosen,.plGrid .swBar:hover,.plGrid .swBar:focus-visible{outline:2px solid #103656;z-index:3}
+.plGrid .swBar.chosen{background:var(--ink);color:white;outline-offset:1px}
+.plGrid .swBar.plThin{font-size:10px;letter-spacing:-.35px}
+.plGrid .swBar[draggable=false]{cursor:grab}
+.plGrid .swBar.moving{pointer-events:none;z-index:6;cursor:grabbing}
+.plGrid .plCanDrop{background-color:#e3f5ed}
+.plGrid .plTarget{box-shadow:inset 0 0 0 2px #149076}
+.plLinks{position:absolute;inset:0 0 0 var(--names);width:calc(100% - var(--names));height:100%;pointer-events:none;z-index:3;overflow:visible}
+.plGrid .plTotal{height:33px;background:#f2f6fa;position:sticky;bottom:0;z-index:5}
+.plLoad .plRows .swTrack,.plTotal .swTrack{display:flex;background:none}
+.plHeat{border:none;border-left:1px solid white;border-radius:0;background:#f1f6f9;color:#52657a;padding:0;min-width:0;min-height:0;font-size:11px}
+.plHeat:hover{outline:2px solid #164667;outline-offset:-2px;background:#eff7ff;color:#164667}
+.plHeat.low{background:#e2f1f5;color:#205b72}
+.plHeat.mid{background:#b2dfdf;color:#124c54}
+.plHeat.deep{background:#489996;color:white}
+.plHeat.amber{background:#f9dca2;color:#704500}
+.plHeat.red{background:#f8c1b5;color:#8d3020}
+.plHeat.off{background:repeating-linear-gradient(-45deg,#edf1f5 0 3px,#dfe6ec 3px 5px)}
+.plKey{display:flex;align-items:center;gap:9px;white-space:pre-wrap;font-size:11px;padding:8px 12px;color:#486076;flex-wrap:wrap;border-top:1px solid var(--line)}
+.plKey span{color:#677e92}
+.plKey b{color:#b43e2a;font-weight:500}
+.plSide{font-size:12px}
+.plCustomer{background:#eff5fb;border-bottom:1px solid #d8e3eb;padding:11px 14px;line-height:1.75;color:#294965}
+.plCustomer .swBetween{font-size:13px}
+.plCustomer strong{font-size:15px;color:#15354e}
+.plDetails{padding:12px 14px}
+.plDetails strong{font-size:14px}
+.plDetails dl{font-size:12px;gap:5px;padding:9px 0;margin:9px 0}
+.plDetails .swMaterial,.plDetails p{margin:3px 0;font-size:12px}
+.plDetails .swLine{margin-top:10px}
+.plDetails button.swLink{min-height:20px;padding:0 2px}
+.plRoute{gap:3px;flex-wrap:wrap;max-height:82px;overflow:auto;margin-top:8px}
+.plRoute button{padding:3px 6px;font-size:11px;min-height:22px;border-color:#cddce5;color:#35526a;background:#f3f7fa;border-radius:3px}
+.plRoute .plStep{background:#285f85;color:white}
+.plWait{padding:4px 8px;border-radius:4px;color:#8b4d11;background:#fff2d7;margin-top:6px}
+.plPane{margin-top:10px}
+.plTabs{padding:6px 10px;gap:7px;flex-wrap:wrap}
+.plTabs button:not(.swLink){border-color:transparent}
+.plTabs label{margin-left:auto}
+.plTabs .swLink{margin-left:auto}
+.plTabs label+.swLink{margin-left:5px}
+.plPane .swScroll{max-height:430px;scrollbar-width:thin}
+#workshop .plPane table{white-space:nowrap;font-size:12px}
+#workshop .plPane :is(td,th){padding:7px 12px}
+.plPane th{position:sticky;top:0;z-index:1}
+.plPane tr.sel{background:#e8f6f3;box-shadow:inset 3px 0 #0b7e6b}
+.plInfo{padding:12px 16px;background:#f6fafc;border-top:1px solid var(--line);font-size:13px}
+@media (max-width:1170px){
+ .plStage{grid-template-columns:minmax(0,1fr) 255px}
+ .plTools{gap:4px}
+ .plTools button,.plTools select{padding-inline:6px}
+ .plStats button{padding:8px;gap:7px}
+}
+@media (max-width:990px){
+ .plStage{grid-template-columns:minmax(0,1fr)}
+ .plSide{display:grid;grid-template-columns:minmax(190px,1fr) 3fr}
+ .plDetails dl{grid-template-columns:auto 1fr auto 1fr;gap:7px}
+ #plScroll{--names:108px}
+}
+@media (max-width:660px){
+ .plTop .swLine label{width:100%;display:flex;justify-content:space-between;align-items:center}
+ .plTop .swLine{justify-content:space-between;width:100%}
+ .plTop .swLine button{padding:4px 7px;flex:1;white-space:nowrap}
+ .plTools,.plTabs{padding:6px;gap:4px}
+ .plTools label{margin-left:0}
+ .plTools input{width:100px}
+ .plTools button,.plTools select,.plTabs button,.plTabs select{padding-inline:5px;font-size:11px}
+ #plScroll{--names:94px;max-height:57vh}
+ .plGrid .swMachine{padding-inline:6px}
+ .plSide{display:block}
+ .plDetails dl{grid-template-columns:auto 1fr}
+ .plKey{gap:3px}
+ .plStats b{font-size:17px}
+ .plStats button{padding:6px 9px}
+ .plTop span{font-size:11px}
+}
+.plAdjust{border-top:1px solid var(--line);background:#f4f8fb;display:flex;align-items:center;gap:12px;flex-wrap:wrap;font-size:12px;padding:8px 12px}
+.plAdjust label{display:flex;align-items:center}
+.plAdjust input,.plAdjust select,.plAdjust button{font-size:12px;min-height:28px;padding:4px 8px}
+.plAdjust input[type=checkbox]{min-height:15px;margin:0 4px 0 0;accent-color:#006957}
+.plAdjust input[type=text]{max-width:80px}
+.plAdjust select{max-width:155px}
+.plAdjust button{margin-left:auto;border-color:#7d9eb5;color:#145278}
+.plProposal{position:absolute;display:block;height:5px;bottom:4px;background:#009772;border-right:1px solid white;border-radius:1px;z-index:4}
+#workshop .plMoves summary{cursor:pointer;color:#215d9f;font-weight:600;padding:10px 16px;background:#f7fbff}
+.plGrid .swBar{text-overflow:ellipsis}
+.plGrid .swBar.plThin{text-overflow:clip}
+.plGrid .plActive .swTrack{background-color:#e4f1fa55}
+.plGrid .plCanDrop.plCanDrop{background-color:#e3f5ed}
+@media(max-width:660px){.plAdjust{gap:6px}.plAdjust b{width:100%}.plAdjust label{font-size:11px}.plAdjust select{max-width:108px}.plFiltered{flex-wrap:wrap}}
+.plPrefs{display:flex;align-items:center;flex-wrap:wrap;gap:7px;border-top:1px solid var(--line);background:#f6f9fc;padding:7px 10px;color:#4c6375;font-size:11px}
+.plPrefs button,.plPrefs select{min-height:27px;font-size:12px;padding:4px 8px}
+.plPrefs span{margin-left:auto}

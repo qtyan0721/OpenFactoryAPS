@@ -58,10 +58,11 @@ function createCapacityUI({$,root,e,btn,input,select,tbl,empty,num,time,span,tex
     const pending=get().state.work.filter(w=>w.start===null);
     const t=pending.find(w=>w.id===focus)||pending[0];
     const o=rules().overrides.find(v=>v.id===t?.id);
+    const lanes=t&&(draft||get()).route_lanes[t.id];
     return card('作業単位の調整','特急は前工程も優先します。ランの開始下限・特急・固定は全搭載作業に適用します。ランの品種はレシピコードです。固定は確定時刻・設備・担当・治工具・品種・段取りを守ります。開始下限には工程の指定とここでの指定のうち遅い方を使います。',
       t?select('cJob','未着手作業',pending.map(w=>[w.id,w.id+'　'+w.spec.name]),t.id)+code('cFamily','品種（省略可）',o?.family)+
-      timeInput('cEarliest','開始下限',o?.earliest||0)+flag('cUrgent','特急',o?.urgent)+flag('cPin','基準計画に固定',o?.pin)+button('add','作業条件を設定','overrides'):'',
-      t?list('overrides',['作業','品種','開始下限','特急','固定'],v=>[v.id,v.family||'工程コード',time(v.earliest),v.urgent?'特急':'—',v.pin?'固定':'—']):empty('未着手の作業がありません。'))+
+      timeInput('cEarliest','開始下限',o?.earliest||0)+(lanes?select('cLaneOverride','設備指定',[['','自動'],...lanes.map(m=>[m,lane(m)])],o?.lane??''):'')+flag('cUrgent','特急',o?.urgent)+flag('cPin','基準計画に固定',o?.pin)+button('add','作業条件を設定','overrides'):'',
+      t?list('overrides',['作業','品種','開始下限','設備','特急','固定'],v=>[v.id,v.family||'工程コード',time(v.earliest),v.lane==null?'自動':lane(v.lane),v.urgent?'特急':'—',v.pin?'固定':'—']):empty('未着手の作業がありません。'))+
     card('凍結期間','基準計画の開始が指定時刻より前の未着手作業をまとめて固定します。解除するには当日08:00を指定してください。',
       timeInput('cFreeze','凍結の終了',rules().freeze)+button('add','凍結を設定','freeze'),
       `<p class="swPad">${rules().freeze?'当日08:00 〜 '+time(rules().freeze)+' 未満':'凍結なし'}</p>`);
@@ -71,12 +72,13 @@ function createCapacityUI({$,root,e,btn,input,select,tbl,empty,num,time,span,tex
     const due=new Map(view.state.work.map(w=>[w.id,w.due]));
     const joined=new Set(Object.values(view.state.runs).flatMap(run=>run.slots.slice(1).map(s=>s.work)));
     const late=tasks.map(r=>Math.max(0,r.b-due.get(r.id)));
-    return [view.schedule.filter(r=>r.status==='blocked').length,late.filter(Boolean).length,
+    const s=Planning.score(view);
+    return [s.blocked,s.unknown,s.late,s.minutes,late.filter(Boolean).length,
       late.reduce((a,b)=>a+b,0),tasks.reduce((s,r)=>s+(joined.has(r.id)?0:r.setup),0),tasks.length?time(Math.max(...tasks.map(r=>r.b))):'—'];
   }
   function metrics(views,buttons=false){
-    return tbl(['計算案','未割付','期限超過','遅れ合計（分）','段取り（分）','未着手の最終完了',''],
-      views.map(([name,v])=>`<tr><td>${name}</td>${measures(v).map((k,i)=>`<td class="${i<2&&k?'bad':''}">${k}</td>`).join('')}
+    return tbl(['計算案','未割付','納期不明','納期超過','納期遅れ（分）','作業期限超過','作業遅れ（分）','段取り（分）','未着手の最終完了',''],
+      views.map(([name,v])=>`<tr><td>${name}</td>${measures(v).map((k,i)=>`<td class="${i<4&&k?'bad':''}">${k}</td>`).join('')}
         <td>${buttons?(get().method===v.method?'表示中':button('choose','ガントで確認',v.method,'swLink')):''}</td></tr>`).join(''));
   }
   function preview(){
@@ -125,7 +127,7 @@ function createCapacityUI({$,root,e,btn,input,select,tbl,empty,num,time,span,tex
       }
       case 'overrides':{
         focus=text('cJob');
-        set({id:focus,family:text('cFamily')||null,earliest:parseTime('cEarliest'),urgent:$('cUrgent').checked,pin:$('cPin').checked},x=>x.id===focus);break;
+        set({id:focus,lane:$('cLaneOverride')?.value?+text('cLaneOverride'):null,family:text('cFamily')||null,earliest:parseTime('cEarliest'),urgent:$('cUrgent').checked,pin:$('cPin').checked},x=>x.id===focus);break;
       }
     }
   }
@@ -166,40 +168,58 @@ function createCapacityUI({$,root,e,btn,input,select,tbl,empty,num,time,span,tex
     const b=ev.target.closest('.swBar[draggable="false"]');
     if(!b||ev.button!==0||!ev.isPrimary||!canPlan())return;
     const track=b.closest('.swTrack');
-    drag={b,id:b.dataset.id,x:ev.clientX,unit:+track.dataset.minutes/track.clientWidth,pointer:ev.pointerId,revision:get().revision};
+    drag={b,id:b.dataset.id,x:ev.clientX,y:ev.clientY,track,unit:+track.dataset.minutes/track.clientWidth,pointer:ev.pointerId,revision:get().revision};
     b.setPointerCapture(ev.pointerId);
   });
   function clear(){
-    if(drag){drag.b.style.transform='';drag.b.classList.remove('moving');}
+    if(drag){drag.b.style.transform='';drag.b.classList.remove('moving');
+      root.querySelectorAll('.plTarget,.plCanDrop').forEach(el=>el.classList.remove('plTarget','plCanDrop'));}
     drag=null;
   }
   root.addEventListener('pointermove',ev=>{
     if(drag?.pointer!==ev.pointerId)return;
-    const dx=ev.clientX-drag.x;
-    if(!drag.moved&&Math.abs(dx)<5)return;
+    const dx=ev.clientX-drag.x,dy=drag.track.hasAttribute('data-lane')?ev.clientY-drag.y:0;
+    if(!drag.moved&&Math.max(Math.abs(dx),Math.abs(dy))<5)return;
+    const allowed=get().route_lanes[drag.id];
+    if(!drag.moved)root.querySelectorAll('.swTrack[data-lane]').forEach(t=>t.classList.toggle('plCanDrop',allowed.includes(+t.dataset.lane)));
     drag.moved=true;
-    drag.b.style.transform='translateX('+dx+'px)';drag.b.classList.add('moving');
+    drag.b.classList.add('moving');
+    drag.b.style.transform='translate('+dx+'px,'+dy+'px)';
+    root.querySelector('.plTarget')?.classList.remove('plTarget');
+    document.elementFromPoint(ev.clientX,ev.clientY)?.closest('.plCanDrop')?.classList.add('plTarget');
   });
   root.addEventListener('pointercancel',clear);
   root.addEventListener('lostpointercapture',clear);
   root.addEventListener('click',ev=>{if(suppress){ev.preventDefault();ev.stopImmediatePropagation();suppress=false;}},true);
   root.addEventListener('pointerup',ev=>{
     if(drag?.pointer!==ev.pointerId)return;
-    const d=drag;clear();
+    const d=drag,target=document.elementFromPoint(ev.clientX,ev.clientY)?.closest('.swTrack[data-minutes]');
+    clear();
     if(!d.moved)return;
     suppress=true;setTimeout(()=>{suppress=false;},150);
     run(async()=>{
       const v=get(),r=row(v,d.id);
       if(!canPlan()||v.revision!==d.revision||!r||r.locked||r.status!=='pending')throw Error('対象作業を再確認してください。');
-      const earliest=Math.max(0,Math.round((r.a+(ev.clientX-d.x)*d.unit)/5)*5);
-      const config=current(),param=config.overrides.find(o=>o.id===d.id);
-      if(param)param.earliest=earliest;else config.overrides.push({id:d.id,earliest});
-      const cmd={type:'rules',rules:config};
+      if(!target)return;
+      const edit={id:d.id},labels=[];
+      if(target!==d.track){
+        const m=+target.dataset.lane;
+        if(!v.route_lanes[d.id]?.includes(m))throw Error('この工程で使用できない設備です。計画は変更していません。');
+        edit.lane=m;labels.push('設備 '+lane(m));
+      }
+      if(Math.abs(ev.clientX-d.x)>=5){
+        edit.earliest=Math.max(0,Math.round((r.a+(ev.clientX-d.x)*d.unit)/5)*5);
+        labels.push('開始下限 '+time(edit.earliest));
+      }
+      if(!labels.length)return;
+      const cmd=Planning.condition(v,[edit]);
       const after=simulate(v.method,cmd),next=row(after,d.id);
-      const revised=after.schedule.filter(r=>r.b!==row(v,r.id).b).length;
-      const msg=(v.state.rules?'':'初回の条件保存により、31日間の計画と着手時の開始下限の照合が有効になります。\n')+d.id+' の開始下限を '+time(earliest)+' に設定しますか？\n再計算後　'+
-        (next.reason||lane(next.lane)+'　'+span(next.a,next.b))+'\n完了時刻の変更 '+revised+' 件　未割付 '+measures(after)[0]+' 件';
-      if(confirm(msg))await save(cmd,d.id+' の開始下限を設定しました。');
+      const a=Planning.score(v),b=Planning.score(after,v),diff=Planning.differences(v,after);
+      const msg=(v.state.rules?'':'初回の条件保存で、31日間の計画と開始下限の照合が有効になります。\n')+d.id+'　'+labels.join('　')+' を設定しますか？\n再計算後　'+
+        (next.reason||lane(next.lane)+'　'+span(next.a,next.b))+'\n変更 '+b.changed+' 作業　未割付 '+b.blocked+' 件\n納期超過 '+a.late+' → '+b.late+' 件　遅れ '+a.minutes+' → '+b.minutes+' 分'+
+        (diff.worse.length?'\n納期悪化　'+diff.worse.map(([,o])=>o.id).join('、'):'');
+      if(confirm(msg))await save(cmd,d.id+' の'+labels.join('　')+' を設定しました。');
+
     });
   });
   return {view,reset,action,change,staged:()=>!!draft,

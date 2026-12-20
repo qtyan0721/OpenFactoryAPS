@@ -716,6 +716,9 @@ impl State {
                 w.due = due;
                 w.not_before = not_before.unwrap_or(w.not_before);
                 w.revision = revision;
+                if let Some(r) = &self.rules {
+                    r.validate_lane(self, &w)?;
+                }
                 self.release(i, Some(&w));
                 self.reserve(&w, i)?;
                 self.work[i] = w;
@@ -1109,7 +1112,13 @@ impl State {
                 }
                 if row.reason.is_empty() {
                     let id = w.id.clone();
-                    choice.insert(id.clone(), w.spec.lane);
+                    let available_lanes = self.eligible(w);
+                    choice.insert(
+                        id.clone(),
+                        *available_lanes
+                            .first()
+                            .ok_or("使用可能な設備がありません")?,
+                    );
                     order.push(id.clone());
                     jobs.push(Job {
                         id: id.clone(),
@@ -1121,7 +1130,7 @@ impl State {
                         ops: vec![Operation {
                             _name: w.spec.name.clone(),
                             min: w.spec.minutes,
-                            resources: self.eligible(w),
+                            resources: available_lanes,
                             key: format!("{id}.0"),
                         }],
                     });
@@ -1202,7 +1211,9 @@ pub fn replay(input: Workshop) -> Result<Value> {
     let sections: &[&str] = match input.seed.as_str() {
         "demo" => &["masters", "orders", "actuals"],
         "ready" => &["masters", "orders"],
-        "blank" | "line" | "service" | "cutting" | "cutcost" | "mrp" | "delivery" => &[],
+        "blank" | "line" | "service" | "cutting" | "cutcost" | "mrp" | "delivery" | "dispatch" => {
+            &[]
+        }
         _ => return Err("初期データがありません".into()),
     };
     for section in sections {
@@ -1254,6 +1265,13 @@ pub fn replay(input: Workshop) -> Result<Value> {
             state.apply(cmd)?;
         }
     }
+    if input.seed == "dispatch" {
+        let example: Workshop = serde_json::from_str(include_str!("../examples/dispatch.json"))
+            .map_err(|e| e.to_string())?;
+        for cmd in example.events {
+            state.apply(cmd)?;
+        }
+    }
     let version = input.events.len();
     let change = input.events.iter().rposition(Command::changes_arrival);
     let mut previous = None;
@@ -1296,8 +1314,14 @@ pub fn replay(input: Workshop) -> Result<Value> {
     )?;
     let valid_forecasts = state.can_issue(&schedule);
     let closed = state.calendar();
+    let route_lanes: BTreeMap<_, _> = state
+        .work
+        .iter()
+        .filter(|w| w.start.is_none() && w.run.is_none() && !state.cutting.contains(&w.id))
+        .map(|w| (&w.id, state.route_lanes(w)))
+        .collect();
     let lanes: Vec<_> = state.catalog.machines.iter().map(|s| &s.name).collect();
     Ok(
-        json!({"schema":"aps.workshop.v1","cutting":cutting,"mrp":mrp,"delivery":delivery,"seed":input.seed,"revision":version,"state":state,"schedule":schedule,"lanes":lanes,"closed":closed,"valid_forecasts":valid_forecasts,"changes":changes,"method":input.method}),
+        json!({"schema":"aps.workshop.v1","cutting":cutting,"mrp":mrp,"delivery":delivery,"seed":input.seed,"revision":version,"state":state,"schedule":schedule,"lanes":lanes,"route_lanes":route_lanes,"closed":closed,"valid_forecasts":valid_forecasts,"changes":changes,"method":input.method}),
     )
 }
