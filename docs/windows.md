@@ -1,5 +1,11 @@
 # OpenFactoryAPS for Windows x64
 
+## 2枚を同じ成長炉で処理する
+
+ZIP を新しいフォルダーに展開し、`OpenFactoryAPS.html` を Edge または Chrome で開く。「着手前サンプル」→「炉ラン」→「レシピを登録」→「割付を試算」と進む。2ロット分の負荷が120分から60分に変わる。「このランを登録」で運転管理へ進む。詳しくは [炉ランの編成とウェハ追跡](furnace.md) を参照。
+
+次の点検・特急の例を試す場合は編成前の状態を使う。試行後に初期状態に戻すときは、記録を保存してから「保存・接続」で対象データのみを初期化する。
+
 ## 計画画面を試す
 
 1. ZIP 全体を新しいフォルダーに展開する。
@@ -15,6 +21,7 @@
 コマンドライン用の `schedule-core.exe` を同梱する。HTML の閲覧だけなら実行する必要はない。PowerShell を展開したフォルダーで開いて実行する。
 
 ```powershell
+.\schedule-core.exe examples\furnace.json
 .\schedule-core.exe examples\shifts.json
 .\schedule-core.exe examples\import.json
 .\schedule-core.exe examples\replan.json
@@ -22,7 +29,7 @@
 .\schedule-core.exe examples\tiny.json
 ```
 
-成功時は JSON を返す。shifts は E2 の lane が7、E1 の setup が15、Q2 の b が275。import は14作業で、登録順での最終完了は始業190分後となる。replan は schedule 内の E2 の b が 210、Q2 の b が 280 になる。以下の指標は残りの2つの例題に対応する。`score` の順は納期超過件数、遅れ合計分、段取り分、変更工程数、始業から最終完了までの分。初期データの期待値は factory が `[0,0,35,9,410]`、tiny が `[0,0,30,4,125]`。読めない入力や制約違反は標準エラーへ出力する。
+成功時は JSON を返す。furnace は E1 と E2 の a が0、b が60で、Q2 の b が165。shifts は E2 の lane が7、E1 の setup が15、Q2 の b が275。import は14作業で、登録順での最終完了は始業190分後となる。replan は schedule 内の E2 の b が 210、Q2 の b が 280 になる。以下の指標は残りの2つの例題に対応する。`score` の順は納期超過件数、遅れ合計分、段取り分、変更工程数、始業から最終完了までの分。初期データの期待値は factory が `[0,0,35,9,410]`、tiny が `[0,0,30,4,125]`。読めない入力や制約違反は標準エラーへ出力する。
 
 ## 配布の範囲
 

@@ -38,7 +38,7 @@ const Genealogy=(()=>{
   // Production days run from 08:00 to 08:00. Separate elapsed running
   // time from the projected remainder and retain the originally issued lane.
   function daily(state,rows){
-    const cells=new Map();
+    const cells=new Map(),issued=new Set(),cycles=new Set();
     function add(lane,a,b,key){
       while(a<b){
         const day=Math.floor(a/1440),end=Math.min(b,(day+1)*1440);
@@ -50,7 +50,12 @@ const Genealogy=(()=>{
     const byId=new Map(state.work.map(w=>[w.id,w]));
     for(const r of rows){
       const w=byId.get(r.id),lane=r.lane??w.spec.lane;
-      if(w.baseline)add(w.baseline_lane,...w.baseline,'baseline');
+      if(w.baseline&&(!w.baseline_run||!issued.has(w.baseline_run))){
+        add(w.baseline_lane,...w.baseline,'baseline');
+        if(w.baseline_run)issued.add(w.baseline_run);
+      }
+      if(w.run&&cycles.has(w.run))continue;
+      if(w.run)cycles.add(w.run);
       if(r.status==='done')add(lane,r.a,r.b,'actual');
       if(r.status==='pending')add(lane,r.a,r.b,'remaining');
       if(r.status==='running'){

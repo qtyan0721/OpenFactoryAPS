@@ -176,3 +176,25 @@
 .swSetup{display:block;position:absolute;top:0;left:0;height:5px;background:#ffdb68;pointer-events:none}
 .swBar[draggable=false]{touch-action:none;cursor:ew-resize;user-select:none}
 .swBar.moving{z-index:4;opacity:.84;outline:2px solid #14334b}
+
+/* Furnace runs */
+.frTabs{margin-bottom:16px}
+.frNote{margin:12px 0;padding:10px 14px;border-radius:6px;background:#edf6f7;color:#154b59;font-size:13px}
+.frGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(124px,1fr));gap:10px;margin:14px 0}
+.frSlot{min-height:92px;display:flex;flex-direction:column;padding:10px 13px;gap:6px;border-radius:7px;border:1px solid #bcdad6;background:#eaf6f1;color:#0a564c}
+.frSlot span,.frRun .swBetween>span{font-size:12px;font-weight:500}
+.frSlot strong{font-size:16px;font-variant-numeric:tabular-nums}
+.frSlot.monitor{background:#fff5dd;border-color:#ebcc8d;color:#79500b}
+.frSlot.free{background:#f7f9fb;border:1px dashed #c7d2dc;color:#597083}
+.frRun .catTotals b{font-size:16px}
+#workshop #frForm .frWafer{min-width:120px;max-width:210px}
+#workshop #frForm .frPos{width:68px}
+#frAllowed{gap:12px 20px}
+#frAllowed label{display:flex;align-items:center;gap:6px}
+#frMatches td,.frRun td{white-space:nowrap}
+#frForm td:has(.frPick:checked){box-shadow:inset 4px 0 #008573}
+#frForm tr:has(.frPick:checked){background:#f2f9f6}
+#workshop .frRun{min-width:0}
+@media(max-width:650px){.frGrid{grid-template-columns:repeat(2,minmax(0,1fr))}.frRun .catTotals b{font-size:14px}.frRun input{max-width:125px}}
+.frDiff .swScroll{max-height:270px;margin:8px 0 16px}
+.frGrid strong,.frGrid small,.frRun .swBetween,.frRun .swList button{overflow-wrap:anywhere}

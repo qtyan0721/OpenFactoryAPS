@@ -58,7 +58,7 @@ function createCapacityUI({$,root,e,btn,input,select,tbl,empty,num,time,span,tex
     const pending=get().state.work.filter(w=>w.start===null);
     const t=pending.find(w=>w.id===focus)||pending[0];
     const o=rules().overrides.find(v=>v.id===t?.id);
-    return card('作業単位の調整','特急は前工程も優先します。固定は確定時刻・設備・担当・治工具・品種・段取りを守ります。開始下限には工程の指定とここでの指定のうち遅い方を使います。',
+    return card('作業単位の調整','特急は前工程も優先します。ランの開始下限・特急・固定は全搭載作業に適用します。ランの品種はレシピコードです。固定は確定時刻・設備・担当・治工具・品種・段取りを守ります。開始下限には工程の指定とここでの指定のうち遅い方を使います。',
       t?select('cJob','未着手作業',pending.map(w=>[w.id,w.id+'　'+w.spec.name]),t.id)+code('cFamily','品種（省略可）',o?.family)+
       timeInput('cEarliest','開始下限',o?.earliest||0)+flag('cUrgent','特急',o?.urgent)+flag('cPin','基準計画に固定',o?.pin)+button('add','作業条件を設定','overrides'):'',
       t?list('overrides',['作業','品種','開始下限','特急','固定'],v=>[v.id,v.family||'工程コード',time(v.earliest),v.urgent?'特急':'—',v.pin?'固定':'—']):empty('未着手の作業がありません。'))+
@@ -69,9 +69,10 @@ function createCapacityUI({$,root,e,btn,input,select,tbl,empty,num,time,span,tex
   function measures(view){
     const tasks=view.schedule.filter(r=>r.status==='pending');
     const due=new Map(view.state.work.map(w=>[w.id,w.due]));
+    const joined=new Set(Object.values(view.state.runs).flatMap(run=>run.slots.slice(1).map(s=>s.work)));
     const late=tasks.map(r=>Math.max(0,r.b-due.get(r.id)));
     return [view.schedule.filter(r=>r.status==='blocked').length,late.filter(Boolean).length,
-      late.reduce((a,b)=>a+b,0),tasks.reduce((s,r)=>s+r.setup,0),tasks.length?time(Math.max(...tasks.map(r=>r.b))):'—'];
+      late.reduce((a,b)=>a+b,0),tasks.reduce((s,r)=>s+(joined.has(r.id)?0:r.setup),0),tasks.length?time(Math.max(...tasks.map(r=>r.b))):'—'];
   }
   function metrics(views,buttons=false){
     return tbl(['計算案','未割付','期限超過','遅れ合計（分）','段取り（分）','未着手の最終完了',''],

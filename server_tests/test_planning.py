@@ -271,6 +271,54 @@ class WorkshopTests(unittest.TestCase):
         self.assertEqual(self.send(dict(type="issue", method="base"), rev=4, who="publisher").status_code, 422)
         self.assertEqual(self.request("GET", self.url).json()["revision"], 4)
 
+    def test_furnace_roles_race_atomic_grading_and_history(self):
+        self.url = "/api/v1/workshops/ready"
+        path = Path(__file__).resolve().parents[1] / "examples" / "furnace.json"
+        recipe, load = json.loads(path.read_text(encoding="utf-8"))["events"]
+        for rev, event in enumerate([recipe, load]):
+            for role in ["viewer", "operator"]:
+                self.assertEqual(self.send(event, rev, role).status_code, 403)
+            created = self.send(event, rev, "planner")
+            self.assertEqual(created.status_code, 200, created.text[:320])
+        self.assertEqual(self.send(dict(type="unload_run", id="RUN01"), 2).status_code, 403)
+        start = dict(type="start_run", id="RUN01", at=0, method="base",
+                     assigned=dict(lane=3, setup=0, family="RCP01", worker=None, tool=None))
+        self.assertEqual(self.send(start, 2, "planner").status_code, 403)
+        barrier = threading.Barrier(2, timeout=10)
+
+        def start_same_run(who):
+            barrier.wait()
+            return self.send(start, 2, who).status_code
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            statuses = list(pool.map(start_same_run, ["operator", "publisher"]))
+        self.assertEqual(sorted(statuses), [200, 409])
+        current = self.request("GET", self.url).json()
+        self.assertEqual(current["revision"], 3)
+        for lot in ["WAF-1", "WAF-2"]:
+            self.assertEqual(current["state"]["lots"][lot]["consumed"], 1)
+        forecast = dict(type="forecast_run", id="RUN01", eta=90)
+        self.assertEqual(self.send(forecast, 3).status_code, 200)
+        good, hold = dict(wafer="WF-001", grade="good"), dict(wafer="WF-002", grade="hold")
+        finish = dict(type="finish_run", id="RUN01", at=75, results=[hold, good])
+        self.assertEqual(self.send(finish, 4, "planner").status_code, 403)
+        for results in [[good], [hold, hold]]:
+            self.assertEqual(self.send({**finish, "results": results}, 4).status_code, 422)
+        current = self.request("GET", self.url).json()
+        self.assertEqual(current["revision"], 4)
+        for lot in ["E1-1", "E2-1"]:
+            self.assertIsNone(current["state"]["lots"][lot]["counts"])
+        key = str(uuid4())
+        completed = self.send(finish, 4, key=key)
+        self.assertEqual(completed.status_code, 200, completed.text[:320])
+        self.assertEqual(completed.json(), self.send(finish, 4, key=key).json())
+        self.assertEqual(completed.json()["revision"], 5)
+        self.assertEqual([r["id"] for r in completed.json()["schedule"]
+                          if r["status"] == "blocked"], ["D2", "A2", "Q2"])
+        old = self.request("GET", self.url + "?revision=2").json()
+        self.assertEqual(old["state"]["lots"]["WAF-2"]["consumed"], 0)
+        self.assertEqual(old["state"]["runs"]["RUN01"], load["run"])
+
     def test_two_clients_only_one_consumption(self):
         self.url = "/api/v1/workshops/ready"
         event = dict(type="start",id="G1",at=5)

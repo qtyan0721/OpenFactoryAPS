@@ -1,0 +1,32 @@
+{
+  "schema": "aps.workshop.v1",
+  "seed": "ready",
+  "method": "base",
+  "events": [
+    {
+      "type": "furnace_recipe",
+      "previous": 0,
+      "spec": {
+        "code": "RCP01",
+        "name": "エピ成長 標準",
+        "process": "EPI",
+        "master_revision": 1,
+        "lanes": [3],
+        "capacity": 6,
+        "monitor_min": 0
+      }
+    },
+    {
+      "type": "load_run",
+      "run": {
+        "id": "RUN01",
+        "recipe": "RCP01",
+        "revision": 1,
+        "slots": [
+          {"position": 1, "work": "E1", "wafer": "WF-001", "purpose": "product"},
+          {"position": 2, "work": "E2", "wafer": "WF-002", "purpose": "product"}
+        ]
+      }
+    }
+  ]
+}

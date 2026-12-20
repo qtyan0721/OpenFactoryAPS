@@ -3,7 +3,7 @@
 use super::*;
 type Calendar = Vec<Vec<[u64; 2]>>;
 
-#[derive(Default, Serialize, Deserialize, Debug)]
+#[derive(Default, Serialize, Deserialize, Debug, Clone)]
 #[serde(default, deny_unknown_fields)]
 pub(super) struct Rules {
     shifts: Vec<Window>,
@@ -15,14 +15,14 @@ pub(super) struct Rules {
     pub overrides: Vec<Override>,
     freeze: u64,
 }
-#[derive(Serialize, Deserialize, Debug)]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 #[serde(deny_unknown_fields)]
 struct Window {
     lane: usize,
     start: u64,
     end: u64,
 }
-#[derive(Serialize, Deserialize, Debug)]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 #[serde(deny_unknown_fields)]
 struct Outage {
     lane: usize,
@@ -30,7 +30,7 @@ struct Outage {
     end: u64,
     reason: String,
 }
-#[derive(Serialize, Deserialize, Debug)]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 #[serde(deny_unknown_fields)]
 struct Transition {
     lane: usize,
@@ -38,13 +38,13 @@ struct Transition {
     to: String,
     minutes: u64,
 }
-#[derive(Serialize, Deserialize, Debug)]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 #[serde(deny_unknown_fields)]
 struct Worker {
     id: String,
     skills: Vec<String>,
 }
-#[derive(Default, Serialize, Deserialize, Debug)]
+#[derive(Default, Serialize, Deserialize, Debug, Clone)]
 #[serde(default, deny_unknown_fields)]
 struct Requirement {
     code: String,
@@ -52,7 +52,7 @@ struct Requirement {
     skill: Option<String>,
     tool: Option<String>,
 }
-#[derive(Default, Serialize, Deserialize, Debug)]
+#[derive(Default, Serialize, Deserialize, Debug, Clone)]
 #[serde(default, deny_unknown_fields)]
 pub(super) struct Override {
     pub id: String,
@@ -235,6 +235,17 @@ impl State {
         lanes
     }
     pub(super) fn locked(&self, w: &Work) -> bool {
+        if !self.projected {
+            if let Some(id) = &w.run {
+                return self
+                    .work
+                    .iter()
+                    .any(|x| x.run.as_ref() == Some(id) && self.individually_locked(x));
+            }
+        }
+        self.individually_locked(w)
+    }
+    fn individually_locked(&self, w: &Work) -> bool {
         w.start.is_none()
             && self.rules.as_ref().is_some_and(|r| {
                 r.setting(w).is_some_and(|o| o.pin) || w.baseline.is_some_and(|b| b[0] < r.freeze)
@@ -259,6 +270,10 @@ impl State {
         let mut lanes = vec![w.spec.lane];
         if let Some(v) = self.rules.as_ref().and_then(|r| r.need(w)) {
             lanes.extend(v.alternatives.iter().copied().filter(|&m| m != w.spec.lane));
+        }
+        if let Some(id) = &w.run {
+            let recipe = self.run_recipe(&self.runs[id]);
+            lanes.retain(|m| recipe.lanes.contains(m));
         }
         lanes
     }
@@ -732,14 +747,23 @@ impl Dispatch<'_> {
                 out[i].failure = Some("前工程が未割付です");
             }
             let v = out[i];
+            let members = &self.tasks[i].work.member_due;
             if v.failure.is_some() {
-                score[0] += 1000;
-                score[1] += MAX_MINUTE * 161;
+                let count = members.len().max(1) as u64;
+                score[0] += 1000 * count;
+                score[1] += MAX_MINUTE * 161 * count;
                 continue;
             }
             let Slot { a, b, m, s } = v.slot;
-            score[0] += u64::from(b > j.due);
-            score[1] += b.saturating_sub(j.due);
+            let deadlines = if members.is_empty() {
+                std::slice::from_ref(&j.due)
+            } else {
+                members.as_slice()
+            };
+            for &due in deadlines {
+                score[0] += u64::from(b > due);
+                score[1] += b.saturating_sub(due);
+            }
             score[2] += s;
             if let Some(prev) = base.get(i) {
                 score[3] += u64::from(
@@ -749,5 +773,34 @@ impl Dispatch<'_> {
             score[4] = score[4].max(b);
         }
         (score, out)
+    }
+}
+
+// One run has one changeover family and one physical reservation.
+impl Rules {
+    pub(super) fn validate_family(&self, w: &Work, code: &str) -> Result<()> {
+        check(
+            self.setting(w)
+                .and_then(|o| o.family.as_deref())
+                .is_none_or(|f| f == code),
+            "ランの品種はレシピコードです。作業別の品種指定を解除してください",
+        )
+    }
+    pub(super) fn merge_members(&mut self, members: &[&Work], family: &str) {
+        let mut merged = Override {
+            id: members[0].id.clone(),
+            family: Some(family.to_owned()),
+            ..Override::default()
+        };
+        for w in members {
+            if let Some(o) = self.setting(w) {
+                merged.earliest = merged.earliest.max(o.earliest);
+                merged.urgent |= o.urgent;
+                merged.pin |= o.pin;
+            }
+        }
+        self.overrides
+            .retain(|o| !members.iter().any(|w| w.id == o.id));
+        self.overrides.push(merged);
     }
 }

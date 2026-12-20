@@ -87,3 +87,27 @@ test('resource assignments agree across Rust, Wasm, daily loads and the issued r
     assert.equal(started.schedule.find(r=>r.id==='E2').lane,7);
   }
 });
+
+test('a furnace cycle consumes one resource interval but keeps distinct wafer traces',{skip},()=>{
+  const {events}=JSON.parse(fs.readFileSync(join(__dirname,'..','examples','furnace.json'),'utf8'));
+  const load=x=>daily(x.state,x.schedule).find(c=>c.lane===3&&c.day===0);
+  const minutes=(baseline,actual,remaining)=>({day:0,lane:3,baseline,actual,remaining});
+  for(const method of ['base','ga','sa','mix']){
+    const view=run('ready',events,method);
+    assert.deepEqual(load(view),minutes(120,0,60));
+    const issued=[...events,{type:'issue',method}];
+    const baseline=run('ready',issued,method);
+    assert.deepEqual(load(baseline),minutes(60,0,60));
+    const restored=run('ready',[...issued,{type:'unload_run',id:'RUN01'}],method);
+    assert.deepEqual(load(restored),minutes(60,0,120));
+    const start={type:'start_run',id:'RUN01',at:0,method,assigned:{lane:3,setup:0,family:'RCP01',worker:null,tool:null}};
+    const running=[...issued,start,{type:'forecast_run',id:'RUN01',eta:90}];
+    assert.deepEqual(load(run('ready',running,method)),minutes(60,0,90));
+    const done=run('ready',[...running,{type:'finish_run',id:'RUN01',at:75,
+      results:[{wafer:'WF-002',grade:'scrap'},{wafer:'WF-001',grade:'good'}]}],method);
+    assert.deepEqual(load(done),minutes(60,75,0));
+    assert.deepEqual(walk(done.state,'E2-1',false).map(e=>e.from),['WAF-2']);
+    assert.deepEqual(walk(done.state,'WAF-1',true).map(e=>e.to),['E1-1']);
+    assert.deepEqual(done.schedule.filter(r=>r.status==='blocked').map(r=>r.id),['D2','A2','Q2']);
+  }
+});

@@ -10,7 +10,7 @@ struct Item {
     unit: String,
 }
 
-#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq, Clone)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Machine {
     code: String,
@@ -69,7 +69,7 @@ struct Receipt {
     qty: u64,
 }
 
-#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq, Clone)]
 #[serde(deny_unknown_fields)]
 struct Order {
     id: String,
@@ -92,7 +92,7 @@ pub(super) struct Batch {
     receipts: Vec<Receipt>,
     orders: Vec<Order>,
 }
-#[derive(Serialize)]
+#[derive(Serialize, Clone)]
 pub(super) struct Catalog {
     items: BTreeMap<String, Item>,
     pub(super) machines: Vec<Machine>,

@@ -17,6 +17,8 @@ const files={
   'OpenFactoryAPS.html':'dist/board.html',
   'examples/import.json':'examples/import.json',
   'OpenFactoryAPS_v0.10_import.xlsx':'examples/import.xlsx',
+  'examples/furnace.json':'examples/furnace.json',
+  'furnace.md':'docs/furnace.md',
   'examples/shifts.json':'examples/shifts.json',
   'capacity.md':'docs/capacity.md',
   'catalog.md':'docs/catalog.md',
@@ -52,8 +54,17 @@ const tasks=JSON.parse(shifts.stdout).schedule;
 assert.equal(tasks.find(r=>r.id==='E2').lane,7);
 assert.equal(tasks.find(r=>r.id==='E1').setup,15);
 assert.equal(tasks.find(r=>r.id==='Q2').b,275);
+const furnace=spawnSync(resolve(dir,binary),['examples/furnace.json'],{cwd:dir,encoding:'utf8'});
+assert.equal(furnace.status,0,furnace.stderr);
+const batch=JSON.parse(furnace.stdout);
+for(const id of ['E1','E2']){
+  const r=batch.schedule.find(v=>v.id===id);
+  assert.deepEqual([r.a,r.b,r.lane,r.family],[0,60,3,'RCP01']);
+  assert.equal(batch.state.lots[id+'-1'].producer,id);
+}
+assert.equal(batch.schedule.find(r=>r.id==='Q2').b,165);
 writeFileSync(resolve(dir,'BUILD.txt'),'OpenFactoryAPS\nhttps://github.com/qtyan0721/OpenFactoryAPS/commit/'+revision+'\n');
 const sums=[...Object.keys(files),'BUILD.txt'].sort().map(name=>
   createHash('sha256').update(readFileSync(resolve(dir,name))).digest('hex')+'  '+name);
 writeFileSync(resolve(dir,'SHA256SUMS.txt'),sums.join('\n')+'\n');
-console.log('Validated all five bundled examples on',process.platform,process.arch);
+console.log('Validated all six bundled examples on',process.platform,process.arch);

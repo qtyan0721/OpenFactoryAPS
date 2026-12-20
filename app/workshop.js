@@ -5,8 +5,8 @@ const $=id=>document.getElementById(id),root=$('workshop');
 const {kinds,walk}=Genealogy;
 const stateNames={pending:'未着手',running:'着手中',done:'完了',blocked:'未割付'};
 const roles={operator:'現場',viewer:'閲覧',planner:'計画担当',publisher:'管理・確定'};
-const eventNames={rules:'計画条件',import:'一括登録',disposition:'保留品判定',master:'工程改訂',plan:'作業追加',start:'着手',finish:'完了',forecast:'見込変更',revise:'作業変更',receive:'材料受入',cancel:'作業取消',issue:'計画確定'};
-const nav={board:'生産計画',capacity:'計画条件',loads:'日別負荷',catalog:'品目・設備',master:'工程マスタ',routes:'経路・BOM',orders:'製造指示',work:'作業・実績',trace:'製造履歴',excel:'Excel取込',log:'更新履歴'};
+const eventNames={furnace_recipe:'炉レシピ改訂',load_run:'ラン編成',unload_run:'ラン解除',start_run:'ラン着手',forecast_run:'ラン見込',finish_run:'ラン完了',rules:'計画条件',import:'一括登録',disposition:'保留品判定',master:'工程改訂',plan:'作業追加',start:'着手',finish:'完了',forecast:'見込変更',revise:'作業変更',receive:'材料受入',cancel:'作業取消',issue:'計画確定'};
+const nav={board:'生産計画',capacity:'計画条件',runs:'炉ラン',loads:'日別負荷',catalog:'品目・設備',master:'工程マスタ',routes:'経路・BOM',orders:'製造指示',work:'作業・実績',trace:'製造履歴',excel:'Excel取込',log:'更新履歴'};
 const engines={base:'登録順',ga:'遺伝的アルゴリズム',sa:'焼きなまし法',mix:'GA → SA'};
 const e=v=>String(v??'').replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x]));
 const options=(pairs,sel)=>pairs.map(([k,v])=>`<option value="${e(k)}" ${String(k)===String(sel)?'selected':''}>${e(v)}</option>`).join('');
@@ -42,7 +42,7 @@ const canAct=()=>['publisher','operator'].includes(role());
 const masterList=()=>Object.keys(state.masters);
 const byId=id=>state.work.find(w=>w.id===id);
 const rowFor=id=>rows.find(w=>w.id===id);
-const localKey=()=> 'OpenFactoryAPS.v11.'+seed;
+const localKey=()=> 'OpenFactoryAPS.v12.'+seed;
 const num=f=>{const x=f.value.trim();if(!/^\d+$/.test(x)||!Number.isSafeInteger(+x))throw Error('数量と分数には整数を指定してください。');return +x;};
 function announce(text,bad=false){
   $('swMessage').textContent=text;
@@ -54,7 +54,7 @@ function readLocal(){
   let old=null;
   try{
     storedRaw=localStorage.getItem(localKey());
-    if(storedRaw===null)old=localStorage.getItem('OpenFactoryAPS.v10.'+seed)??localStorage.getItem('OpenFactoryAPS.v09.'+seed);
+    if(storedRaw===null)old=localStorage.getItem('OpenFactoryAPS.v11.'+seed)??localStorage.getItem('OpenFactoryAPS.v10.'+seed)??localStorage.getItem('OpenFactoryAPS.v09.'+seed);
   }catch{storageOK=false;storedRaw=null;}
   if(old!==null){
     const records=JSON.parse(old);
@@ -75,9 +75,9 @@ async function remote(command){
   return value;
 }
 function load(value){
-  catalogUI.reset();capacityUI.reset();
+  catalogUI.reset();capacityUI.reset();runUI.reset();
   if(!token&&storageOK){
-    try{ localStorage.setItem('OpenFactoryAPS.v11.selected',seed); }catch{storageOK=false;}
+    try{ localStorage.setItem('OpenFactoryAPS.v12.selected',seed); }catch{storageOK=false;}
   }
   data=value;state=value.state;rows=value.schedule;lanes=value.lanes;
   if(!byId(workId))workId=state.work[0]?.id||'';
@@ -121,8 +121,8 @@ function top(){
 function render(){
   top();
   announce('');
-  catalogUI.invalidate();
-  $('swContent').innerHTML=({ ...catalogUI.views,board,capacity:capacityUI.view,loads:loadView,master:masterView,work:workView,trace:traceView,log:logView})[page]();
+  catalogUI.invalidate();runUI.invalidate();
+  $('swContent').innerHTML=({ ...catalogUI.views,board,runs:runUI.view,capacity:capacityUI.view,loads:loadView,master:masterView,work:workView,trace:traceView,log:logView})[page]();
   $('catNames').innerHTML=Object.values(state.catalog.items).map(i=>`<option value="${e(i.name)}">${e(i.code)}　${e(i.unit)}</option>`).join('');
   catalogUI.updateReferences();capacityUI.afterRender();
 }
@@ -149,6 +149,7 @@ function chart(){
     const steps=state.catalog.routes[o.route][o.revision-1].route.steps;
     for(let n=1;n<=o.sets;n++)for(const s of steps)shortIds.set(o.id+'-'+n+'-'+s.key,n+'-'+s.key);
   }
+  const shown=new Set();
   let html=line('設備 ／ 時刻',ticks,'swAxis');
   for(const [i,lane]of lanes.entries()){
     const group=state.work.filter(w=>rowFor(w.id).lane===i||w.baseline_lane===i);
@@ -157,13 +158,17 @@ function chart(){
       `<span class="swClosed" title="非稼働 ${span(a,b)}" style="left:${pct(a)};width:${pct(Math.min(b,max)-a)}"></span>`).join('');
     for(const w of group){
       const r=rowFor(w.id);
-      if(w.baseline&&w.baseline_lane===i)inside+=`<span class="swBaseline" title="${w.id} 確定 ${span(...w.baseline)}" style="left:${pct(w.baseline[0])};width:${pct(w.baseline[1]-w.baseline[0])}"></span>`;
-      if(r.b===null||r.lane!==i)continue;
-      const barId=(r.b-r.a)/max<.095?(shortIds.get(w.id)||w.id):w.id;
-      const label=w.id+' '+w.spec.name+' '+span(r.a,r.b)+(r.setup?' 段取り '+r.setup+'分':'')+(r.locked?' 固定':'');
+      const cycle=w.run?state.runs[w.run]:null;
+      if(w.baseline&&w.baseline_lane===i&&(!w.baseline_run||!shown.has(w.baseline_run))){
+        if(w.baseline_run)shown.add(w.baseline_run);
+        inside+=`<span class="swBaseline" title="${w.baseline_run||w.id} 確定 ${span(...w.baseline)}" style="left:${pct(w.baseline[0])};width:${pct(w.baseline[1]-w.baseline[0])}"></span>`;
+      }
+      if(r.b===null||r.lane!==i||(cycle&&cycle.slots[0].work!==w.id))continue;
+      const barId=cycle?cycle.id+' ×'+cycle.slots.length:(r.b-r.a)/max<.095?(shortIds.get(w.id)||w.id):w.id;
+      const label=(cycle?cycle.id+'　'+cycle.slots.length+'枚':w.id)+' '+w.spec.name+' '+span(r.a,r.b)+(r.setup?' 段取り '+r.setup+'分':'')+(r.locked?' 固定':'');
       const movable=r.status==='pending'&&!r.locked&&canPlan();
       const setup=r.setup&&r.status==='pending'?`<i class="swSetup" style="width:${100*r.setup/(r.b-r.a)}%"></i>`:'';
-      inside+=`<button class="swBar ${r.status} ${w.id===workId?'chosen':''} ${r.b>w.due?'over':''}" ${movable?'draggable="false"':''} data-op="focus" data-id="${w.id}" title="${e(label)}" aria-label="${e(label)}" style="left:${pct(r.a)};width:${pct(r.b-r.a)}">${setup}${r.locked?'◆ ':''}${e(barId)}${(r.b-r.a)/max>.105?' '+e(w.spec.name):''}</button>`;
+      inside+=`<button class="swBar ${r.status} ${w.id===workId||cycle?.slots.some(s=>s.work===workId)?'chosen':''} ${(cycle?cycle.slots.some(s=>r.b>byId(s.work).due):r.b>w.due)?'over':''}" ${movable?'draggable="false"':''} data-op="focus" data-id="${w.id}" title="${e(label)}" aria-label="${e(label)}" style="left:${pct(r.a)};width:${pct(r.b-r.a)}">${setup}${r.locked?'◆ ':''}${e(barId)}${(r.b-r.a)/max>.105?' '+e(w.spec.name):''}</button>`;
     }
     if(state.clock)inside+=`<i class="swClock" style="left:${pct(state.clock)}"></i>`;
     html+=line(lane,inside);
@@ -179,7 +184,7 @@ function summary(w,r){
   }
   return `<div class="swBetween"><strong>${w.id}　${e(w.spec.name)}</strong>${tag(r.status)}</div>
    <p>製番 ${w.ticket}　／　${w.spec.code} 第 ${w.revision} 版</p>
-   <dl>${times.map(([t,v])=>'<dt>'+t+'</dt><dd>'+v+'</dd>').join('')}</dl>
+   ${runUI.badge(w)}<dl>${times.map(([t,v])=>'<dt>'+t+'</dt><dd>'+v+'</dd>').join('')}</dl>
    ${r.reason?'<p class="bad">'+e(r.reason)+'</p>':''}
    <div class="swMaterial"><b>投入</b>${w.inputs.map(jumpLot).join(' ')}</div>
    <div class="swMaterial"><b>出力</b>${w.outputs.map(jumpLot).join(' ')}</div>`;
@@ -284,7 +289,7 @@ function masterView(){
     ${fresh?'':btn('useMaster','この版で作業を追加',spec.code)}</div></fieldset></section></div>`;
 }
 let selectedCode='',selectedRev=0;
-const capacity=l=>(l.counts?.good??l.material.qty)-l.reserved;
+const capacity=l=>runUI.isMonitor(l)?0:(l.counts?.good??l.material.qty)-l.reserved;
 function jobForm(w){
   if(!masterList().length)return empty('先に工程マスタを登録してください。');
   const code=w?.spec.code||selectedCode||masterCode;
@@ -334,6 +339,8 @@ function countTable(w,edit){
 function actuals(w,r){
   if(!w)return empty('工程と材料を登録し、ここから作業を追加できます。');
   let form='';
+  if(w.run)return `<div class="swSummary">${summary(w,r)}</div><div class="swDivider"><h2>ラン単位の実績登録</h2>
+    <p>搭載したウェハの開始・終了を一括で記録し、良品・保留・不良は1枚ごとに指定します。</p>${btn('fr-open','炉ランで確認',w.run,'primary')}</div>`;
   if(r.status==='running'){
     const expected=Math.max(w.start+1,r.b);
     form=`<h2>完了見込を変更</h2><div class="swLine swBlock">${timeInput('swEta','完了見込',expected)}${btn('forecast','再計算','','',!canAct())}</div>
@@ -368,7 +375,7 @@ function historyTable(forward){
   return tbl(['段','投入ロット','投入品目・数量','作業','工程と版','出力ロット','出力予定数','良品数','状態','実績・見込'],edges.map(({from,to,w,input,output,depth})=>{
     const r=rowFor(w.id),lot=state.lots[to];
     return `<tr><td>${depth}</td><td>${jumpLot(from)}</td><td>${portName(w.spec.inputs[input])}</td>
-      <td>${workLink(w.id)}</td><td>${e(w.spec.name)} v${w.revision}</td><td>${jumpLot(to)}</td><td>${amount(w.spec.outputs[output])}</td>
+      <td>${workLink(w.id)}${runUI.inline(w)}</td><td>${e(w.spec.name)} v${w.revision}</td><td>${jumpLot(to)}</td><td>${amount(w.spec.outputs[output])}</td>
       <td>${fmt(lot.counts?.good)}</td><td>${tag(r.status)}</td><td>${span(r.a,r.b)}</td></tr>`;
   }).join(''));
 }
@@ -392,8 +399,8 @@ function traceView(){
   const counts=lot.counts;
   const info=[['良品',counts?.good],['保留',counts?.hold],['不良',counts?.scrap],['消費済',lot.consumed],['未消費の予約',lot.reserved-lot.consumed],['予約可能',Math.max(0,capacity(lot))]];
   return head+`<section class="card swPad"><div class="swBetween"><h2>${lot.id}　${portName(lot.material)}</h2>
-    <span>${lot.producer?'出力元　'+workLink(lot.producer):'受入材料'}　${!counts?'未完成':capacity(lot)<0?'良品不足':'入庫済'}</span></div>
-    <div class="swLine swBlock">${info.map(([k,v])=>`<span>${k}　<b>${fmt(v)} ${lot.material.unit}</b></span>`).join('　')}</div>
+    <span>${lot.producer?'出力元　'+workLink(lot.producer):'受入材料'}　${runUI.isMonitor(lot)?'監視用・予約対象外':!counts?'未完成':capacity(lot)<0?'良品不足':'入庫済'}</span></div>
+    ${runUI.lotLinks(lot.id)}<div class="swLine swBlock">${info.map(([k,v])=>`<span>${k}　<b>${fmt(v)} ${lot.material.unit}</b></span>`).join('　')}</div>
     <p>未完成分は予定数で予約します。複数の経路で同じ出力ロットを表示する場合、数量は重複して集計しないでください。</p>${decisionForm(lot)}</section>
     <section class="card swBlock"><h2 class="swPad">前工程　｜　どこから作ったか</h2>${historyTable(false)}</section>
     <section class="card swBlock"><h2 class="swPad">後工程　｜　どこで使ったか</h2>${historyTable(true)}</section>
@@ -409,7 +416,7 @@ function logView(){
   return title+'<div class="card">'+tbl(['更新','登録日時','担当','操作','対象','内容'],list.map(v=>{
     const c=v.command;
     return `<tr><td>${e(v.revision)}</td><td>${e(new Date(v.recorded_at).toLocaleString('ja-JP'))}</td><td>${e(v.actor)}</td>
-      <td>${e(eventNames[c.type])}</td><td>${e(c.id??c.lot??c.spec?.code??(c.batch?Object.values(c.batch).reduce((n,rows)=>n+rows.length,0)+' 件':engines[c.method]))}</td>
+      <td>${e(eventNames[c.type])}</td><td>${e(c.id??c.lot??c.run?.id??c.spec?.code??(c.batch?Object.values(c.batch).reduce((n,rows)=>n+rows.length,0)+' 件':engines[c.method]))}</td>
       <td><details><summary>登録内容</summary><pre>${e(JSON.stringify(c,null,2))}</pre></details></td></tr>`;
   }).join(''))+'</div>';
 }
@@ -443,6 +450,7 @@ async function action(b){
     if(!confirm('未保存の計画条件を破棄して移動しますか？'))return;
     capacityUI.reset();render();
   }
+  if(op.startsWith('fr-'))return runUI.action(op.slice(3),id);
   if(op.startsWith('cat-'))return catalogUI.action(op.slice(4),id,b);
   const w=byId(workId);
   switch(op){
@@ -465,7 +473,7 @@ async function action(b){
     case 'issue':
       if(confirm('表示中の未着手作業を基準計画として確定しますか？')){
         const slots=rows.filter(r=>r.status==='pending').map(({id,a,b,lane,family,setup,worker,tool})=>[id,a,b,{lane,family,setup,worker,tool}]);
-        return save({type:'issue',method,snapshot:{version:'workshop-11',slots}},'未着手作業の基準計画を確定しました。');
+        return save({type:'issue',method,snapshot:{version:Object.keys(state.runs).length?'workshop-12':'workshop-11',slots}},'未着手作業の基準計画を確定しました。');
       }
       return;
     case 'master':masterCode=id;version=0;mode='edit';return render();
@@ -523,6 +531,7 @@ async function action(b){
   }
 }
 async function change(el){
+  if(el.id.startsWith('fr'))return runUI.change(el);
   if(el.id.startsWith('cat'))return catalogUI.change(el);
   if(el.id.startsWith('c'))return capacityUI.change(el);
   if(el.id==='swSeed'&&capacityUI.staged()&&!confirm('試算を破棄してデータを切り替えますか？')){el.value=seed;return;}
@@ -570,6 +579,10 @@ async function run(fn){
   catch(err){announce(err.message,true);$('swMessage').scrollIntoView({block:'nearest'});}
   finally{busy=false;root.inert=false;}
 }
+const runUI=createRunsUI({$,e,btn,input,select,tbl,empty,time,span,delta,timeInput,parseTime,num,text,workLink,jumpLot,tag,
+  get:()=>data,save,canPlan,canAct,render,openPage,byId,rowFor,
+  simulate:cmd=>EngineBridge.dispatch({schema:'aps.workshop.v1',seed,method,events:getLog().map(r=>r.command).concat(cmd)})
+});
 const capacityUI=createCapacityUI({$,root,e,btn,input,select,tbl,empty,num,time,span,text,timeInput,parseTime,
   get:()=>data,render,save,canPlan,run,announce,engines,
   choose:value=>change({id:'swMethod',value}),
@@ -582,7 +595,7 @@ const catalogUI=createCatalogUI({$,e,btn,input,select,tbl,empty,num,fmt,time,spa
 });
 root.addEventListener('input',ev=>{
   const el=ev.target;
-  catalogUI.inputChanged(el);
+  catalogUI.inputChanged(el);runUI.inputChanged(el);
   if(el.getAttribute('list')==='catNames'){
     const item=Object.values(state.catalog.items).find(x=>x.name===el.value);
     const unit=el.closest('.swPort')?.querySelector('select')||$('swUnit');
@@ -596,13 +609,13 @@ root.addEventListener('click',event=>{
 root.addEventListener('change',ev=>{
   if(ev.target.tagName==='SELECT'||['swInclude','swImport','catFile'].includes(ev.target.id))run(()=>change(ev.target));
 });
-root.innerHTML=`<div class="swTop"><div class="brand">${document.querySelector('.brand svg').outerHTML} OpenFactoryAPS <small>0.11</small></div><div id="swTools"></div></div>
+root.innerHTML=`<div class="swTop"><div class="brand">${document.querySelector('.brand svg').outerHTML} OpenFactoryAPS <small>0.12</small></div><div id="swTools"></div></div>
   <nav id="swNav"></nav><datalist id="catNames"></datalist><div class="swMain"><section id="swSettings" class="card swPad" hidden></section>
   <div id="swMessage" role="status" hidden></div><div id="swContent"></div></div>`;
 $('legacy').hidden=true;root.hidden=false;$('returnShop').hidden=false;
 $('returnShop').onclick=()=>{root.hidden=false;$('legacy').hidden=true;window.scrollTo(0,0);};
 try{
-  const previous=localStorage.getItem('OpenFactoryAPS.v11.selected')??localStorage.getItem('OpenFactoryAPS.v10.selected');
+  const previous=localStorage.getItem('OpenFactoryAPS.v12.selected')??localStorage.getItem('OpenFactoryAPS.v11.selected')??localStorage.getItem('OpenFactoryAPS.v10.selected');
   if(['blank','ready','demo'].includes(previous))seed=previous;
 }catch{storageOK=false;}
 run(reload);

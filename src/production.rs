@@ -4,8 +4,10 @@ use super::*;
 use serde_json::{json, Value};
 mod capacity;
 mod catalog;
+mod runs;
 use capacity::{Assignment, Rules};
 use catalog::{Batch, Catalog};
+use runs::{FurnaceRecipe, ResultByWafer, Run};
 
 const MAX_MINUTE: u64 = 31 * 1440;
 pub const LANES: [&str; 8] = [
@@ -73,6 +75,31 @@ struct Count {
 #[derive(Deserialize, Debug)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 enum Command {
+    FurnaceRecipe {
+        previous: usize,
+        spec: FurnaceRecipe,
+    },
+    LoadRun {
+        run: Run,
+    },
+    UnloadRun {
+        id: String,
+    },
+    StartRun {
+        id: String,
+        at: u64,
+        assigned: Assignment,
+        method: String,
+    },
+    ForecastRun {
+        id: String,
+        eta: u64,
+    },
+    FinishRun {
+        id: String,
+        at: u64,
+        results: Vec<ResultByWafer>,
+    },
     Rules {
         rules: Box<Rules>,
     },
@@ -148,6 +175,10 @@ struct Lot {
 }
 #[derive(Serialize, Clone, Debug)]
 struct Work {
+    run: Option<String>,
+    baseline_run: Option<String>,
+    #[serde(skip)]
+    member_due: Vec<u64>,
     id: String,
     ticket: String,
     revision: usize,
@@ -171,8 +202,13 @@ struct Snapshot {
     slots: Vec<(String, u64, u64, Assignment)>,
 }
 
-#[derive(Default, Serialize)]
+#[derive(Default, Serialize, Clone)]
 struct State {
+    #[serde(skip)]
+    projected: bool,
+    recipes: BTreeMap<String, Vec<FurnaceRecipe>>,
+    runs: BTreeMap<String, Run>,
+    retired_runs: BTreeSet<String>,
     #[serde(skip)]
     issued: Option<(String, Vec<ScheduleRow>)>,
     rules: Option<Rules>,
@@ -283,6 +319,10 @@ impl State {
                 "同じ投入ロットは一つの作業に一度だけ指定できます",
             )?;
             let l = self.lots.get(key).ok_or("投入ロットがありません")?;
+            check(
+                !self.monitor_lot(l),
+                "監視用ウェハの出力は製品工程へ投入できません",
+            )?;
             if let Some(producer) = &l.producer {
                 check(
                     self.position(producer)? < index,
@@ -330,9 +370,21 @@ impl State {
             self.issued = None;
         }
         match cmd {
+            Command::FurnaceRecipe { previous, spec } => self.define_recipe(previous, spec)?,
+            Command::LoadRun { run } => self.load_run(run)?,
+            Command::UnloadRun { id } => self.unload_run(&id)?,
+            Command::StartRun {
+                id,
+                at,
+                assigned,
+                method,
+            } => self.start_run(&id, at, assigned, method)?,
+            Command::ForecastRun { id, eta } => self.forecast_run(&id, eta)?,
+            Command::FinishRun { id, at, results } => self.finish_run(&id, at, results)?,
             Command::Rules { rules } => {
                 rules.validate(self)?;
                 self.rules = Some(*rules);
+                self.validate_run_locks()?;
             }
             Command::Import { batch } => {
                 let change = self.import(batch)?;
@@ -405,6 +457,9 @@ impl State {
                     "出力ロットIDが重複します",
                 )?;
                 let w = Work {
+                    run: None,
+                    baseline_run: None,
+                    member_due: vec![],
                     id: id.clone(),
                     ticket,
                     revision,
@@ -448,6 +503,7 @@ impl State {
             } => {
                 let i = self.position(&id)?;
                 let mut w = self.work[i].clone();
+                self.single(i)?;
                 check(!self.locked(&w), "固定を解除してから変更してください")?;
                 check(
                     w.start.is_none()
@@ -475,9 +531,13 @@ impl State {
                 w.revision = revision;
                 self.reserve(&w, i)?;
                 self.work[i] = w;
+                if !self.runs.is_empty() {
+                    self.projection()?;
+                }
             }
             Command::Cancel { id } => {
                 let i = self.position(&id)?;
+                self.single(i)?;
                 let w = &self.work[i];
                 check(
                     w.start.is_none() && w.outputs.iter().all(|key| self.lots[key].reserved == 0),
@@ -501,6 +561,7 @@ impl State {
                 method,
             } => {
                 let i = self.position(&id)?;
+                self.single(i)?;
                 let w = &self.work[i];
                 check(
                     w.start.is_none() && at < MAX_MINUTE,
@@ -517,7 +578,11 @@ impl State {
                 } else {
                     None
                 };
+                let mut needed = BTreeMap::new();
                 for (key, port) in w.inputs.iter().zip(&w.spec.inputs) {
+                    *needed.entry(key).or_insert(0u64) += port.qty;
+                }
+                for (&key, &qty) in &needed {
                     let l = &self.lots[key];
                     let good = l.counts.as_ref().ok_or("投入ロットが未完成です")?.good;
                     let later: u64 = l
@@ -527,11 +592,11 @@ impl State {
                         .map(|(_, n)| *n)
                         .sum();
                     check(
-                        l.consumed + port.qty <= good - later,
+                        l.consumed + qty <= good - later,
                         "指定時刻には良品が未判定または不足しています",
                     )?;
                     check(
-                        l.consumed + port.qty <= good && l.reserved <= good,
+                        l.consumed + qty <= good && l.reserved <= good,
                         "良品不足です。予約または投入元を見直してください",
                     )?;
                     if let Some(source) = &l.producer {
@@ -543,8 +608,8 @@ impl State {
                         )?;
                     }
                 }
-                for (key, port) in w.inputs.iter().zip(&w.spec.inputs) {
-                    self.lots.get_mut(key).unwrap().consumed += port.qty;
+                for (key, qty) in needed {
+                    self.lots.get_mut(key).unwrap().consumed += qty;
                 }
                 self.work[i].actual = Some(assignment);
                 self.work[i].start = Some(at);
@@ -565,6 +630,7 @@ impl State {
             }
             Command::Forecast { id, eta } => {
                 let i = self.position(&id)?;
+                self.single(i)?;
                 let w = &mut self.work[i];
                 check(
                     w.start.is_some() && w.end.is_none() && eta > self.clock && eta <= MAX_MINUTE,
@@ -574,6 +640,7 @@ impl State {
             }
             Command::Finish { id, at, counts } => {
                 let i = self.position(&id)?;
+                self.single(i)?;
                 let w = &self.work[i];
                 check(
                     w.start.is_some_and(|a| at > a) && w.end.is_none() && at <= MAX_MINUTE,
@@ -637,7 +704,12 @@ impl State {
                 )?;
                 if let Some(record) = snapshot {
                     let expected = Snapshot {
-                        version: "workshop-11".into(),
+                        version: if self.runs.is_empty() {
+                            "workshop-11"
+                        } else {
+                            "workshop-12"
+                        }
+                        .into(),
                         slots: rows
                             .iter()
                             .filter(|r| r.status == "pending")
@@ -659,6 +731,7 @@ impl State {
                 for (w, r) in self.work.iter_mut().zip(&rows) {
                     if w.start.is_none() {
                         w.baseline = Some([r.a.unwrap(), r.b.unwrap()]);
+                        w.baseline_run = w.run.clone();
                         w.baseline_lane = Some(r.assignment.lane);
                         w.baseline_assignment = Some(r.assignment.clone());
                     }
@@ -698,6 +771,9 @@ impl State {
             if issued == method {
                 return Ok(rows.clone());
             }
+        }
+        if !self.projected && !self.runs.is_empty() {
+            return self.schedule_runs(method);
         }
         let mut result: Vec<ScheduleRow> = vec![];
         let mut available = vec![self.clock; self.catalog.machines.len()];

@@ -57,9 +57,23 @@ export APS_USERS="$(.venv/bin/python -c 'import json,secrets; print(json.dumps({
 - `aps_workshop` の対象行をロックし、権限・版・要求IDを確認する。`aps_event` の追加、Rust による全件の再検証、版の増加を同一トランザクションで処理する。古い版は 409。入力の不整合は 422。重複した同一要求は再登録せず現在の版を返す。
 - 試作段階では各版が初期例と計算アルゴリズムに依存する。アプリと DB の版を一緒に管理し、更新前に控えを取る。別版への移行や監査用の改ざん防止は未実装。
 
+### 炉ラン
+
+[操作手順](furnace.md) と [登録例](../examples/furnace.json) を参照。クライアントとサーバーをともに v0.12 に更新する。
+
+|権限|操作|検査内容|
+|---|---|---|
+|planner|`furnace_recipe`、`load_run`、`unload_run`|版、工程、許可設備、位置、ウェハID、製品と監視用、再投入、依存関係、固定状態|
+|operator|`start_run`、`forecast_run`、`finish_run`|ラン全体の割付・材料・開始時刻、完了見込、全枚の判定と完了時刻|
+|publisher|上記と `issue`、`disposition`|基準計画の照合、保留ロットの数量と判定理由|
+
+`start_run` は `id` にランID、`at` に始業からの分、`method` に表示中の方式、`assigned` に表示中の割付を指定する。`finish_run` の `results` は `{"wafer":"WF-001","grade":"good"}` のように1枚1件とし、`grade` に `good`、`hold`、`scrap` を指定する。編成と完了は各192,000バイトまで。複数の作業を1操作として保存し、1枚でも不整合があれば版を進めない。
+
+`schedule` の各行は作業単位で返す。稼働分を合計するときは `state.work[].run` が同じ行を1件として扱う。基準計画には別に `baseline_run` を使う。どちらもランに属さない行は作業ごとに集計する。各出力ロットの `producer` は当該ウェハを処理した作業IDを維持する。
+
 ### 計画条件・着手・確定
 
-`rules` は [計画条件](capacity.md) 全体を置き換える。現場担当は計画条件を変更できない。初回保存後の `start` は表示中の `method` と `assigned` を指定する。後者は `lane, family, setup, worker, tool` を含む。条件に合わなければ材料を消費しない。基準計画の `issue` には画面から `snapshot` を送る。`version` は `workshop-11`、`slots` は未着手作業を登録順に並べた `[id,a,b,assigned]` の配列。サーバーで同じ履歴から再計算して一致を検査する。旧式のスナップショットなしの確定イベントも再生できる。計画条件と確定は各192,000バイトまで。
+`rules` は [計画条件](capacity.md) 全体を置き換える。現場担当は計画条件を変更できない。初回保存後の `start` は表示中の `method` と `assigned` を指定する。後者は `lane, family, setup, worker, tool` を含む。条件に合わなければ材料を消費しない。基準計画の `issue` には画面から `snapshot` を送る。`version` はランがあれば `workshop-12`、なければ `workshop-11`、`slots` は未着手作業を登録順に並べた `[id,a,b,assigned]` の配列。サーバーで同じ履歴から再計算して一致を検査する。旧式のスナップショットなしの確定イベントも再生できる。計画条件と確定は各192,000バイトまで。
 
 ### マスタ・指示の一括登録
 
