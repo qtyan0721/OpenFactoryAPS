@@ -30,6 +30,17 @@ jobs:
       - run: node --test
         env:
           APS_REQUIRE_COMPARISON: "true"
+      - name: Validate the portable package
+        if: runner.os == 'Windows' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        run: node scripts/package-windows.mjs
+      - name: Publish the portable test build
+        if: runner.os == 'Windows' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v7
+        with:
+          name: OpenFactoryAPS-Windows-x64
+          path: dist/windows/
+          if-no-files-found: error
+          retention-days: 30
   database:
     runs-on: ubuntu-latest
     timeout-minutes: 15

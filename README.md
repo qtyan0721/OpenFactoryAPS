@@ -12,6 +12,10 @@ Rust で設備別の日程を作り、手動案、遺伝的アルゴリズム（
 
 [開発計画](docs/roadmap.md) には現場試行までの未実装項目と受入条件を記載した。
 
+## Windows x64 の動作確認用ファイル
+
+[GitHub Actions](https://github.com/qtyan0721/OpenFactoryAPS/actions/workflows/check.yml) の main ブランチで成功した実行を開き、Artifacts の **OpenFactoryAPS-Windows-x64** を取得する。展開後に `OpenFactoryAPS.html` を開くとオフラインで試せる。実行ファイルはコマンドライン用。テスト用の未署名ビルドで、保存期間は 30 日。使い方は [Windows 向け手順](docs/windows.md) を参照。
+
 ## 手元で試す
 
 `app/index.html` を直接開くと、JavaScript の参照実装で動く。下の手順で作る `dist/board.html` は単体で開ける。通常は Rust から生成した WebAssembly で計算し、ブラウザが読み込めない場合は JavaScript に切り替わる。現在の実行方式は比較表の上部に表示する。
