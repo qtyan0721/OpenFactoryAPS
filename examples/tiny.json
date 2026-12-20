@@ -1,0 +1,140 @@
+{
+  "schema": "aps.demo.v1",
+  "model": {
+    "mode": "tiny",
+    "jobs": [
+      {
+        "id": "A",
+        "label": "品目群 X",
+        "group": "X",
+        "due": 25,
+        "rel": 0,
+        "pred": [],
+        "ops": [
+          {
+            "name": "加工",
+            "min": 20,
+            "resources": [
+              0
+            ],
+            "key": "A.0"
+          }
+        ]
+      },
+      {
+        "id": "B",
+        "label": "品目群 Y",
+        "group": "Y",
+        "due": 85,
+        "rel": 0,
+        "pred": [],
+        "ops": [
+          {
+            "name": "加工",
+            "min": 15,
+            "resources": [
+              0
+            ],
+            "key": "B.0"
+          }
+        ]
+      },
+      {
+        "id": "C",
+        "label": "品目群 X",
+        "group": "X",
+        "due": 90,
+        "rel": 0,
+        "pred": [],
+        "ops": [
+          {
+            "name": "加工",
+            "min": 25,
+            "resources": [
+              0
+            ],
+            "key": "C.0"
+          }
+        ]
+      },
+      {
+        "id": "D",
+        "label": "品目群 Y",
+        "group": "Y",
+        "due": 120,
+        "rel": 0,
+        "pred": [],
+        "ops": [
+          {
+            "name": "加工",
+            "min": 20,
+            "resources": [
+              0
+            ],
+            "key": "D.0"
+          }
+        ]
+      },
+      {
+        "id": "E",
+        "label": "品目群 X",
+        "group": "X",
+        "due": 155,
+        "rel": 0,
+        "pred": [],
+        "ops": [
+          {
+            "name": "加工",
+            "min": 15,
+            "resources": [
+              0
+            ],
+            "key": "E.0"
+          }
+        ]
+      }
+    ],
+    "lanes": [
+      [
+        "加工機 01",
+        "加工"
+      ]
+    ],
+    "start": {
+      "order": [
+        "A",
+        "B",
+        "C",
+        "D",
+        "E"
+      ],
+      "choice": {
+        "A": 0,
+        "B": 0,
+        "C": 0,
+        "D": 0,
+        "E": 0
+      },
+      "delays": {}
+    },
+    "fixed": "A",
+    "setup": {
+      "initial": "X",
+      "defaults": [
+        10
+      ],
+      "changes": [
+        {
+          "m": 0,
+          "from": "X",
+          "to": "Y",
+          "minutes": 20
+        }
+      ]
+    }
+  },
+  "mode": "mix",
+  "seed": 42,
+  "budget": 1200,
+  "protect_lateness": true
+}

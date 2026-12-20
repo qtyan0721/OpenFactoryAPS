@@ -1,0 +1,26 @@
+[package]
+name = "schedule-core"
+version = "0.8.0"
+edition = "2021"
+license = "Apache-2.0"
+repository = "https://github.com/qtyan0721/OpenFactoryAPS"
+publish = false
+description = "Finite-capacity scheduling demonstration with reproducible synthetic fixtures"
+
+[dependencies]
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+
+[profile.release]
+lto = "thin"
+
+[workspace]
+members = ["browser"]
+default-members = ["."]
+resolver = "2"
+
+[profile.web]
+inherits = "release"
+opt-level = "s"
+strip = "symbols"
+panic = "abort"

@@ -1,0 +1,15 @@
+// From repository root, run after the WebAssembly Cargo build (see README).
+import {readFileSync,writeFileSync,mkdirSync} from 'node:fs';
+const load=p=>readFileSync(p,'utf8');
+const wasm=readFileSync('target/wasm32-unknown-unknown/web/schedule_browser.wasm');
+let h=load('app/index.html').replace('<link rel="stylesheet" href="style.css">',()=>'<style>'+load('app/style.css')+'</style>');
+for(const file of ['engine','bridge','shared','ui']){
+  let js=load('app/'+file+'.js');
+  if(file==='bridge')js=js.replace("/*bundle*/''","'"+wasm.toString('base64')+"'");
+  h=h.replace('<script src="'+file+'.js"></script>',()=>'<script>'+js+'</script>');
+}
+const notice=(load('LICENSE')+'\n'+load('THIRD_PARTY_NOTICES.txt')).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+h=h.replace('</main>',()=>'<details><summary>ライセンスと第三者表示</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere">'+notice+'</pre></details></main>');
+mkdirSync('dist',{recursive:true});
+writeFileSync('dist/board.html',h);
+console.log('dist/board.html');

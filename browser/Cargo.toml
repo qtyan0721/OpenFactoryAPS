@@ -1,0 +1,14 @@
+[package]
+name = "schedule-browser"
+version = "0.8.0"
+edition = "2021"
+license = "Apache-2.0"
+repository = "https://github.com/qtyan0721/OpenFactoryAPS"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+schedule-core = { path = ".." }
+serde_json = "1.0"
