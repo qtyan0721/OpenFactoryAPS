@@ -135,13 +135,15 @@ impl Plan {
     }
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, PartialEq)]
 struct Edit<'a> {
     id: &'a str,
     #[serde(skip_serializing_if = "Option::is_none")]
     lane: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
     earliest: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    urgent: Option<bool>,
 }
 
 fn lane_edit(state: &State, (i, lane): (usize, usize)) -> Edit<'_> {
@@ -149,14 +151,19 @@ fn lane_edit(state: &State, (i, lane): (usize, usize)) -> Edit<'_> {
         id: &state.work[i].id,
         lane: Some(lane),
         earliest: None,
+        urgent: None,
     }
 }
 
 fn trial(state: &State, method: &str, current: &Plan, edits: &[Edit<'_>]) -> Result<Plan> {
     let mut rules = state.rules.clone().ok_or("設備条件がありません")?;
     for edit in edits {
-        if let Some(earliest) = edit.earliest {
-            rules.trial_start(edit.id, earliest)?;
+        if edit.earliest.is_some() || edit.urgent.is_some() {
+            rules.trial_timing(
+                edit.id,
+                edit.earliest.unwrap_or(0),
+                edit.urgent.unwrap_or(false),
+            )?;
         }
         if let Some(lane) = edit.lane {
             rules.set_trial_lane(edit.id, lane)?;
