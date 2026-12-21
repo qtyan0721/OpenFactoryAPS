@@ -141,6 +141,50 @@ class WorkshopTests(unittest.TestCase):
         return self.request("POST", self.url + "/commands",
                             dict(revision=rev, request_id=key or str(uuid4()), command=action), who)
 
+    def test_master_review_requires_an_independent_publisher_and_valid_revision(self):
+        self.url = "/api/v1/workshops/blank"
+        draft = dict(type="master_draft", id="C1", reason="新規登録",
+                     package=dict(catalog=dict(items=[dict(code="X", name="試験品", unit="個")])))
+        submit = dict(type="master_submit", id="C1")
+        approve = dict(type="master_review", id="C1", approve=True, reason="確認済み")
+        for who in ["operator", "viewer"]:
+            self.assertEqual(self.send(draft, 0, who).status_code, 403)
+        self.assertEqual(self.send(draft, 0, "publisher").status_code, 200)
+        self.assertEqual(self.send(approve, 1, "other").status_code, 422)
+        before = self.send(submit, 1, "planner").json()
+        self.assertNotIn("X", before["state"]["catalog"]["items"])
+        for who in ["operator", "viewer", "publisher", "planner"]:
+            self.assertEqual(self.send(approve, 2, who).status_code, 403)
+        self.assertEqual(self.send(approve, 1, "other").status_code, 409)
+        key = str(uuid4())
+        for _ in range(2):
+            result = self.send(approve, 2, "other", key).json()
+            self.assertEqual(result["revision"], 3)
+            self.assertIn("X", result["state"]["catalog"]["items"])
+            self.assertEqual(result["journal"][-1]["actor"], "other")
+        self.assertEqual(self.send(approve, 3, "other").status_code, 422)
+        self.assertEqual(self.request("GET", "/api/v1/workshops/lifecycle").status_code, 200)
+
+    def test_approved_calendar_blocks_plan_overwrite_but_allows_overrides(self):
+        self.url = "/api/v1/workshops/lifecycle"
+        draft = dict(type="master_draft", id="SH1", reason="勤務帯変更",
+                     package=dict(calendars=[dict(machine="MC06", shifts=[[60, 540]])]))
+        self.assertEqual(self.send(draft, 0, "planner").status_code, 200)
+        self.assertEqual(self.send(dict(type="master_submit", id="SH1"), 1, "publisher").status_code, 200)
+        event = dict(type="master_review", id="SH1", approve=True, reason="時間確認")
+        self.assertEqual(self.send(event, 2, "publisher").status_code, 403)
+        accepted = self.send(event, 2, "other")
+        self.assertEqual(accepted.status_code, 200, accepted.text[:200])
+        rules = accepted.json()["state"]["rules"]
+        self.assertEqual(rules["shifts"], [dict(lane=5, start=60, end=540)])
+        for key in ("shifts", "workers", "processes"):
+            cmd = dict(type="rules", rules={**rules, key: []})
+            self.assertEqual(self.send(cmd, 3, "planner").status_code, 422)
+        saved = self.send(dict(type="rules", rules={**rules, "freeze": 30}), 3, "planner")
+        self.assertEqual(saved.status_code, 200, saved.text[:200])
+        self.assertEqual(saved.json()["revision"], 4)
+        self.assertEqual(saved.json()["state"]["rules"]["shifts"], rules["shifts"])
+
     def test_versioned_conditions_are_atomic_and_retain_issued_bom(self):
         self.url = "/api/v1/workshops/revisions"
         original = self.request("GET", self.url, who="viewer").json()

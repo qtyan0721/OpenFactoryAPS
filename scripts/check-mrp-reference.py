@@ -52,6 +52,7 @@ def planning(v, raw, initial, incoming, policies, now, overdue, category):
         bought = 0
         lots = list(initial[item])
         slots = set()
+        charged = 0
         for t, row in zip(ticks, m['rows']):
             need = [(a, q, k, st, sl, sz) for a, q, k, st, sl, sz in orders if max(a, now) == t]
             gross = sum((q for a, q, *_ in need))
@@ -63,10 +64,20 @@ def planning(v, raw, initial, incoming, policies, now, overdue, category):
                 amount += -amount % p['multiple']
             bought += amount
             lots.extend((q for a, q, _ in arrival if a == t))
+            # Slot quantities are charged in full at first use. Cumulative
+            # physical receipts, not proposed purchases, cover older shortages
+            # before any newly arrived lot can be offered to this bucket.
+            backlog = max(0, charged - opening - sum(q for a, q, _ in arrival if a < t))
+            lots.sort()
+            while backlog > 0 and lots:
+                backlog -= lots.pop(0)
+                if backlog < 0:
+                    lots.insert(0, -backlog)
             risky = []
             for a, q, k, st, sl, sz in sorted(need, key=lambda x: (x[0], -x[5])):
                 if sl and (k, sl) in slots:
                     continue
+                charged += sz if sl else q
                 lots.sort()
                 if sl:
                     slots.add((k, sl))

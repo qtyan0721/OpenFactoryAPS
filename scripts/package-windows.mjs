@@ -16,6 +16,21 @@ const files={
   [binary]:'target/release/'+binary,
   'OpenFactoryAPS.html':'dist/board.html',
   'gantt.md':'docs/gantt.md',
+  'master-lifecycle.md':'docs/master-lifecycle.md',
+  'design-review-v0.25.3.md':'docs/design-review-v0.25.3.md',
+  'open-spec.md':'docs/open-spec.md',
+  'gui-planning.md':'docs/gui-planning.md',
+  'gui-gantt.md':'docs/gui-gantt.md',
+  'gui-review.md':'docs/gui-review.md',
+  'gui-roadmap.md':'docs/gui-roadmap.md',
+  'journal-consistency.md':'docs/journal-consistency.md',
+  'review-v025-foundation.md':'docs/review-v025-foundation.md',
+  'examples/master-start.xlsx':'examples/master-start.xlsx',
+  'examples/master-start.json':'examples/master-start.json',
+  'examples/master-change.json':'examples/master-change.json',
+  'examples/master-switch.json':'examples/master-switch.json',
+  'examples/master-package.schema.json':'examples/master-package.schema.json',
+  'examples/lifecycle.json':'examples/lifecycle.json',
   'examples/revisions.json':'examples/revisions.json',
   'revisions.md':'docs/revisions.md',
   'design-review-v0.25.md':'docs/design-review-v0.25.md',
@@ -73,6 +88,39 @@ const files={
 };
 mkdirSync(resolve(dir,'examples'),{recursive:true});
 for(const [out,source] of Object.entries(files))copyFileSync(source,resolve(dir,out));
+// Documents live beside the HTML in the portable ZIP.
+for(const name of Object.keys(files).filter(k=>k.endsWith('.md'))){
+  const path=resolve(dir,name);
+  writeFileSync(path,readFileSync(path,'utf8').replaceAll('](../examples/','](examples/').replaceAll('](docs/',']('));
+}
+const packaged=readFileSync(resolve(dir,'OpenFactoryAPS.html'),'utf8');
+assert.match(packaged,/OpenFactoryAPS <small>0[.]25[.]3<[/]small>/);
+assert(!packaged.includes('<script src=')&&!packaged.includes('<link rel="stylesheet"'));
+const draft=(id,name)=>[
+  {type:'master_draft',id,reason:'試作',package:JSON.parse(readFileSync(resolve(dir,'examples/'+name+'.json'),'utf8'))},
+  {type:'master_submit',id},
+  {type:'master_review',id,approve:true,reason:'確認済み'}
+];
+const verify=events=>{
+  const r=spawnSync(resolve(dir,binary),[],{cwd:dir,encoding:'utf8',
+    input:JSON.stringify({schema:'aps.workshop.v1',seed:'blank',method:'base',events})});
+  assert.equal(r.status,0,r.stderr);
+  return JSON.parse(r.stdout);
+};
+const lifecycle=JSON.parse(readFileSync(resolve(dir,'examples/lifecycle.json'),'utf8'));
+const stock=lifecycle.events.find(e=>e.type==='import'&&e.batch.receipts);
+assert(stock);
+const demand={type:'mrp_plan',plan:{policies:[],demands:[{id:'J2',kind:'route',route:'HAR',
+  revision:2,sets:10,due:540,context:{product:'FIN',site:'JP1',date:'2026-07-01'}}]}};
+const revisionPlan=verify([...draft('R1','master-start'),stock,...draft('R2','master-switch'),demand]);
+assert.equal(revisionPlan.state.control.windows.HAR1.to,'2026-06-30');
+assert.equal(revisionPlan.state.control.windows.FIT2.from,'2026-07-01');
+assert.equal(revisionPlan.state.rules.shifts.length,2);
+assert.deepEqual(['TERM','SEAL'].map(k=>revisionPlan.mrp.items[k].suggested),[5,2]);
+assert.equal(revisionPlan.state.lots.TERM01.reserved,0);
+assert.equal(revisionPlan.state.lots.TERM01.consumed,0);
+const nextYear=verify([...draft('R1','master-start'),...draft('R2','master-change')]);
+assert.equal(nextYear.state.control.windows.HAR2.from,'2027-01-01');
 for(const [name,score] of [['factory',[0,0,35,9,410]],['tiny',[0,0,30,4,125]]]){
   const result=spawnSync(resolve(dir,binary),['examples/'+name+'.json'],{cwd:dir,encoding:'utf8'});
   assert.equal(result.status,0,result.stderr);
@@ -208,4 +256,4 @@ writeFileSync(resolve(dir,'BUILD.txt'),'OpenFactoryAPS\nhttps://github.com/qtyan
 const sums=[...Object.keys(files),'BUILD.txt'].sort().map(name=>
   createHash('sha256').update(readFileSync(resolve(dir,name))).digest('hex')+'  '+name);
 writeFileSync(resolve(dir,'SHA256SUMS.txt'),sums.join('\n')+'\n');
-console.log('Validated all twenty bundled examples on',process.platform,process.arch);
+console.log('Validated bundled examples and both master cutovers on',process.platform,process.arch);

@@ -25,14 +25,14 @@ function createPlanningUI({$,root,e,btn,run,getLog,role,select,tbl,empty,time,sp
     for(const k of ['links','baseline','daily','wait','split'])if(typeof saved[k]==='boolean')ui[k]=saved[k];
     if([0,1,2,3,4].includes(saved.zoom))ui.zoom=saved.zoom;
   }catch{/* browser storage is optional */}
-  function remember(){try{localStorage.setItem(prefs,JSON.stringify(ui));}catch{}}
+  function remember(){if(finder.active())return;try{localStorage.setItem(prefs,JSON.stringify(ui));}catch{}}
   let settings=false;
   let source='',model,current,keys,shown,filter='',query='',tab='list',trial=null,choice=0;
   let links=[],personView,staffDay=-1;
   let scroll={x:0,y:0,second:0},pan=null,resetScroll=false,reveal=false;
   const compareRows=()=>tab==='recovery'?trial?.results[choice]?.moves||[]:[];
   function reset(seed){
-    trial=null;controls.reset();if(tab==='recovery')tab='list';
+    finder.reset();trial=null;controls.reset();if(tab==='recovery')tab='list';
     if(seed!==source){
       if(['staff','workforce'].includes(seed)&&source){ui.mode='person';ui.other='machine';ui.daily=false;ui.zoom=0;remember();}
       if(['staff','workforce'].includes(seed)&&!source&&!hasPreferences)ui.mode='person';
@@ -44,6 +44,22 @@ function createPlanningUI({$,root,e,btn,run,getLog,role,select,tbl,empty,time,sp
   const explore=GanttExplore.setup({$,root,e,get,ui,remember,render,time,span,stateNames,context:()=>({model,current})});
   const controls=createGanttControls({$,root,e,explore,btn,button,toggle,select,run,render,get,getLog,role,canPlan,simulate,
     save,time,span,selectWork,stage,remember,ui,modes,context:()=>({model,current,shown})});
+  const lowerMode=()=>ui.other===ui.mode?(ui.mode==='machine'?'person':'machine'):ui.other;
+  const finder=GanttFind.setup({$,root,ui,e,get,selectWork,selected,render,span,time,stateNames,remember,lowerMode,
+    context:()=>({model,view:{query,filter,tab,settings,staffDay,selection:controls.selection()}}),
+    restore:s=>{
+      query=s.query;filter=s.filter;
+      if(s.selection){
+        controls.restore(s.selection);tab=s.tab==='recovery'&&!trial?'list':s.tab;settings=s.settings;staffDay=s.staffDay;
+      }else controls.reset();
+    },
+    zoomFor:minutes=>{
+      // Use actual scale steps; enlarge a short assignment without changing
+      // the start/end instants or adding an artificial minimum duration.
+      while(ui.zoom<4&&minutes*71/horizon(get()).unit<34)ui.zoom++;
+      return ui.zoom;
+    }
+  });
   const margin=o=>o.margin==null?'<b class="bad">見込不明</b>':o.margin<0?`<b class="bad">${-o.margin} 分遅れ</b>`:`<b class="ok">余裕 ${o.margin} 分</b>`;
   const printed=t=>t.w.order||t.w.ticket;
   const hue=t=>ui.color==='status'?status[t.r.status]:ui.color==='due'?(t.order.margin==null?7:t.late?3:t.order.margin<30?2:1):keys.get(t.key)%8;
@@ -65,7 +81,9 @@ function createPlanningUI({$,root,e,btn,run,getLog,role,select,tbl,empty,time,sp
   function toolbar(){
     return `<div class="plTools">
      <div class="plSeg">${Object.entries(modes).map(([k,l])=>toggle('mode',l,k,ui.mode===k)).join('')}</div>
-     <input id="plSearch" type="search" aria-label="製番・設備・得意先・ロットを検索" placeholder="製番・設備・担当者…" value="${e(query)}">
+     <div class="gfTools"><button type="button" id="gfOpen" data-op="pl-find-open" title="絞り込まず作業へ移動（/）" aria-haspopup="dialog" aria-keyshortcuts="/">
+       <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M12.5 12.5L18 18"/></svg>作業を探す</button>
+       <input id="plSearch" type="search" aria-label="製番・設備・得意先・ロットで絞り込み" placeholder="絞り込み" title="製番・設備・担当者などで絞り込み" value="${e(query)}"></div>
      ${ui.mode==='load'?'<span class="plMuted">全作業の設備占有率</span>':select('plColor','色',Object.entries(colors),ui.color)+
        toggle('switch','基準','baseline',ui.baseline)+toggle('switch','工程線','links',ui.links)}
      ${toggle('settings',settings?'表示 ▴':'表示 ▾','',settings)}
@@ -200,7 +218,7 @@ function createPlanningUI({$,root,e,btn,run,getLog,role,select,tbl,empty,time,sp
           const color=members.some(t=>t.late);
           const thin=(r.b-r.a)/unit<.48;
           for(const m of members)positions.set(m,{i,t});
-          inside+=`<button type="button" class="swBar ${t.duty?'wfPhase'+t.duty.phase+(t.duty.shared?' wfMonitor':''):''} ${controls.marked(w.id)?'gtMarked':''} plC${hue(t)} ${r.status} ${lit?'plLit':''} ${picked?'chosen':''} ${color?'over':''} ${thin?'plThin':''}" ${move?'draggable="false"':''} data-op="focus" data-id="${e(w.id)}" title="${e(label)}" aria-label="${e(label)}" aria-pressed="${picked}" style="${place(r.a,r.b)}">${r.setup?`<i class="swSetup" style="width:${100*r.setup/(r.b-r.a)}%"></i>`:''}${!people&&r.team?.unload?`<i class="wfUnload" style="width:${100*r.team.unload/(r.b-r.a)}%"></i>`:''}${mark?'<i>'+mark+'</i>':''}${e(text)}</button>`;
+          inside+=`<button type="button" class="swBar ${t.duty?'wfPhase'+t.duty.phase+(t.duty.shared?' wfMonitor':''):''} ${controls.marked(w.id)?'gtMarked':''} plC${hue(t)} ${r.status} ${lit?'plLit':''} ${picked?'chosen':''} ${color?'over':''} ${thin?'plThin':''}" ${move?'draggable="false"':''} data-op="focus" data-id="${e(w.id)}" data-begin="${r.a}" data-end="${r.b}" title="${e(label)}" aria-label="${e(label)}" aria-pressed="${picked}" style="${place(r.a,r.b)}">${r.setup?`<i class="swSetup" style="width:${100*r.setup/(r.b-r.a)}%"></i>`:''}${!people&&r.team?.unload?`<i class="wfUnload" style="width:${100*r.team.unload/(r.b-r.a)}%"></i>`:''}${mark?'<i>'+mark+'</i>':''}${e(text)}</button>`;
         }
         if(ui.wait)for(const edge of links){
           if(!(people?bars.some(v=>(v.source||v)===edge.t&&v.r.a===edge.t.r.a):bars.includes(edge.t))||!(edge.minutes>0)||!linked.has(edge.t)||!linked.has(edge.pred))continue;
@@ -224,7 +242,7 @@ function createPlanningUI({$,root,e,btn,run,getLog,role,select,tbl,empty,time,sp
     }).join('')}</div></div>`;
     const connectors=!load&&ui.links&&!(people&&v.workforce)?arrows(linked,positions,max,height,rows.length,suffix):'';
     const min=Math.max(640,bins.length*(ui.zoom||unit>=120?90:71));
-    return `<div id="${secondary?'plSecond':'plScroll'}" data-mode="${mode}" class="swScroll gtScroller ${load?'plLoad':''}"><div class="plGrid" style="min-width:calc(${min}px + var(--names));--r:${height}px;--unit:${pct(unit)}">${head}<div class="plRows">${body}${connectors}</div>${footer}</div></div>`;
+    return `<div id="${secondary?'plSecond':'plScroll'}" data-mode="${mode}" tabindex="0" aria-label="${modes[mode]}ガント。矢印キーでスクロール" class="swScroll gtScroller ${load?'plLoad':''}"><div class="plGrid" style="min-width:calc(${min}px + var(--names));--r:${height}px;--unit:${pct(unit)}">${head}<div class="plRows">${body}${connectors}</div>${footer}</div></div>`;
   }
   function arrows(linked,positions,max,height,n,suffix){
     const path=new Set(),x=t=>Math.round(10000*t/max)/10;
@@ -262,8 +280,10 @@ function createPlanningUI({$,root,e,btn,run,getLog,role,select,tbl,empty,time,sp
     const steps=[...Planning.chain(t,model.runs)].sort((a,b)=>(a.r.a??Infinity)-(b.r.a??Infinity));
     const route=steps.map(k=>`<button data-op="pl-locate" class="${k===t?'plStep':''}" title="${e(k.w.id)}　${e(k.w.spec.name)}　${span(k.r.a,k.r.b)}" data-id="${e(k.w.id)}">${e(k.w.spec.name)}</button>`).join('');
     return `<aside class="card plSide swSummary">
-      <div class="plCustomer"><div class="swBetween"><b>${e(printed(t))}</b>${margin(o)}</div>
-      <strong>${e(o.customer||o.ticket)}</strong><div>納期 ${time(o.due)}　納入見込 ${time(o.eta)}</div></div>
+      <div class="plCustomer"><div class="swBetween"><b>製番 ${e(w.ticket)}</b>${margin(o)}</div>
+      ${w.order&&w.order!==w.ticket?'<div>指示番号 '+e(w.order)+'</div>':''}
+      ${o.customer&&o.customer!==w.ticket?'<strong>'+e(o.customer)+'</strong>':''}
+      <div class="guiDue"><span>顧客納期 <b>${time(o.due)}</b></span><span>納入見込 <b>${o.eta==null?'未定':time(o.eta)}</b></span></div></div>
       <div class="plDetails">${summary(w,r)}
       ${ui.wait?waitSummary(t):''}
       ${material.map(m=>`<div class="plWait">${jumpLot(m.lot)}　入荷予定 ${time(m.at)}</div>`).join('')}
@@ -291,7 +311,7 @@ function createPlanningUI({$,root,e,btn,run,getLog,role,select,tbl,empty,time,sp
   }
   function workTable(){
     if(!shown.length)return empty('表示する作業がありません。');
-    return tbl(['選択','作業','製番','工程','設備','担当','進捗','基準計画','実績・見込','完了差','作業期限','出力ロット'],shown.map(t=>{
+    return tbl(['選択','作業','製番','工程','設備','担当','進捗','基準計画','実績・見込','完了差（基準比）','作業期限','出力ロット'],shown.map(t=>{
       const {w,r}=t;
       return `<tr class="${t===current?'sel':''}"><td>${canPlan()&&Gantt.movable(get(),t)?`<button data-op="pl-mark" data-id="${e(w.id)}" aria-label="${e(w.id)} を選択" class="gtCheck" aria-pressed="${controls.marked(w.id)}">${controls.marked(w.id)?'✓':''}</button>`:'—'}</td><td>${workLink(w.id)} ${button('locate','表示',w.id,'swLink')}</td><td>${e(w.ticket)}</td><td>${e(w.spec.name)}</td><td>${e(get().lanes[r.lane])}</td><td>${e(Gantt.label(r)||'—')}</td><td>${tag(r.status)}</td><td>${w.baseline?span(...w.baseline):'—'}</td><td>${r.reason?e(r.reason):span(r.a,r.b)}</td><td>${delta(!w.baseline||r.b==null?null:r.b-w.baseline[1])}</td><td class="${r.b>w.due?'bad':''}">${time(w.due)}</td><td>${w.outputs.map(jumpLot).join(' ')}</td></tr>`;
     }).join(''));
@@ -434,7 +454,7 @@ function createPlanningUI({$,root,e,btn,run,getLog,role,select,tbl,empty,time,sp
     ${Object.entries(groups).map(([key,ts])=>ts.length?`<div><b>${titles[key]}</b>　${ts.map(t=>button('locate',t.w.id,t.w.id,'swLink')+(t.r.reason?' '+e(t.r.reason):'')).join('　')}</div>`:'').join('')}</details>`;
   }
   function charts(v){
-    const lower=ui.other===ui.mode?(ui.mode==='machine'?'person':'machine'):ui.other;
+    const lower=lowerMode();
     const workers=ui.mode==='person'||(ui.split&&lower==='person');
     const panes=ui.split?`<div id="gtPanes" style="--top:${ui.ratio}%">
       ${graph(v,ui.mode)}<div id="gtGrip" tabindex="0" role="separator" aria-label="上下の表示比率" aria-orientation="horizontal" aria-valuemin="25" aria-valuemax="75" aria-valuenow="${ui.ratio}">
@@ -459,7 +479,7 @@ function createPlanningUI({$,root,e,btn,run,getLog,role,select,tbl,empty,time,sp
     return counts(v)+`<div class="plStage" id="plWorkspace"><section class="card plChart">${toolbar()}${controls.tools()}
       ${filter||query?`<div class="plFiltered">${shown.length} / ${model.tasks.length} 作業を表示　負荷率は表示設備の全作業で計算 ${button('clear','絞り込み解除','','swLink')}</div>`:''}
       ${tab==='recovery'&&trial?.results.length?`<div class="plFiltered"><b>試算　${e(trial.results[choice].title)}</b>　${ui.mode==='load'?'負荷率は現行の値':'緑の細線が変更後の位置'}　${button('results','比較表へ','','swLink')}${button('discard','試算を閉じる','','swLink')}</div>`:''}
-      ${charts(v)}<div class="plKey">${legend}${v.workforce?'　紫 取出し　橙 背景は残業枠　点線 同時監視':''}</div>${current?adjustment(v):''}</section>${current?detail(current):''}</div>`+pane(v);
+      ${finder.bar()}${charts(v)}<div class="plKey">空白をドラッグで移動　/ で作業を探す　${legend}${v.workforce?'　紫 取出し　橙 背景は残業枠　点線 同時監視':''}</div>${current?adjustment(v):''}</section>${current?detail(current):''}</div>`+pane(v);
   }
   function beforeRender(){
     explore.before();controls.before();
@@ -490,6 +510,7 @@ function createPlanningUI({$,root,e,btn,run,getLog,role,select,tbl,empty,time,sp
     }
     explore.after(reveal);
     pan=null;
+    finder.after();
     if(reveal){$('plPane')?.scrollIntoView({block:'start'});reveal=false;}
   }
   function locate(id){
@@ -500,6 +521,7 @@ function createPlanningUI({$,root,e,btn,run,getLog,role,select,tbl,empty,time,sp
     $('plScroll')?.scrollIntoView({block:'nearest'});
   }
   async function action(op,id,b){
+    if(op.startsWith('find-'))return finder.act(op.slice(5));
     switch(op){
       case 'undo':case 'redo':case 'menu':case 'mark':case 'shift':case 'multi':case 'clearMarks':
       case 'all':case 'priority':case 'pin':case 'orderMark':return controls.act(op,id,b);
@@ -536,7 +558,7 @@ function createPlanningUI({$,root,e,btn,run,getLog,role,select,tbl,empty,time,sp
       case 'filter':controls.reset();filter=id===filter?'':id;tab=['unknown','late'].includes(filter)?'orders':'list';break;
       case 'clear':query=filter='';break;
       case 'pane':tab=id;if(id==='waits')ui.wait=true;if(id==='recovery'&&!trial)return solve();break;
-      case 'locate':return locate(id);
+      case 'locate':return finder.locate(id);
       case 'heat':{
         const [lane,a,b]=id.split(',');
         const t=model.tasks.find(t=>(lane===''||t.r.lane===+lane)&&t.r.a!=null&&Planning.overlap(t.r.a,t.r.b,+a,+b));
@@ -567,5 +589,8 @@ function createPlanningUI({$,root,e,btn,run,getLog,role,select,tbl,empty,time,sp
     chart.append(...node.querySelectorAll('.plChart > :not(.plTools)'));
     $('plPane').replaceWith(node.querySelector('#plPane'));afterRender();
   }
-  return {view,action,change,search,reset,beforeRender,afterRender,focus:controls.focus};
+  function issueContext(){
+    return {matched:new Set(shown.map(t=>t.w.id)),trial:!!trial?.results.length};
+  }
+  return {view,action,change,search,reset,beforeRender,afterRender,issueContext,focus:controls.focus};
 }

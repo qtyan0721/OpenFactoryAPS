@@ -13,18 +13,18 @@ pub(super) struct Item {
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq, Clone)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Machine {
-    code: String,
+    pub(super) code: String,
     pub(super) name: String,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize, Clone)]
 #[serde(deny_unknown_fields)]
 struct Part {
     item: String,
     qty: u64,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize, Clone)]
 #[serde(deny_unknown_fields)]
 struct Recipe {
     wire: Option<WireMode>,
@@ -82,7 +82,7 @@ struct IssuedCondition {
     requirement: Option<capacity::Requirement>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize, Clone)]
 #[serde(deny_unknown_fields)]
 struct Receipt {
     lot: String,
@@ -103,9 +103,11 @@ pub(super) struct Order {
     pub(super) lots: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     lock_conditions: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) context: Option<control::Context>,
 }
 
-#[derive(Debug, Deserialize, Default)]
+#[derive(Debug, Deserialize, Serialize, Default, Clone)]
 #[serde(default, deny_unknown_fields)]
 pub(super) struct Batch {
     items: Vec<Item>,
@@ -114,6 +116,19 @@ pub(super) struct Batch {
     routes: Vec<Route>,
     receipts: Vec<Receipt>,
     orders: Vec<Order>,
+}
+impl Batch {
+    // An inbound placeholder also has a lot ID and quantity, but is never
+    // proof of receipt. Only orders may point at it in a batch.
+    pub(super) fn check_receipt_lots(&self) -> Result<()> {
+        if let Some(r) = self.receipts.iter().find(|r| r.lot.starts_with('@')) {
+            return Err(format!(
+                "材料 {}　入荷予定は「入荷管理」で受け入れてください。通常の受入には実ロット番号を指定してください",
+                r.lot
+            ));
+        }
+        Ok(())
+    }
 }
 #[derive(Serialize, Clone)]
 pub(super) struct Catalog {
@@ -147,7 +162,7 @@ impl Default for Catalog {
 #[derive(Default, Serialize)]
 pub(super) struct Changes {
     pub(super) added: Vec<String>,
-    skipped: Vec<String>,
+    pub(super) skipped: Vec<String>,
     jobs: Vec<String>,
 }
 impl Changes {
@@ -425,7 +440,7 @@ impl State {
         }
         Ok(Definition { route, bom, inputs })
     }
-    fn register_route(&mut self, r: Route) -> Result<bool> {
+    pub(super) fn register_route(&mut self, r: Route) -> Result<bool> {
         let definition = self.compile_route(r)?;
         let route = &definition.route;
         let versions = self.catalog.routes.entry(route.code.clone()).or_default();
@@ -478,6 +493,7 @@ impl State {
             o.not_before < o.due && o.due <= MAX_MINUTE,
             "開始下限と期限の順序または範囲が不正です",
         )?;
+        self.check_route_context(&o.route, o.revision, o.context.as_ref())?;
         let d = self
             .catalog
             .routes
@@ -541,6 +557,7 @@ impl State {
                     ticket: o.ticket.clone(),
                     code: s.code.clone(),
                     revision: s.revision,
+                    context: o.context.clone(),
                     inputs,
                     due: o.due,
                     not_before: Some(o.not_before),
@@ -558,7 +575,14 @@ impl State {
                 changes.jobs.push(work_id);
             }
         }
-        self.mrp.firm(&o.id, &o.route, o.revision, o.sets, o.due)?;
+        self.mrp.firm(
+            &o.id,
+            &o.route,
+            o.revision,
+            o.sets,
+            o.due,
+            o.context.as_ref(),
+        )?;
         let issued = d
             .route
             .steps
@@ -584,6 +608,13 @@ impl State {
         Ok(true)
     }
 
+    pub(super) fn import_masters(&mut self, b: Batch) -> Result<Changes> {
+        check(
+            b.receipts.is_empty() && b.orders.is_empty(),
+            "改訂にはマスタだけを指定してください。受入・製造指示は別に登録します",
+        )?;
+        self.import(b)
+    }
     pub(super) fn import(&mut self, b: Batch) -> Result<Changes> {
         let mut changes = Changes::default();
         let mut seen = BTreeSet::new();
@@ -614,7 +645,13 @@ impl State {
         apply_rows!(
             b.routes,
             |r: &Route| format!("経路 {} v{}", r.code, r.revision),
-            |v| self.register_route(v)
+            |v: Route| {
+                check(
+                    !self.control.builds.contains_key(&v.code),
+                    "製造BOMの経路は製造BOMから改訂してください",
+                )?;
+                self.register_route(v)
+            }
         );
         apply_rows!(b.receipts, |r: &Receipt| format!("材料 {}", r.lot), |v| {
             self.receive_part(v)

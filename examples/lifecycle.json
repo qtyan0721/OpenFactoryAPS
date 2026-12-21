@@ -1,0 +1,495 @@
+{
+  "schema": "aps.workshop.v1",
+  "seed": "blank",
+  "method": "base",
+  "events": [
+    {
+      "type": "master_draft",
+      "id": "R001",
+      "reason": "標準ハーネスの試作",
+      "package": {
+        "catalog": {
+          "masters": [
+            {
+              "code": "FIT",
+              "revision": 1,
+              "name": "端末圧着",
+              "kind": "assemble",
+              "machine": "MC06",
+              "minutes": 9,
+              "inputs": [
+                {
+                  "item": "WIRE",
+                  "qty": 1
+                },
+                {
+                  "item": "TERM",
+                  "qty": 2
+                }
+              ],
+              "outputs": [
+                {
+                  "item": "SUB",
+                  "qty": 1
+                }
+              ]
+            },
+            {
+              "code": "FIX",
+              "revision": 1,
+              "name": "クリップ固定",
+              "kind": "assemble",
+              "machine": "MC07",
+              "minutes": 10,
+              "inputs": [
+                {
+                  "item": "SUB",
+                  "qty": 1
+                },
+                {
+                  "item": "CLIP",
+                  "qty": 1
+                }
+              ],
+              "outputs": [
+                {
+                  "item": "MOD",
+                  "qty": 1
+                }
+              ]
+            },
+            {
+              "code": "PACK",
+              "revision": 1,
+              "name": "最終組立",
+              "kind": "assemble",
+              "machine": "MC08",
+              "minutes": 11,
+              "inputs": [
+                {
+                  "item": "MOD",
+                  "qty": 1
+                },
+                {
+                  "item": "TERM",
+                  "qty": 1
+                },
+                {
+                  "item": "CASE",
+                  "qty": 1
+                }
+              ],
+              "outputs": [
+                {
+                  "item": "FIN",
+                  "qty": 1
+                }
+              ]
+            }
+          ],
+          "items": [
+            {
+              "code": "WIRE",
+              "name": "切断済み線材",
+              "unit": "本"
+            },
+            {
+              "code": "TERM",
+              "name": "圧着端子",
+              "unit": "個"
+            },
+            {
+              "code": "SEAL",
+              "name": "防水栓",
+              "unit": "個"
+            },
+            {
+              "code": "CLIP",
+              "name": "固定クリップ",
+              "unit": "個"
+            },
+            {
+              "code": "CASE",
+              "name": "ケース",
+              "unit": "個"
+            },
+            {
+              "code": "SUB",
+              "name": "端末線",
+              "unit": "組"
+            },
+            {
+              "code": "MOD",
+              "name": "配線モジュール",
+              "unit": "組"
+            },
+            {
+              "code": "FIN",
+              "name": "完成ハーネス",
+              "unit": "組"
+            }
+          ]
+        },
+        "workers": [
+          {
+            "id": "A",
+            "skills": [
+              "CRIMP1"
+            ]
+          }
+        ],
+        "processes": [
+          {
+            "code": "FIT",
+            "revision": 1,
+            "skill": "CRIMP1",
+            "alternatives": []
+          }
+        ],
+        "designs": [
+          {
+            "item": "SUB",
+            "revision": 1,
+            "qty": 1,
+            "parts": [
+              {
+                "item": "WIRE",
+                "qty": 1
+              },
+              {
+                "item": "TERM",
+                "qty": 2
+              }
+            ]
+          },
+          {
+            "item": "MOD",
+            "revision": 1,
+            "qty": 1,
+            "parts": [
+              {
+                "item": "SUB",
+                "qty": 1,
+                "child": 1
+              },
+              {
+                "item": "CLIP",
+                "qty": 1
+              }
+            ]
+          },
+          {
+            "item": "FIN",
+            "revision": 1,
+            "qty": 1,
+            "parts": [
+              {
+                "item": "MOD",
+                "qty": 1,
+                "child": 1
+              },
+              {
+                "item": "TERM",
+                "qty": 1
+              },
+              {
+                "item": "CASE",
+                "qty": 1
+              }
+            ]
+          }
+        ],
+        "builds": [
+          {
+            "code": "BSUB",
+            "revision": 1,
+            "name": "端末線・標準",
+            "product": "SUB",
+            "design": 1,
+            "process": "FIT",
+            "process_revision": 1,
+            "children": []
+          },
+          {
+            "code": "BMOD",
+            "revision": 1,
+            "name": "配線モジュール・標準",
+            "product": "MOD",
+            "design": 1,
+            "process": "FIX",
+            "process_revision": 1,
+            "children": [
+              {
+                "input": 1,
+                "code": "BSUB",
+                "revision": 1
+              }
+            ]
+          },
+          {
+            "code": "HAR",
+            "revision": 1,
+            "name": "完成ハーネス・標準",
+            "product": "FIN",
+            "design": 1,
+            "process": "PACK",
+            "process_revision": 1,
+            "children": [
+              {
+                "input": 1,
+                "code": "BMOD",
+                "revision": 1
+              }
+            ]
+          }
+        ],
+        "windows": [
+          {
+            "id": "HAR1",
+            "kind": "route",
+            "code": "HAR",
+            "revision": 1,
+            "product": "FIN",
+            "site": "JP1",
+            "to": "2026-12-31",
+            "from": "2026-01-01"
+          },
+          {
+            "id": "FIT1",
+            "kind": "process",
+            "code": "FIT",
+            "revision": 1,
+            "product": "FIN",
+            "site": "JP1",
+            "to": "2026-12-31",
+            "from": "2026-01-01"
+          }
+        ]
+      }
+    },
+    {
+      "type": "master_submit",
+      "id": "R001"
+    },
+    {
+      "type": "master_review",
+      "id": "R001",
+      "approve": true,
+      "reason": "試作検査済み"
+    },
+    {
+      "type": "import",
+      "batch": {
+        "receipts": [
+          {
+            "lot": "WIRE01",
+            "item": "WIRE",
+            "qty": 50
+          },
+          {
+            "lot": "TERM01",
+            "item": "TERM",
+            "qty": 35
+          },
+          {
+            "lot": "SEAL01",
+            "item": "SEAL",
+            "qty": 8
+          },
+          {
+            "lot": "CLIP01",
+            "item": "CLIP",
+            "qty": 50
+          },
+          {
+            "lot": "CASE01",
+            "item": "CASE",
+            "qty": 50
+          }
+        ]
+      }
+    },
+    {
+      "type": "master_draft",
+      "id": "R002",
+      "reason": "防水仕様に変更し、端子と防水栓を追加",
+      "package": {
+        "catalog": {
+          "masters": [
+            {
+              "code": "FIT",
+              "revision": 2,
+              "name": "防水圧着",
+              "kind": "assemble",
+              "machine": "MC06",
+              "minutes": 10,
+              "inputs": [
+                {
+                  "item": "WIRE",
+                  "qty": 1
+                },
+                {
+                  "item": "TERM",
+                  "qty": 3
+                },
+                {
+                  "item": "SEAL",
+                  "qty": 1
+                }
+              ],
+              "outputs": [
+                {
+                  "item": "SUB",
+                  "qty": 1
+                }
+              ]
+            }
+          ]
+        },
+        "workers": [
+          {
+            "id": "B",
+            "skills": [
+              "CRIMP2"
+            ]
+          }
+        ],
+        "processes": [
+          {
+            "code": "FIT",
+            "revision": 2,
+            "skill": "CRIMP2",
+            "alternatives": []
+          }
+        ],
+        "designs": [
+          {
+            "item": "SUB",
+            "revision": 2,
+            "qty": 1,
+            "parts": [
+              {
+                "item": "WIRE",
+                "qty": 1
+              },
+              {
+                "item": "TERM",
+                "qty": 3
+              },
+              {
+                "item": "SEAL",
+                "qty": 1
+              }
+            ]
+          },
+          {
+            "item": "MOD",
+            "revision": 2,
+            "qty": 1,
+            "parts": [
+              {
+                "item": "SUB",
+                "qty": 1,
+                "child": 2
+              },
+              {
+                "item": "CLIP",
+                "qty": 1
+              }
+            ]
+          },
+          {
+            "item": "FIN",
+            "revision": 2,
+            "qty": 1,
+            "parts": [
+              {
+                "item": "MOD",
+                "qty": 1,
+                "child": 2
+              },
+              {
+                "item": "TERM",
+                "qty": 1
+              },
+              {
+                "item": "CASE",
+                "qty": 1
+              }
+            ]
+          }
+        ],
+        "builds": [
+          {
+            "code": "BSUB",
+            "revision": 2,
+            "name": "端末線・防水",
+            "product": "SUB",
+            "design": 2,
+            "process": "FIT",
+            "process_revision": 2,
+            "children": []
+          },
+          {
+            "code": "BMOD",
+            "revision": 2,
+            "name": "配線モジュール・防水",
+            "product": "MOD",
+            "design": 2,
+            "process": "FIX",
+            "process_revision": 1,
+            "children": [
+              {
+                "input": 1,
+                "code": "BSUB",
+                "revision": 2
+              }
+            ]
+          },
+          {
+            "code": "HAR",
+            "revision": 2,
+            "name": "完成ハーネス・防水",
+            "product": "FIN",
+            "design": 2,
+            "process": "PACK",
+            "process_revision": 1,
+            "children": [
+              {
+                "input": 1,
+                "code": "BMOD",
+                "revision": 2
+              }
+            ]
+          }
+        ],
+        "windows": [
+          {
+            "id": "HAR2",
+            "kind": "route",
+            "code": "HAR",
+            "revision": 2,
+            "product": "FIN",
+            "site": "JP1",
+            "to": "2099-12-31",
+            "from": "2027-01-01"
+          },
+          {
+            "id": "FIT2",
+            "kind": "process",
+            "code": "FIT",
+            "revision": 2,
+            "product": "FIN",
+            "site": "JP1",
+            "to": "2099-12-31",
+            "from": "2027-01-01"
+          }
+        ]
+      }
+    },
+    {
+      "type": "master_submit",
+      "id": "R002"
+    }
+  ]
+}
