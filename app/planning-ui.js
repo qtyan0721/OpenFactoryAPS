@@ -49,7 +49,7 @@ function createPlanningUI({$,root,e,btn,run,getLog,role,select,tbl,empty,time,sp
     restore:s=>{
       query=s.query;filter=s.filter;
       if(s.selection){
-        controls.restore(s.selection);tab=s.tab;settings=s.settings;staffDay=s.staffDay;
+        controls.restore(s.selection);tab=s.tab==='recovery'&&!trial?'list':s.tab;settings=s.settings;staffDay=s.staffDay;
       }else controls.reset();
     },
     zoomFor:minutes=>{
@@ -82,7 +82,7 @@ function createPlanningUI({$,root,e,btn,run,getLog,role,select,tbl,empty,time,sp
      <div class="plSeg">${Object.entries(modes).map(([k,l])=>toggle('mode',l,k,ui.mode===k)).join('')}</div>
      <div class="gfTools"><button type="button" id="gfOpen" data-op="pl-find-open" title="絞り込まず作業へ移動（/）" aria-haspopup="dialog" aria-keyshortcuts="/">
        <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M12.5 12.5L18 18"/></svg>作業を探す</button>
-       <input id="plSearch" type="search" aria-label="製番・設備・得意先・ロットで絞り込み" placeholder="絞り込み　製番・設備…" value="${e(query)}"></div>
+       <input id="plSearch" type="search" aria-label="製番・設備・得意先・ロットで絞り込み" placeholder="絞り込み" title="製番・設備・担当者などで絞り込み" value="${e(query)}"></div>
      ${ui.mode==='load'?'<span class="plMuted">全作業の設備占有率</span>':select('plColor','色',Object.entries(colors),ui.color)+
        toggle('switch','基準','baseline',ui.baseline)+toggle('switch','工程線','links',ui.links)}
      ${toggle('settings',settings?'表示 ▴':'表示 ▾','',settings)}

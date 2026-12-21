@@ -14,6 +14,7 @@
   color:#173f5c;background:#edf7fc;font-size:var(--gui-text,14px);scroll-margin-top:8px;
 }
 #gfTrail .gfCaption {flex:1 1 225px;line-height:1.55;overflow-wrap:anywhere}
+#gfTrail .gfCaption div > span {display:inline-block;max-width:100%}
 #gfTrail small {display:block;font-weight:600;color:#3d5b70;font-size:var(--gui-note,12px)}
 #gfTrail .gfSteps {display:flex;flex-wrap:wrap;gap:5px}
 #workshop .plStage #gfBack {background:#154967;color:#fff;border-color:#154967}

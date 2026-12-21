@@ -130,6 +130,7 @@ def check(page, width):
     page.keyboard.press("Shift+F3")
     ready()
     assert "1 / " in page.inner_text("#gfTrail")
+    unload()
     search("P02 09:10 取出し")
     page.locator(".gfPick").first.click()
     unload()
@@ -162,6 +163,7 @@ def check(page, width):
     assert not page.locator(".gfTarget,#gfTrail").count()
 
     if width >= 1000:
+        click("zoom", "fit")
         for _ in range(4):
             click("zoom", "in")
         page.eval_on_selector("#plScroll", "e=>{e.scrollIntoView({block:'center'});e.scrollTo(500,0)}")

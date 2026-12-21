@@ -17,6 +17,7 @@ const GanttFind=(()=>{
   }
   function matches(rows,query){
     const words=normalize(query).split(/\s+/).filter(Boolean);
+    const times=words.filter(w=>/^\d{1,2}:\d{2}$/.test(w));
     const found=[];
     for(const row of rows){
       let rank=0;
@@ -30,7 +31,9 @@ const GanttFind=(()=>{
       // every phase to every person who took part in the operation.
       let duty=-1;
       if(rest.length){
-        duty=row.duties.findIndex(d=>rest.every(word=>d.text.includes(word)));
+        // An endpoint may also be the beginning or end of the whole job.
+        // In a worker/phase search it must belong to that same duty.
+        duty=row.duties.findIndex(d=>rest.every(word=>d.text.includes(word))&&times.every(w=>d.text.includes(w)));
         if(duty<0)continue;
       }
       found.push({row,duty,rank});
@@ -95,7 +98,11 @@ const GanttFind=(()=>{
       list.querySelector('.gfActive .gfPick')?.scrollIntoView({block:'nearest'});
     }
     const choice=new Promise(resolve=>{
-      const pick=(i,duty)=>{if(results[i])resolve({query:input.value,results,i,duty});};
+      const pick=(i,duty)=>{
+        if(!results[i])return;
+        results[i].duty=duty;
+        resolve({query:input.value,results,i,duty});
+      };
       dlg.addEventListener('cancel',()=>resolve(null));
       dlg.addEventListener('close',()=>resolve(null));
       dlg.addEventListener('click',ev=>{
@@ -214,10 +221,11 @@ const GanttFind=(()=>{
     function bar(){
       if(!trail)return '';
       const {t,d}=target(),n=trail.results.length,orig=trail.origin;
-      const details=d?e(d.title)+' '+e(d.worker)+'　'+span(d.a,d.b):t.r.a==null?'未割付　'+e(t.r.reason||''):span(t.r.a,t.r.b);
+      const details=d?'<span>'+e(d.title)+' '+e(d.worker)+'</span>　<span>'+span(d.a,d.b)+'</span>':
+        t.r.a==null?'未割付　'+e(t.r.reason||''):'<span>'+span(t.r.a,t.r.b)+'</span>';
       return `<div id="gfTrail" role="region" aria-label="検索した作業">
         <button type="button" id="gfBack" data-op="pl-find-back" title="移動前の選択・絞り込み・表示位置に戻す（Esc）">↶ 元の位置へ</button>
-        <div class="gfCaption" role="status"><small>${trail.i+1} / ${n} 件${orig.query||orig.filter?'　元の絞り込みに戻れます':''}</small>
+        <div class="gfCaption" role="status"><small>${trail.i+1} / ${n} 件　検索先${orig.query||orig.filter?'　元の絞り込みに戻れます':''}</small>
         <div><b>${e(t.w.id)}　${e(t.w.spec.name)}</b>　${details}</div></div>
         <div class="gfSteps">${n>1?button('prev','前へ','Shift + F3')+button('next','次へ','F3'):''}
         ${button('align','再表示','検索した作業の位置に移動')}${button('stay','検索終了','今の位置で検索を終了')}</div></div>`;
@@ -257,8 +265,15 @@ const GanttFind=(()=>{
         const {t,d}=target();
         center($('plScroll'),t,d);center($('plSecond'),t,d);
         const section=$('gfTrail'),box=$('gtPanes')||$('plScroll');
-        if(section&&(section.getBoundingClientRect().top<0||box?.getBoundingClientRect().bottom>innerHeight))
-          section.scrollIntoView({block:'start'});
+        if(section){
+          const chart=section.closest('.plChart'),top=chart.getBoundingClientRect().top;
+          const bottom=box?.getBoundingClientRect().bottom??section.getBoundingClientRect().bottom;
+          // Keep the toolbar and the detail heading in view when both fit.
+          if(top<0||bottom>innerHeight){
+            const anchor=bottom-top+16<=innerHeight?chart:section;
+            window.scrollBy(0,anchor.getBoundingClientRect().top-8);
+          }
+        }
         focus('gfBack');
       }
     }

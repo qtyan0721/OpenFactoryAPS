@@ -47,3 +47,12 @@ test('同じ作業の複数区間を1件と数え、炉の同時処理では作�
   const entries=index(tasks,{lanes:['成長炉']},roles);
   assert.deepEqual(matches(entries,'run-45').map(x=>[x.row.id,x.row.duties.length]),[['A',2],['B',2]]);
 });
+
+test('作業全体の終了時刻を別の担当者の終了時刻と混同しない',()=>{
+  const time=m=>new Map([[0,'08:00'],[10,'08:10'],[70,'09:10'],[75,'09:15']]).get(m);
+  const entries=index([task('E1')],{lanes:['成長炉']},{...roles,time});
+  assert.equal(matches(entries,'P01 09:15').length,0);
+  assert.equal(matches(entries,'取出し 08:00').length,0);
+  assert.equal(matches(entries,'P02 09:15')[0].duty,1);
+  assert.equal(matches(entries,'E1 09:15')[0].duty,-1);
+});
