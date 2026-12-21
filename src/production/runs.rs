@@ -417,3 +417,14 @@ impl State {
         Ok(())
     }
 }
+
+impl Run {
+    pub(super) fn completion_sample(&self) -> Value {
+        let results: Vec<_> = self
+            .slots
+            .iter()
+            .map(|s| json!({"wafer":s.wafer,"grade":"scrap"}))
+            .collect();
+        json!({"type":"finish_run","id":self.id,"at":MAX_MINUTE,"results":results})
+    }
+}

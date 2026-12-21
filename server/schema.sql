@@ -44,3 +44,13 @@ CREATE TABLE IF NOT EXISTS aps_event (
     PRIMARY KEY (workshop, revision),
     UNIQUE (workshop, request_id)
 );
+
+-- Bind new baseline decisions to the calculation that actually accepted them.
+-- Existing event payloads, including idempotent request comparisons, stay intact.
+CREATE TABLE IF NOT EXISTS aps_issue_calculation (
+    workshop text NOT NULL,
+    revision bigint NOT NULL,
+    calculation jsonb NOT NULL,
+    PRIMARY KEY (workshop, revision),
+    FOREIGN KEY (workshop, revision) REFERENCES aps_event(workshop, revision)
+);

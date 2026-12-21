@@ -8,6 +8,7 @@ mod control;
 mod cutting;
 mod mrp;
 mod plan_history;
+pub(crate) mod retention;
 mod runs;
 mod structures;
 mod tracking;
@@ -19,6 +20,8 @@ use tracking::{Tracking, UnitOrder, UnitRule};
 use wire::{WireMode, WireOrder};
 
 const MAX_MINUTE: u64 = 31 * 1440;
+const SEARCH_SEED: u32 = 42;
+const SEARCH_BUDGET: usize = 600;
 pub const LANES: [&str; 8] = [
     "集合機 01",
     "分割機 01",
@@ -36,6 +39,11 @@ pub struct Workshop {
     schema: String,
     seed: String,
     events: Vec<Command>,
+    // Derived exclusively from the original JSON at the CLI/Wasm boundary.
+    #[serde(skip)]
+    replay_bytes: Option<usize>,
+    #[serde(skip)]
+    finishes_only: bool,
     // Already accepted journal prefix. Only the server decides this for shared data.
     // Its historical decisions must remain readable after stricter roster validation.
     #[serde(default)]
@@ -536,7 +544,7 @@ impl State {
             "製番・作業IDに英大文字、数字、ハイフン等を指定し、作業IDの再使用を避けてください",
         )?;
         check(
-            self.work.len() < 160
+            self.work.len() < retention::WORK
                 && due > 0
                 && due <= MAX_MINUTE
                 && not_before.unwrap_or(0) <= MAX_MINUTE,
@@ -1275,8 +1283,8 @@ impl State {
             let request = Request {
                 schema: "aps.demo.v1".to_owned(),
                 mode: method.into(),
-                seed: 42,
-                budget: 600,
+                seed: SEARCH_SEED,
+                budget: SEARCH_BUDGET,
                 protect_lateness: !self.staffed(),
                 manual: None,
                 model: Model {
@@ -1334,7 +1342,7 @@ impl State {
 pub fn replay(input: Workshop) -> Result<Value> {
     check(
         input.schema == "aps.workshop.v1"
-            && input.events.len() <= 1000
+            && input.events.len() <= retention::EVENTS
             && input.recorded <= input.events.len(),
         "製造記録の形式または件数が不正です",
     )?;
@@ -1468,9 +1476,19 @@ pub fn replay(input: Workshop) -> Result<Value> {
                 return Err(format!("変更 {}　着手中の作業 {job} の担当者 {worker} を再登録するか、完了実績を登録してください", seq + 1));
             }
         }
+        let launch = match &event {
+            Command::Start { id, .. } if new => Some((id.clone(), false)),
+            Command::StartRun { id, .. } if new => Some((id.clone(), true)),
+            _ => None,
+        };
         history
             .apply(&mut state, seq + 1, event)
             .map_err(|e| format!("変更 {}　{e}", seq + 1))?;
+        if let Some((id, run)) = launch {
+            state
+                .check_launch(&id, run)
+                .map_err(|e| format!("変更 {}　{e}", seq + 1))?;
+        }
         if let Some(before) = before {
             if let Some((job, worker)) = state.missing_workers().difference(&before).next() {
                 return Err(format!("変更 {}　着手中の作業 {job} の担当者 {worker} は削除できません。完了後に変更してください", seq + 1));
@@ -1525,9 +1543,12 @@ pub fn replay(input: Workshop) -> Result<Value> {
         .map(Rules::calendars)
         .unwrap_or_default();
     let plan_history = history.summary();
+    let protect = version > input.recorded && !input.finishes_only;
+    let capacity = state.history_capacity(&schedule, version, input.replay_bytes, protect)?;
+    let calculation = retention::calculation(&state, &input.method);
     let workforce = state.staff_report(&schedule);
     let lanes: Vec<_> = state.catalog.machines.iter().map(|s| &s.name).collect();
     Ok(
-        json!({"schema":"aps.workshop.v1","workforce":workforce,"cutting":cutting,"mrp":mrp,"delivery":delivery,"seed":input.seed,"revision":version,"state":state,"schedule":schedule,"lanes":lanes,"route_lanes":route_lanes,"plan_history":plan_history,"worker_closed":worker_closed,"closed":closed,"valid_forecasts":valid_forecasts,"missing_workers":missing_workers,"changes":changes,"method":input.method}),
+        json!({"schema":"aps.workshop.v1","capacity":capacity,"calculation":calculation,"workforce":workforce,"cutting":cutting,"mrp":mrp,"delivery":delivery,"seed":input.seed,"revision":version,"state":state,"schedule":schedule,"lanes":lanes,"route_lanes":route_lanes,"plan_history":plan_history,"worker_closed":worker_closed,"closed":closed,"valid_forecasts":valid_forecasts,"missing_workers":missing_workers,"changes":changes,"method":input.method}),
     )
 }

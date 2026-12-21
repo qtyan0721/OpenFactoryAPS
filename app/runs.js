@@ -157,7 +157,7 @@ function createRunsUI({$,e,btn,input,select,tbl,empty,time,span,delta,timeInput,
     }
     const waiting=run.slots.filter(s=>!state().lots[byId(s.work).inputs[0]].counts);
     return `<div class="swDivider swBetween"><div class="swLine">${timeInput('frAt','実績開始',r.a??state().clock)}
-       ${button('start','ランの着手を登録','','primary',!canAct()||waiting.length>0||r.status==='blocked')}</div>
+       ${button('start','ランの着手を登録','','primary',!canAct()||waiting.length>0||r.status==='blocked'||get().capacity?.free_events<2)}</div>
        ${button('unload','編成を解除','','swDanger',!canPlan()||r.locked)}</div>
        <p>${r.reason?e(r.reason):waiting.length?'前工程の完了待ち　'+waiting.map(s=>s.work).join('、'):'着手すると全枚の材料を消費します。着手後は編成を変更できません。'}</p>`;
   }

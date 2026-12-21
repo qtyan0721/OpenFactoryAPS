@@ -469,3 +469,17 @@
 .revBom select,#catWhere{max-width:min(69vw,430px)}
 .revBom #catBomSets{width:92px}
 .revBom .swLine label{display:grid;gap:5px}
+
+/* Replay capacity. The meter includes work already reserved for completions. */
+.jhPanel{border-top:1px solid var(--line);margin-top:14px;padding-top:14px}
+.jhMeters{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,222px),1fr));gap:12px;margin-top:10px}
+.jhMeters>div{display:grid;gap:6px;background:#f3f8fa;border:1px solid #dae6eb;padding:12px 14px;border-radius:8px}
+.jhMeters strong,.jhMeters small{font-size:12px;color:#436076;line-height:1.5}
+.jhMeters b{font-size:17px;font-weight:650;font-variant-numeric:tabular-nums}
+.jhMeters progress{appearance:none;display:block;width:100%;height:7px;border:0;background:#dce6ea;border-radius:4px;overflow:hidden}
+.jhMeters progress::-webkit-progress-bar{background:#dce6ea}
+.jhMeters progress::-webkit-progress-value{background:#087763}
+.jhMeters .near{background:#fff7e7;border-color:#efdaaf;color:#884309}
+.jhMeters .near progress::-webkit-progress-value{background:#c06b08}
+#jhFiles:not(:empty){padding:14px 0 2px}
+#jhWarning{line-height:1.6}
