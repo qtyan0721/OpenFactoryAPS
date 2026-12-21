@@ -342,6 +342,33 @@ async function exercise(){
   check(workRow('NEW-1-A').includes('H102')&&workRow('NEW-1-A').includes('FIT 第2版'),'new process revision');
   $('#guiIssue button[value=cancel]').click();await settle();
   check(!localStorage.getItem(WorkshopJournal.key('revisions')),'revision preview is read-only');
+  // First-time setup uses the ordinary draft and approval path. No data
+  // from edited fields may appear in the optional fictional consultation.
+  await fill('swSeed','blank');
+  const setupLog=()=>JSON.parse(localStorage.getItem(WorkshopJournal.key('blank'))||'[]');
+  await click('tab','setup');
+  await click('gs-example','assemble');
+  await fill('gsmachineName','架空の検査台Z');
+  check(!$('#gsPrompt').value.includes('架空の検査台Z')&&$('#gsPrompt').value.includes('PIN*2'),'fictional prompt only');
+  await click('gs-next');await click('gs-next');
+  await fill('gsminutes','721');
+  await click('gs-next');
+  check($('#gsError').textContent.includes('720')&&!setupLog().length,'correct the invalid duration');
+  await fill('gsminutes','9');
+  await click('gs-next');
+  await click('gs-check');
+  check($('#gsPreview .ecSummary b')?.textContent==='6'&&!setupLog().length,'preview covers six master entries without writing');
+  check(document.documentElement.scrollWidth<=innerWidth,'wizard must fit');
+  await fill('gsreason','初期導入テスト');
+  check(!$('[data-op=gs-save]'),'invalidate stale setup preview');
+  await click('gs-check');
+  await click('gs-save');
+  check(setupLog().length===1&&setupLog()[0].command.type==='master_draft'&&$('[data-op=ec-submit]'),'draft only');
+  await click('ec-submit');
+  await fill('ecDecision','架空の内容を照合');
+  await click('ec-approve');
+  await click('tab','catalog');
+  check(setupLog().length===3&&$('#swContent').textContent.includes('架空の検査台Z'),'approval enables new equipment');
   // Dated change and two occurrences of a shared component in the packaged HTML.
   await fill('swSeed','lifecycle');
   await fill('ecDecision','検査済み');
