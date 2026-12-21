@@ -67,4 +67,4 @@ python3 scripts/check-furnace.py
 | Excel | 実際に割り当てた列番号でセル番地を計算する。列を移動した数量、日付や論理値、数式、補助列だけの行、空欄、勤務帯を確認する。エラー中は保存できない。 |
 | 相談文 | 固定の架空例だけで組み立てる。設備名を変更してもその値が含まれないこと、外部通信なしで全段階を操作できることを確認する。 |
 
-ビルド後に `node --test tests/setup-guide.test.js tests/engineering.test.js tests/excel-*.test.js tests/masters.test.js` と `python3 scripts/check-setup-guide.py` を実行する。画面試験には Playwright、Chromium、openpyxl を使用する。Windows の Chrome・Edge の試験には組立の入力、試算、下書きから承認までを含めた。Windows 11 実機の日本語IME、工場LAN上の同時承認、実際の社内シートの検証は別途行う。
+ビルド後に `node --test tests/setup-guide.test.js tests/engineering.test.js tests/excel-*.test.js tests/masters.test.js` と `python3 scripts/check-setup-guide.py` を実行する。画面試験には Playwright、Chromium、openpyxl を使用する。設備勤務の実ファイルも確認するには、スクリプトにHTMLのパスと[勤務変更の例](gui-planning.md#勤務変更の影響を試す)の .xlsx のパスを順に渡す。MC06の変更で3製番の納入遅れが計755分となり、試算の段階で記録が増えないことを確認する。Windows の Chrome・Edge の試験には組立の入力、試算、下書きから承認までを含めた。Windows 11 実機の日本語IME、工場LAN上の同時承認、実際の社内シートの検証は別途行う。

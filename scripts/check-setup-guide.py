@@ -105,7 +105,7 @@ def check(p):
     print('PASS gathering, time ranges, validation, privacy, 4 widths, review and approval', flush=True)
 
     # Use a second existing dataset to exercise the two Excel paths.
-    p.select_option('#swSeed', 'dispatch')
+    p.select_option('#swSeed', 'delivery')
     click('tab', 'setup')
     click('gs-file')
     header = ['勤務帯', '設備コード']
@@ -114,7 +114,10 @@ def check(p):
     message = p.inner_text('#gsError')
     assert all(s in message for s in ('設備勤務', 'A2', '勤務帯', '0-240'))
     assert p.is_disabled('[data-op=gs-next]')
-    excel('#gsFile', sheet('設備勤務', header, ['0-180,240-540', 'MC06']))
+    # A later shift must show indirect delivery changes, even on orders
+    # that do not use this machine directly. Use an optional workbook on disk.
+    shift_book = sys.argv[2] if len(sys.argv) > 2 else sheet('設備勤務', header, ['420-1440', 'MC06'])
+    excel('#gsFile', shift_book)
     click('gs-next')
     p.fill('#gsid', 'TIMETEST')
     p.press('#gsid', 'Tab')
@@ -123,8 +126,17 @@ def check(p):
     assert p.input_value('#gsid') == 'TIMETEST' and p.input_value('#gsreason') == '稼働時間を比較'
     simulate()
     result = p.inner_text('#gsPreview')
-    assert '納入遅れ計' in result and '0〜180分' in result
-    print('PASS simulated calendar on real sample, preview', result[:220], flush=True)
+    assert all(t in result for t in ['420〜1440分', '製番別の納入見込　悪化 3件',
+                                     '日程・担当などの変化', '納入遅れ計', '755 分']), result
+    for name, before, after, minutes in [('H101', '10:00', '16:00', 300),
+                                          ('H102', '10:15', '16:05', 245),
+                                          ('H103', '10:50', '16:30', 210)]:
+        row = p.locator('#gsPreview .ecImpact tr').filter(has_text=name).first
+        cells = row.locator('td').all_inner_texts()
+        assert cells == [name, before, f'{after}（{minutes}分遅れ）　要確認'], cells
+    assert not log('delivery')
+    widths()
+    print('PASS MC06, three later deliveries, 755 minutes, no writes', flush=True)
     click('gs-back')
     excel('#gsFile', bad)
     assert p.is_disabled('[data-op=gs-next]') and not p.locator('[data-op=gs-save]').count()
@@ -139,7 +151,7 @@ def check(p):
     issue = p.inner_text('#catPreview')
     assert all(s in issue for s in ('A2', '数量', '半角整数'))
     assert not p.locator('[data-op=cat-commit]').count()
-    assert not log('dispatch')
+    assert not log('delivery')
     print('PASS regular import, master upload, sheet and original cell coordinates, no writes', flush=True)
 
     p.select_option('#swSeed', 'blank')
