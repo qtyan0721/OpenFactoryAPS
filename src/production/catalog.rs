@@ -502,7 +502,7 @@ impl State {
             .ok_or("指定の経路版がありません")?
             .clone();
         check(
-            d.route.steps.len() * o.sets + self.work.len() <= 160,
+            d.route.steps.len() * o.sets + self.work.len() <= retention::WORK,
             "展開後の作業件数が160件を超えます",
         )?;
         check(

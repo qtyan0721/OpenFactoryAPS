@@ -428,7 +428,7 @@ pub fn solve(r: &Request) -> Result<Solution> {
 pub fn execute(bytes: &[u8]) -> Result<serde_json::Value> {
     let value: serde_json::Value = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
     if value.get("schema").and_then(|s| s.as_str()) == Some("aps.workshop.v1") {
-        return production::replay(serde_json::from_value(value).map_err(|e| e.to_string())?);
+        return production::retention::execute(value);
     }
     let req: Request = serde_json::from_value(value).map_err(|e| e.to_string())?;
     serde_json::to_value(solve(&req)?).map_err(|e| e.to_string())

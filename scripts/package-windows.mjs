@@ -25,6 +25,7 @@ const files={
   'gui-benchmarks.md':'docs/gui-benchmarks.md',
   'gui-review.md':'docs/gui-review.md',
   'gui-roadmap.md':'docs/gui-roadmap.md',
+  'history-capacity.md':'docs/history-capacity.md',
   'journal-consistency.md':'docs/journal-consistency.md',
   'review-v025-foundation.md':'docs/review-v025-foundation.md',
   'examples/master-start.xlsx':'examples/master-start.xlsx',
@@ -97,7 +98,7 @@ for(const name of Object.keys(files).filter(k=>k.endsWith('.md'))){
     .replaceAll('](../CHANGELOG.md','](CHANGELOG.md').replaceAll('](windows.md','](README.md')
     .replace(/\]\((?:\.\.\/)?(AGENTS|CONTRIBUTING)\.md/g,'](https://github.com/qtyan0721/OpenFactoryAPS/blob/'+revision+'/$1.md'));
 }
-for(const name of ['README.md','CHANGELOG.md','roadmap.md','open-spec.md','master-lifecycle.md',
+for(const name of ['README.md','history-capacity.md','CHANGELOG.md','roadmap.md','open-spec.md','master-lifecycle.md',
     'gui-roadmap.md','gui-gantt-explore.md','gui-benchmarks.md','design-review-v0.25.3.md']){
   const doc=readFileSync(resolve(dir,name),'utf8');
   for(const [,target] of doc.matchAll(/\]\(([^)#\s]+)(?:#[^)]*)?\)/g)){
@@ -105,7 +106,7 @@ for(const name of ['README.md','CHANGELOG.md','roadmap.md','open-spec.md','maste
   }
 }
 const packaged=readFileSync(resolve(dir,'OpenFactoryAPS.html'),'utf8');
-assert.match(packaged,/OpenFactoryAPS <small>0[.]25[.]3<[/]small>/);
+assert.match(packaged,/OpenFactoryAPS <small>0[.]25[.]4<[/]small>/);
 assert(!packaged.includes('<script src=')&&!packaged.includes('<link rel="stylesheet"'));
 const draft=(id,name)=>[
   {type:'master_draft',id,reason:'試作',package:JSON.parse(readFileSync(resolve(dir,'examples/'+name+'.json'),'utf8'))},

@@ -128,6 +128,7 @@ async function save(command,msg,after=()=>{}){
   else{
     value=replayLog(journal.log,command);
     const record={actor:'端末',revision:value.revision,recorded_at:new Date().toISOString(),command};
+    if(command.type==='issue')record.calculation=value.calculation;
     persist([...journal.log,record]);
   }
   load(value);after();render();
@@ -135,8 +136,11 @@ async function save(command,msg,after=()=>{}){
 }
 const seeds={lifecycle:'改訂承認・多階層BOMサンプル',dispatch:'納期回復・8製番サンプル',staff:'人員配置・勤務帯サンプル',workforce:'人員最適化・交替勤務サンプル',revisions:'新旧製品の併産・BOM改訂サンプル',demo:'実績入りサンプル',ready:'着手前サンプル',line:'線材・組立サンプル',service:'組立・修理サンプル',cutting:'取り合わせサンプル',cutcost:'費用・複数切断機サンプル',mrp:'材料所要量サンプル',delivery:'入荷遅れ・納期サンプル',blank:'新規データ'};
 const datasetSelector=()=>`<select id="swSeed" aria-label="対象データ">${options(Object.entries(seeds),seed)}</select>`;
-const importField='<label class="swFile">記録を読込<input id="swImport" type="file" accept=".json" hidden></label>';
+const importField='<label class="swFile">記録を読込<input id="swImport" type="file" accept=".json" multiple hidden></label>';
+let parts=[];
 function recovery(reason){
+  parts=[];
+  $('jhWarning').hidden=true;
   page='board';
   $('swNav').innerHTML='';
   $('swTools').innerHTML=datasetSelector();
@@ -148,6 +152,10 @@ function recovery(reason){
   announce('記録を読み込めません。'+reason,true);
 }
 function top(){
+  parts=[];
+  const usage=WorkshopHistory.usage(data);
+  $('jhWarning').innerHTML=usage?.banner||'';
+  $('jhWarning').hidden=!usage?.banner;
   const last=token?'共有 '+e(data.actor)+' ・ '+roles[data.role]:journal.readOnly?'旧版の記録を読取専用で表示中　記録を保存してください':
     pendingLocal.has(seed)||journal.unavailable?'一時保存のみ':'この端末に保存';
   $('swNav').innerHTML=Object.entries(nav).map(([k,t])=>btn('tab',t,k,page===k?'picked':'')).join('')+
@@ -155,11 +163,14 @@ function top(){
   $('swTools').innerHTML=`${datasetSelector()}
     <span>${last}　更新 ${data.revision}${pendingLocal.size?'　未保存 '+[...pendingLocal.keys()].map(k=>e(seeds[k])).join('、'):''}</span>${btn('settings','保存・接続')}`;
   $('swSettings').innerHTML=`<div class="swLine">${btn('reload','最新版を取得')}${btn('export','記録を保存')}
+    ${usage?btn('split','分割保存の準備'):''}
     ${!token?importField:''}
     ${!token&&pendingLocal.has(seed)?btn('retry-save','端末保存を再試行'):''}
     ${shared?(token?btn('logout','共有版から切断'):input('swPassword','接続キー','','password','autocomplete="off"')+btn('login','共有版を開く','','primary')):''}
     ${!token?btn('reset','このデータを初期状態に戻す','','swDanger'):''}</div>
-    <p>${token?'操作は共有版に保存されます。競合時は最新版を取得してください。':'端末版はブラウザの保存領域を使います。定期的に記録を保存してください。'}</p>`;
+    <div id="jhFiles" aria-live="polite"></div>
+    <p>${token?'操作は共有版に保存されます。競合時は最新版を取得してください。':'端末版はブラウザの保存領域を使います。定期的に記録を保存してください。'}</p>
+    ${usage?.detail||''}`;
 }
 function render(){
   planningUI.beforeRender();top();
@@ -381,7 +392,7 @@ function actuals(w,r){
     const waiting=w.inputs.filter(key=>!state.lots[key].counts);
     form=`<h2>作業を開始</h2>
     ${waiting.length?'<p>'+ (waiting.some(k=>k.startsWith('@'))?'入荷・前工程待ち':'前工程の完了待ち')+'　'+waiting.map(jumpLot).join(' ')+'</p>':''}
-    <div class="swLine swBlock">${trackingUI.startFields(w)}</div><div class='swLine swBlock'>${timeInput('swAt','実績開始',r.a??state.clock)}${btn('start','着手を登録','','primary',!canAct()||!!waiting.length||r.status==='blocked')}</div>
+    <div class="swLine swBlock">${trackingUI.startFields(w)}</div><div class='swLine swBlock'>${timeInput('swAt','実績開始',r.a??state.clock)}${btn('start','着手を登録','','primary',!canAct()||!!waiting.length||r.status==='blocked'||data.capacity?.free_events<2)}</div>
     <p>${timeHelp}　着手時に材料を消費し、使用する工程版を固定します。
       ${state.rules?'開始下限、設備・担当・治工具と段取りを照合します。':'旧版互換のため開始下限は計画だけに使います。計画条件を保存すると着手時にも適用します。'}</p>
     <div class="swLine swBlock">${btn('revise','版・投入元・時刻を変更','','',!canPlan()||r.locked||!!state.tracking.wire_plans?.[w.id]||!!trackingUI.serial(w.id))}
@@ -438,6 +449,14 @@ function traceView(){
       <td class="${capacity(l)<0?'bad':''}">${fmt(Math.max(-capacity(l),0))}</td></tr>`).join(''))}</section>`;
 }
 const getLog=()=>token?data.journal:journal.log;
+function basisLabel(v){
+  if(v.command.type!=='issue')return '';
+  const c=v.calculation;
+  if(!c)return '<br><small>計算版の記録なし</small>';
+  const label={'labor-v1':'人員費用を含む評価','lateness-v1':'納期遅れ優先'}[c.evaluation];
+  return '<br><small>計算核 '+e(c.kernel)+' ／ '+e(engines[c.method]||c.method)+'<br>'+
+    e(label||c.evaluation)+'（'+e(c.evaluation)+'）</small>';
+}
 function logView(){
   const list=[...getLog()].reverse();
   const title=`<div class="swHeading"><div><h1>更新履歴</h1><p>初期データを読み込んだ後の更新を新しい順に表示します。登録日時はこの端末の時刻帯です。</p></div>${btn('export','記録を保存')}</div>`;
@@ -445,8 +464,8 @@ function logView(){
   return title+'<div class="card">'+tbl(['更新','登録日時','担当','操作','対象','内容'],list.map(v=>{
     const c=v.command;
     return `<tr><td>${e(v.revision)}</td><td>${e(new Date(v.recorded_at).toLocaleString('ja-JP'))}</td><td>${e(v.actor)}</td>
-      <td>${e(eventNames[c.type])}</td><td>${e(c.id??c.target??c.plan?.query?.id??(c.plan?.demands?c.plan.demands.length+" 件":null)??c.lot??c.order?.serial??c.order?.id??c.rule?.code??c.run?.id??c.spec?.code??(c.batch?Object.values(c.batch).reduce((n,rows)=>n+rows.length,0)+' 件':engines[c.method]))}</td>
-      <td><details><summary>登録内容</summary><pre>${e(JSON.stringify(c,null,2))}</pre></details></td></tr>`;
+      <td>${e(eventNames[c.type])}${basisLabel(v)}</td><td>${e(c.id??c.target??c.plan?.query?.id??(c.plan?.demands?c.plan.demands.length+" 件":null)??c.lot??c.order?.serial??c.order?.id??c.rule?.code??c.run?.id??c.spec?.code??(c.batch?Object.values(c.batch).reduce((n,rows)=>n+rows.length,0)+' 件':engines[c.method]))}</td>
+      <td><details><summary>登録内容</summary><pre>${e(JSON.stringify(v.calculation?{calculation:v.calculation,command:c}:c,null,2))}</pre></details></td></tr>`;
   }).join(''))+'</div>';
 }
 function openPage(p){
@@ -458,20 +477,46 @@ function openPage(p){
 function backup(){
   const damaged=!token&&journal.error;
   const raw=damaged?journal.raw:JSON.stringify({schema:'aps.workshop.backup.v1',seed,log:getLog()});
+  downloadRecord(raw,damaged?'-recovery.txt':'-r'+data.revision+'.json');
+}
+function downloadRecord(raw,suffix){
   const a=document.createElement('a');
   a.href=URL.createObjectURL(new Blob([raw],{type:'application/json'}));
-  a.download='OpenFactoryAPS-'+seed+(damaged?'-recovery.txt':'-r'+data.revision+'.json');a.click();
+  a.download='OpenFactoryAPS-'+seed+suffix;a.click();
   setTimeout(()=>URL.revokeObjectURL(a.href),5000);
 }
-function replaceLocal(log){
+async function prepareSplit(){
+  parts=await WorkshopHistory.split(data,getLog());
+  $('jhFiles').innerHTML='<strong>更新 '+data.revision+'　全 '+parts.length+' ファイル</strong>'+
+    '<p>下のボタンを順に押して、すべて同じフォルダーに保存してください。復元時は端末版の「記録を読込」で全ファイルを同時に選択します。履歴は削除されません。</p>'+
+    '<div class="swLine">'+parts.map((part,i)=>btn('download-part',(i+1)+' / '+parts.length+
+      (part.log.length?'　更新 '+part.log[0].revision+'〜'+part.log.at(-1).revision:'　初期状態'),i)).join('')+'</div>';
+}
+async function readBackup(files){
+  if(token)throw Error('共有版は上書きできません。');
+  if(!files.length)return;
+  if(files.length>10||files.reduce((sum,f)=>sum+f.size,0)>16*1024*1024)throw Error('記録は合計16 MiB、10ファイル以内で選択してください。');
+  const records=await Promise.all(files.map(async f=>JSON.parse(await f.text())));
+  const v=records[0];
+  if(v?.schema==='aps.workshop.backup.v1'){
+    if(records.length!==1||seed!==v.seed)throw Error('記録の形式または対象データが異なります。');
+    return replaceLocal(v.log);
+  }
+  const restored=await WorkshopHistory.restore(records,seed,WorkshopJournal.validate,
+    (log,m)=>replayLog(log,null,{method:m}));
+  return replaceLocal(restored.log,restored.value);
+}
+function replaceLocal(log,verified){
   if(token)throw Error('共有版は上書きできません。');
   WorkshopJournal.validate(log);
-  const value=replayLog(log);
-  if(!protectLocal()||!confirm('現在選択中の端末データを置き換えます。続行しますか？'))return;
+  const value=verified||replayLog(log);
+  const notice=(verified?'分割記録と再計算結果が一致しました。':'')+
+    seeds[seed]+'　更新 '+log.length+'（'+engines[value.method]+'）で現在選択中の端末データを置き換えます。続行しますか？';
+  if(!protectLocal()||!confirm(notice))return;
   if(!WorkshopJournal.store(journal,log))throw Error('端末に書き込めません。現在の記録を保持しています。保存容量を確認してください。');
   journal={seed,log,raw:JSON.stringify(log)};
   pendingLocal.delete(seed);
-  load(value);openPage('board');
+  method=value.method;load(value);openPage('board');
   announce('端末データを更新しました。');
 }
 function text(id){return $(id).value.trim();}
@@ -531,6 +576,13 @@ async function action(b,ev){
       }
       mode='edit';if(await reload())announce('最新版を取得しました。');return;
     case 'export':return backup();
+    case 'split':return prepareSplit();
+    case 'download-part':{
+      const part=parts[Number(id)];
+      if(!part||part.revision!==data.revision||part.seed!==seed)throw Error('分割保存を準備し直してください。');
+      downloadRecord(JSON.stringify(part),'-r'+part.revision+'-'+part.group.slice(0,10)+'-'+part.part+'of'+part.total+'.json');
+      return;
+    }
     case 'reset':return replaceLocal([]);
     case 'issue':
       await issueBaseline();
@@ -665,12 +717,8 @@ async function change(el){
       if(value)load(value);return openPage(seed==='lifecycle'&&el.id==='swSeed'?'engineering':['mrp','delivery'].includes(seed)&&el.id==='swSeed'?seed:['cutting','cutcost'].includes(seed)&&el.id==='swSeed'?'cutting':seed==='service'&&el.id==='swSeed'?'units':seed==='line'&&el.id==='swSeed'?'wires':'board');
     }
     case 'swImport':{
-      const file=el.files[0];el.value='';
-      if(!file)return;
-      if(file.size>16*1024*1024)throw Error('ファイルが大きすぎます。');
-      const v=JSON.parse(await file.text());
-      if(v?.schema!=='aps.workshop.backup.v1'||seed!==v.seed)throw Error('記録の形式または対象データが異なります。');
-      return replaceLocal(v.log);
+      const files=Array.from(el.files);el.value='';
+      return readBackup(files);
     }
   }
 }
@@ -749,9 +797,9 @@ root.addEventListener('change',ev=>{
   if(ev.target.id==='guiDensity')return PlanDisplay.resize(root,ev.target);
   if(ev.target.tagName==='SELECT'||['swInclude','swImport','catFile','ecFile'].includes(ev.target.id))run(()=>change(ev.target));
 });
-root.innerHTML=`<div class="swTop"><div class="brand">${document.querySelector('.brand svg').outerHTML} OpenFactoryAPS <small>0.25.3</small></div><div id="swTools"></div></div>
+root.innerHTML=`<div class="swTop"><div class="brand">${document.querySelector('.brand svg').outerHTML} OpenFactoryAPS <small>0.25.4</small></div><div id="swTools"></div></div>
   <nav id="swNav"></nav><datalist id="catNames"></datalist><div class="swMain"><section id="swSettings" class="card swPad" hidden></section>
-  <div id="swMessage" role="status" hidden></div><div id="swContent"></div></div>`;
+  <div id="jhWarning" class="swHold" role="status" hidden></div><div id="swMessage" role="status" hidden></div><div id="swContent"></div></div>`;
 $('legacy').hidden=true;root.hidden=false;$('returnShop').hidden=false;
 $('returnShop').onclick=()=>{root.hidden=false;$('legacy').hidden=true;window.scrollTo(0,0);};
 try{

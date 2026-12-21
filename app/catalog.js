@@ -188,6 +188,13 @@ function createCatalogUI({$,e,btn,input,select,tbl,empty,num,fmt,time,span,portN
     });
     return {code,revision:(catalog().routes[code]?.length||0)+1,name:text('catRouteName'),steps};
   }
+  function space(def,count){
+    const steps=def.route.steps.length,free=get().capacity?.free_work??160-state().work.length;
+    const max=Math.floor(free/steps),needed=count*steps;
+    const text=Number.isInteger(count)&&count>0&&count<=160?'今回 '+needed+' 作業':'1〜160セットで入力してください';
+    return '<p class="'+(count>max?'swHold':'swHint')+'">1セット '+steps+' 作業　／　'+text+'　／　残り '+free+
+      ' 作業（完了済みを含めて計算）<br>作業数の上限から発行できるのは最大 '+max+' セットです。材料・期限・記録容量は別途確認してください。</p>';
+  }
   function orderSlots(def,count){
     return Object.entries(def.bom).map(([key,p],i)=>{
       const lots=Object.values(state().lots).filter(l=>l.material.item===p.item&&l.material.unit===p.unit&&capacity(l)>0);
@@ -203,11 +210,12 @@ function createCatalogUI({$,e,btn,input,select,tbl,empty,num,fmt,time,span,portN
     let html=head('製造指示','経路とセット数を指定し、必要な材料と作業予定を確認してから登録します。',btn('tab','経路と部品表を開く','routes'));
     if(def&&canEdit())html+=`<section class="card swPad"><h2>指示を作成</h2>
       ${columns(input('catId','指示番号','','text','maxlength="12"')+input('catTicket','製番','','text','maxlength="32"')+select('catUse','経路と版',options,selected+':'+revision)+input('catSets','セット数',1,'number','min="1" max="160"')+timeInput('catStart','開始下限',state().clock)+timeInput('catDue','期限',Math.min(state().clock+540,44640)))}
+      <div id="catSpace" aria-live="polite">${space(def,1)}</div>
       <div id="catContext">${MasterDates.form('cat',state(),def.route)}</div>
       ${state().rules?'<label class="revCopy"><input id="catLock" type="checkbox" checked> 発行時の工程条件を固定する</label><p>資格・代替設備・治工具・区分別人員を指示に保存します。未設定も固定されます。勤務と保有資格は再確認します。オフの場合は該当工程版の変更に追従します。</p>':''}
       <h2>材料の引当</h2><div id="catLots" class="swFields">${orderSlots(def,1)}</div>
       ${line(button('checkOrder','日程を試算','','primary')+btn('tab','材料受入へ','work'))}
-      <p>1セットにつき ${def.route.steps.length} 作業です。予定ロットを選んだ場合、完成までは着手できません。</p></section>${slot()}`;
+      <p>予定ロットを選んだ場合、完成までは着手できません。</p></section>${slot()}`;
     if(!def)html+=empty('先に工程経路を登録してください。');
     return html+card('登録時の製造指示　'+orders.length+' 件',orders.length?tbl(['指示番号','製番','経路と版','セット数','指示期限','完了 / 当初の作業数','作業を開く','条件の履歴'],orders.map(o=>{
       const route=catalog().routes[o.route][o.revision-1].route;
@@ -339,6 +347,7 @@ function createCatalogUI({$,e,btn,input,select,tbl,empty,num,fmt,time,span,portN
   function updateSlots(){
     const n=Number($('catSets').value),defs=current();
     if(!defs)return;
+    $('catSpace').innerHTML=space(defs,n);
     const old=Array.from($('catLots').querySelectorAll('select'),x=>x.value);
     $('catLots').innerHTML=orderSlots(defs,Number.isInteger(n)&&n>0&&n<=160?n:1);
     old.forEach((v,i)=>{if($('catLot'+i))$('catLot'+i).value=v;});
@@ -358,6 +367,7 @@ function createCatalogUI({$,e,btn,input,select,tbl,empty,num,fmt,time,span,portN
     if(el.id==='catUse'){
       const [code,v]=el.value.split(':');choose(code,+v);
       $('catContext').innerHTML=MasterDates.form('cat',state(),current().route);
+      $('catSpace').innerHTML=space(current(),Number($('catSets').value));
       $('catLots').innerHTML=orderSlots(current(),num($('catSets')));return;
     }
     const field=/^cat(Col|Kind|Header|Code|Rev)(\d+)(?:_(\d+))?$/.exec(el.id);

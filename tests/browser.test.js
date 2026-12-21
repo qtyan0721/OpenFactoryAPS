@@ -31,7 +31,7 @@ async function exercise(){
   const read=()=>JSON.parse(localStorage.getItem('OpenFactoryAPS.v25.line')||'[]');
   const op=s=>'tr-fab-'+s;
   await settle();
-  check(EngineBridge.ready&&!$('#swBootError')&&$('#workshop .brand').innerText.includes('0.25.3')&&
+  check(EngineBridge.ready&&!$('#swBootError')&&$('#workshop .brand').innerText.includes('0.25.4')&&
     $('#swNav [data-id="board"]')&&$('#swContent').textContent.trim(),'manufacturing application startup');
   await fill('swSeed','line');
   await click(op('new'));
@@ -316,6 +316,23 @@ async function exercise(){
   check($('#ecFound').innerText.includes('HAR 第2版'),'effective date');
   await click('ec-order');
   check($('#catDate').value==='2027-01-01'&&$('#catUse').value==='HAR:2','dated order transfer');
+  check($('#catSpace').innerText.includes('最大 53 セット'),'route expansion capacity');
+  await fill('catSets','54');
+  check($('#catSpace .swHold')&&$('#catSpace').innerText.includes('162 作業'),'oversize route warning');
+  await fill('swSeed','blank');
+  const near=Array.from({length:999},(_,i)=>({revision:i+1,actor:'test',recorded_at:'2026-12-21',
+    command:{type:'mrp_time',at:i+1}}));
+  localStorage.setItem(WorkshopJournal.key('ready'),JSON.stringify(near));
+  await fill('swSeed','ready');
+  check($('#jhWarning').innerText.includes('最低2件')&&$('.jhMeters').children.length===4,'one slot left');
+  await click('tab','work');
+  await click('work','G1');
+  check($('[data-op=start]').disabled,'missing completion space');
+  await click('settings');
+  check(document.documentElement.scrollWidth<=innerWidth&&$('.jhMeters').innerText.includes('残り 1 件'),'capacity panel');
+  await click('settings');
+  localStorage.removeItem(WorkshopJournal.key('ready'));
+  await fill('swSeed','blank');
   // QA04 keep the unsaved command through a cancelled switch and retry.
   await fill('swSeed','ready');
   const readyKey=WorkshopJournal.key('ready'), write=Storage.prototype.setItem;

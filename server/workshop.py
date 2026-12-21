@@ -28,10 +28,14 @@ class Submit(BaseModel):
 def install(app, connect, actor):
     def entries(con, name, revision):
         rows = con.execute(
-            "SELECT revision, actor, recorded_at, command FROM aps_event "
-            "WHERE workshop=%s AND revision<=%s ORDER BY revision",
+            "SELECT e.revision, e.actor, e.recorded_at, e.command, c.calculation "
+            "FROM aps_event e LEFT JOIN aps_issue_calculation c USING (workshop, revision) "
+            "WHERE e.workshop=%s AND e.revision<=%s ORDER BY e.revision",
             (name, revision)
         ).fetchall()
+        for row in rows:
+            if row["calculation"] is None:
+                del row["calculation"]
         if len(rows) != revision:
             raise HTTPException(503, "履歴に欠落があるため更新を中止しました。")
         return rows
@@ -124,5 +128,13 @@ def install(app, connect, actor):
                 (name, current + 1, body.request_id, user[0], Jsonb(body.command)),
             )
             result = render(name, entries(con, name, current + 1), body.method, user, pending=True)
+            if kind == "issue":
+                # Stamp the accepted kernel result, never an unverified client label.
+                basis = result["calculation"]
+                con.execute(
+                    "INSERT INTO aps_issue_calculation(workshop,revision,calculation) VALUES(%s,%s,%s)",
+                    (name, current + 1, Jsonb(basis)),
+                )
+                result["journal"][-1]["calculation"] = basis
             con.execute("UPDATE aps_workshop SET revision=revision+1 WHERE name=%s", (name,))
         return result
