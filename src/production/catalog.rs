@@ -115,6 +115,19 @@ pub(super) struct Batch {
     receipts: Vec<Receipt>,
     orders: Vec<Order>,
 }
+impl Batch {
+    // An inbound placeholder also has a lot ID and quantity, but is never
+    // proof of receipt. Only orders may point at it in a batch.
+    pub(super) fn check_receipt_lots(&self) -> Result<()> {
+        if let Some(r) = self.receipts.iter().find(|r| r.lot.starts_with('@')) {
+            return Err(format!(
+                "材料 {}　入荷予定は「入荷管理」で受け入れてください。通常の受入には実ロット番号を指定してください",
+                r.lot
+            ));
+        }
+        Ok(())
+    }
+}
 #[derive(Serialize, Clone)]
 pub(super) struct Catalog {
     pub(super) items: BTreeMap<String, Item>,
