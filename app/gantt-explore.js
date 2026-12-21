@@ -240,6 +240,13 @@ const GanttExplore=(()=>{
       viewport();wheelAt=performance.now();
     }
     const mapBox=()=>track($('plScroll'))?$('plScroll'):$('plSecond');
+    // Use the same work area for drawing, locating and the viewport. The
+    // sticky axis and equipment totals are outside that coordinate system.
+    function plot(box){
+      const rows=box.querySelector('.plRows');
+      const fixed=box.querySelector('.swAxis').offsetHeight+(box.querySelector('.plTotal')?.offsetHeight||0);
+      return {rows,content:Math.max(1,rows.offsetHeight),visible:Math.max(0,box.clientHeight-fixed)};
+    }
     function mapCanvas(){
       const el=$('gxMap'),box=mapBox();
       if(!el||!box)return;
@@ -250,9 +257,10 @@ const GanttExplore=(()=>{
       const ctx=canvas.getContext('2d');
       if(!ctx)return;
       ctx.scale(scale,scale);
-      const rows=box.querySelectorAll('.swTrack[data-minutes]'),rh=h/rows.length;
-      rows.forEach((row,i)=>{
-        ctx.fillStyle=i%2?'#f2f6fa':'#fff';ctx.fillRect(0,rh*i,w,rh);
+      const {rows,content}=plot(box);
+      rows.querySelectorAll('.swTrack[data-minutes]').forEach((row,i)=>{
+        const lane=row.parentElement,top=h*lane.offsetTop/content,rh=h*lane.offsetHeight/content;
+        ctx.fillStyle=i%2?'#f2f6fa':'#fff';ctx.fillRect(0,top,w,rh);
         const colors={red:'#a32328',amber:'#b46b08',deep:'#15668c',mid:'#548cad',low:'#a2c7d9',off:'#d5dce3'};
         let x=0;
         for(const b of row.querySelectorAll('.swBar,.plHeat')){
@@ -261,7 +269,7 @@ const GanttExplore=(()=>{
           if(!heat)x=w*parseFloat(b.style.left)/100;
           ctx.fillStyle=heat?colors[b.classList[1]]||'#edf4f8':b.classList.contains('chosen')?'#003c35':
             b.classList.contains('over')?'#b94a37':'#6b9bb2';
-          ctx.fillRect(x,i*rh+Math.min(1,rh*.1),Math.max(1,width),Math.max(rh*.8,1));x+=width;
+          ctx.fillRect(x,top+Math.min(1,rh*.1),Math.max(1,width),Math.max(rh*.8,1));x+=width;
         }
       });
       viewport();
@@ -269,12 +277,11 @@ const GanttExplore=(()=>{
     function viewport(){
       const el=$('gxMap'),box=mapBox(),tr=track(box);
       if(!el||!tr)return;
-      const axis=box.querySelector('.swAxis').offsetHeight;
+      const {content,visible}=plot(box);
       const pct=x=>clamp(x*100,0,100)+'%';
-      const width=box.clientWidth-tr.previousElementSibling.offsetWidth,height=box.clientHeight-axis;
-      const content=box.scrollHeight-axis;
+      const width=box.clientWidth-tr.previousElementSibling.offsetWidth;
       Object.assign(el.querySelector('i').style,{width:pct(width/tr.clientWidth),left:pct(box.scrollLeft/tr.clientWidth),
-        top:pct(box.scrollTop/content),height:pct(height/content)});
+        top:pct(box.scrollTop/content),height:pct(visible/content)});
       const max=+tr.dataset.minutes,start=Math.round(box.scrollLeft*max/tr.clientWidth);
       const label=span(start,Math.min(max,Math.round((box.scrollLeft+width)*max/tr.clientWidth)));
       const slider=el.querySelector('[role=slider]');
@@ -284,10 +291,10 @@ const GanttExplore=(()=>{
     function moveMap(ev){
       const box=mapBox(),tr=track(box),slider=$('gxMap')?.querySelector('[role=slider]');
       if(!tr||!slider)return;
-      const r=slider.getBoundingClientRect(),axis=box.querySelector('.swAxis').offsetHeight;
-      const w=box.clientWidth-tr.previousElementSibling.offsetWidth,h=box.clientHeight-axis;
+      const r=slider.querySelector('canvas').getBoundingClientRect(),{content,visible}=plot(box);
+      const w=box.clientWidth-tr.previousElementSibling.offsetWidth;
       box.scrollLeft=(ev.clientX-r.left)/r.width*tr.clientWidth-w/2;
-      box.scrollTop=(ev.clientY-r.top)/r.height*(box.scrollHeight-axis)-h/2;
+      box.scrollTop=(ev.clientY-r.top)/r.height*content-visible/2;
       viewport();
     }
     function overview(){
@@ -314,7 +321,10 @@ const GanttExplore=(()=>{
         if(change){ev.preventDefault();box.scrollBy(...change);}
       });
       watch=new ResizeObserver(()=>{cancelAnimationFrame(frame);frame=requestAnimationFrame(mapCanvas);});
-      watch.observe(slider);watch.observe(box);mapCanvas();
+      watch.observe(slider);watch.observe(box);
+      // Resetting two differently sized rows can keep their total unchanged.
+      box.querySelectorAll('.swTrack[data-minutes]').forEach(row=>watch.observe(row));
+      mapCanvas();
     }
 
     function full(enabled){

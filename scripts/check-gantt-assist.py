@@ -95,6 +95,35 @@ def check(p):
     bar(a).wait_for()
     assert size(row)['height'] == 120 and size(name)['width'] == original+51
     click('switch', 'split')
+    # With the viewport height fixed, shrinking the first row changes the
+    # map, the selection window and its hit testing even though the pane did
+    # not resize. At 12.5%, the right edge moves from row 1 to row 2.
+    p.click('[data-gx=map]')
+    color = """() => {
+        const c=document.querySelector('#gxMap canvas');
+        return c.getContext('2d').getImageData(c.width-3,Math.floor(c.height/8),1,1).data[0]
+    }"""
+    assert p.evaluate(color) == 255
+    p.locator(height).first.press('Home')
+    assert size(row)['height'] == 44
+    p.wait_for_function("()=>("+color+")()===242", timeout=10000)
+    canvas = p.locator('#gxMap canvas')
+    canvas.scroll_into_view_if_needed()
+    m = canvas.bounding_box()
+    x, y = round(m['x']+m['width']*.5), round(m['y']+m['height']*.5)
+    p.mouse.click(x, y)
+    actual, wanted, border, sy = p.eval_on_selector('#plScroll', """(pane,ratio)=>{
+      const rows=pane.querySelector('.plRows').offsetHeight;
+      const h=pane.clientHeight-pane.querySelector('.swAxis').offsetHeight-pane.querySelector('.plTotal').offsetHeight;
+      const expected=Math.max(0,Math.min(rows-h,ratio*rows-h/2));
+      const tile=document.querySelector('#gxMap i');
+      return [pane.scrollTop,expected,parseFloat(tile.style.height),100*h/rows];
+    }""", (y-m['y'])/m['height'])
+    assert 0 < wanted and abs(actual-wanted) < 1.1, (actual, wanted)
+    assert abs(border-sy) < .05, (border, sy)
+    p.click('[data-gx=map]')
+    p.locator(height).first.press('Enter')
+    print("overview reflects variable rows, frame size and click position", flush=True)
     assert size('#plSecond .swMachine')['width'] == size(name)['width']
     click('switch', 'split')
     click('settings')
