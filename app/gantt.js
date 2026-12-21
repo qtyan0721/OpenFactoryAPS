@@ -3,18 +3,25 @@
 // instructions until all edited rows pass validation and a full replay.
 const Gantt=(()=>{
   const engine=typeof module!=='undefined'&&module.exports?require('./planning.js'):Planning;
-  function leadRequirement(v,t){
+  function leadRequirements(v,t){
     const p=t.w.frozen_condition??engine.requirement(v.state.rules,t.w.spec.code,t.w.revision);
     const c=p?.crew;
-    if(!c)return {key:p?.skill,minimum:0};
+    if(!c)return p?.skill?[{key:p.skill,minimum:0}]:[];
     // The priority editor passes only the work. The Gantt also passes its row.
-    // Scheduled setup includes both a fixed load and any product changeover.
+    // A blocked row has no computed changeover. Match the kernel's possible
+    // leads until the sequence determines whether setup actually takes time.
     const row=t.r??v.schedule?.find(r=>r.id===t.w.id);
-    const setup=c.load||row?.setup||0;
-    const i=c.counts.findIndex((n,k)=>n>0&&(k!==0||setup>0));
-    return {key:i<0?null:c.skills[i]||p.skill,minimum:c.min_efficiency?.[i]??0};
+    const unknown=row?.status==='blocked'||row?.setup==null;
+    const leads=[];
+    for(let k=0;k<c.counts.length;k++){
+      if(!c.counts[k])continue;
+      if(k===0&&!c.load&&!unknown&&!row.setup)continue;
+      leads.push({key:c.skills[k]||p.skill,minimum:c.min_efficiency?.[k]??0});
+      if(k!==0||c.load||!unknown)break;
+    }
+    return leads;
   }
-  const skill=(v,t)=>leadRequirement(v,t).key;
+  const skill=(v,t)=>[...new Set(leadRequirements(v,t).map(p=>p.key))].join('・')||null;
   const actors=r=>r?.team?[...new Set(r.team.duties.map(d=>d.worker))]:r?.worker?[r.worker]:[];
   const label=r=>actors(r).join('・');
   const phase=d=>d.shared?'監視':['段取り','加工','取出し','全体'][d.phase];
@@ -31,8 +38,12 @@ const Gantt=(()=>{
     return spans;
   }
   function qualified(v,t){
-    const {key,minimum}=leadRequirement(v,t);
-    return key?v.state.rules.workers.filter(w=>w.skills.includes(key)&&(w.profile?.efficiency?.[key]??100)>=minimum&&(!v.state.rules.labor||v.state.rules.labor.support||!w.profile?.support)).map(w=>w.id):[];
+    const leads=leadRequirements(v,t),rules=v.state.rules;
+    if(!leads.length)return [];
+    return rules.workers.filter(w=>
+      (!rules.labor||rules.labor.support||!w.profile?.support)&&
+      leads.some(({key,minimum})=>w.skills.includes(key)&&(w.profile?.efficiency?.[key]??100)>=minimum)
+    ).map(w=>w.id);
   }
   const movable=(v,t)=>!!(t&&t.r.status==='pending'&&!t.r.locked&&!t.w.run&&v.route_lanes[t.w.id]);
   function people(v,model,visible){
