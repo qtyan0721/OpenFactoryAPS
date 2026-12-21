@@ -1,5 +1,11 @@
 # OpenFactoryAPS for Windows x64
 
+## v0.25.3 の承認と部品表を試す
+
+ZIPを新しいフォルダーに展開し、OpenFactoryAPS.html をEdgeまたはChromeで開く。旧版で保存した記録は先に「保存・接続」から書き出す。「改訂承認・多階層BOMサンプル」で R002 に判定理由を入れ、承認後「多階層BOM」で HAR 第2版を選ぶ。10セットの不足は圧着端子5個と防水栓2個。端末版は単独で操作できる。別担当者による承認と同時編集には別途共有サーバーが必要。
+
+[手順と一括設定の例](master-lifecycle.md) ・ [試験範囲](design-review-v0.25.3.md) ・ [ガントの位置検索](gui-gantt.md)
+
 ## v0.25 の工程版とBOMを試す
 
 ZIPを新しいフォルダーに展開して `OpenFactoryAPS.html` を開き、右上で「新旧製品の併産・BOM改訂サンプル」を選ぶ。「経路・BOM」で10セットを指定し、第2版で変わった材料を確かめる。PowerShellでは `.\schedule-core.exe examples\revisions.json` でも計算できる。試作・未署名。利用企業のデータはサンプルに含まない。

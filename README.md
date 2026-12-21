@@ -2,7 +2,7 @@
 
 [開発ロードマップ](docs/roadmap.md) ・ [変更履歴](CHANGELOG.md) ・ [緊急修正の設計レビュー](docs/design-review-hotfix.md) ・ [開発手順](CONTRIBUTING.md)
 
-**人別・設備別の生産計画、材料所要量、顧客納期と製造履歴　v0.25.0**
+**人別・設備別の生産計画、材料所要量、顧客納期と製造履歴　v0.25.3**
 
 ## 現場が直感的に使える。自社の生成AIと一緒に設定できる。
 
@@ -13,6 +13,12 @@ OpenFactoryAPS が目指すのは、現場の人が初めてでも迷わず操�
 [自社の生成AIに渡せる設定例と質問文](docs/open-spec.md)　／　[開発全体の判断基準](AGENTS.md)
 
 Rust の計算ライブラリを単体 HTML では WebAssembly、共有版ではサーバー上の実行ファイルとして使用する。架空の線材、エピ成長、チップ化、組立、検査を1つの計画で試せる。現場導入前の試作。
+
+## 何日から、どの工程と部品表で作るか
+
+「改訂承認・多階層BOMサンプル」で承認待ちの R002 を開く。判定理由を入力し「承認して反映」を選ぶ。「製品・適用日」で FIN、JP1 を指定すると、2026年12月31日は旧版、2027年1月1日は防水仕様になる。「多階層BOM」で HAR 第2版を10セット選ぶと、共通の端子は30個と10個で計40個、受入在庫35個に対し5個不足する。防水栓は2個不足する。
+
+[操作と設定仕様](docs/master-lifecycle.md) ・ [Excelひな形](examples/master-start.xlsx) ・ [改訂用JSON](examples/master-change.json) ・ [JSON Schema](examples/master-package.schema.json) ・ [受入試験](docs/design-review-v0.25.3.md) ・ [ガントで短い担当区間を探す](docs/gui-gantt.md)
 
 ## 旧製品を流したまま、新製品の作り方を変える
 

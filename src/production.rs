@@ -1454,6 +1454,15 @@ pub fn replay(input: Workshop) -> Result<Value> {
                 Command::Rules { .. } | Command::UndoPlan { .. } | Command::RedoPlan { .. }
             );
         let before = editing.then(|| state.missing_workers());
+        // Old imports could skip a reservation as a duplicate. Keep their
+        // recorded effects readable, but reject the same input on a new write.
+        if new {
+            if let Command::Import { batch } = &event {
+                batch
+                    .check_receipt_lots()
+                    .map_err(|e| format!("変更 {}　{e}", seq + 1))?;
+            }
+        }
         if new && matches!(event, Command::Issue { .. }) {
             if let Some((job, worker)) = state.missing_workers().first() {
                 return Err(format!("変更 {}　着手中の作業 {job} の担当者 {worker} を再登録するか、完了実績を登録してください", seq + 1));
@@ -1484,7 +1493,8 @@ pub fn replay(input: Workshop) -> Result<Value> {
         .cut_preview
         .map(|query| state.optimize_cuts(query, &input.method))
         .transpose()?;
-    if input.preview.is_some() {
+    if let Some(batch) = &input.preview {
+        batch.check_receipt_lots()?;
         state.issued = None;
     }
     let changes = input.preview.map(|batch| state.import(batch)).transpose()?;
