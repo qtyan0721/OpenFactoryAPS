@@ -9,6 +9,7 @@
 *.csv
 *.xls*
 !/examples/import.xlsx
+!/examples/master-start.xlsx
 *.sqlite*
 *.bak
 *.dump

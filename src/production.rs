@@ -4,10 +4,12 @@ use super::*;
 use serde_json::{json, Value};
 mod capacity;
 mod catalog;
+mod control;
 mod cutting;
 mod mrp;
 mod plan_history;
 mod runs;
+mod structures;
 mod tracking;
 mod wire;
 use capacity::{Assignment, Rules};
@@ -95,6 +97,23 @@ struct Count {
 #[derive(Deserialize, Debug)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 enum Command {
+    MasterDraft {
+        id: String,
+        reason: String,
+        package: Box<control::Package>,
+    },
+    MasterSubmit {
+        id: String,
+    },
+    MasterReview {
+        id: String,
+        approve: bool,
+        reason: String,
+    },
+    MasterRetire {
+        id: String,
+        reason: String,
+    },
     MrpDelivery {
         id: String,
         customer: String,
@@ -198,6 +217,7 @@ enum Command {
         material: Port,
     },
     Plan {
+        context: Option<control::Context>,
         id: String,
         ticket: String,
         code: String,
@@ -265,6 +285,8 @@ struct Work {
     #[serde(skip_serializing_if = "Option::is_none")]
     order: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    context: Option<control::Context>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     frozen_condition: Option<capacity::Requirement>,
     run: Option<String>,
     baseline_run: Option<String>,
@@ -297,6 +319,8 @@ struct Snapshot {
 
 #[derive(Default, Serialize, Clone)]
 struct State {
+    #[serde(skip_serializing_if = "control::Control::empty")]
+    control: control::Control,
     mrp: mrp::Register,
     #[serde(skip)]
     forecast: mrp::flow::Overlay,
@@ -528,6 +552,7 @@ impl State {
         )?;
         let w = Work {
             order: None,
+            context: None,
             frozen_condition: None,
             run: None,
             baseline_run: None,
@@ -581,6 +606,10 @@ impl State {
                 && !matches!(
                     cmd,
                     Command::Issue { .. }
+                        | Command::MasterDraft { .. }
+                        | Command::MasterSubmit { .. }
+                        | Command::MasterRetire { .. }
+                        | Command::MasterReview { approve: false, .. }
                         | Command::CutPlan { .. }
                         | Command::MrpPlan { .. }
                         | Command::MrpSupply { .. }
@@ -590,6 +619,18 @@ impl State {
             self.issued = None;
         }
         match cmd {
+            Command::MasterDraft {
+                id,
+                reason,
+                package,
+            } => self.stage_package(id, reason, *package)?,
+            Command::MasterSubmit { id } => self.submit_package(&id)?,
+            Command::MasterReview {
+                id,
+                approve,
+                reason,
+            } => self.review_package(&id, approve, reason)?,
+            Command::MasterRetire { id, reason } => self.retire_window(&id, reason)?,
             Command::MrpDelivery {
                 id,
                 customer,
@@ -699,6 +740,7 @@ impl State {
                 );
             }
             Command::Plan {
+                context,
                 id,
                 ticket,
                 code,
@@ -708,7 +750,9 @@ impl State {
                 not_before,
             } => {
                 let spec = self.spec(&code, revision)?;
+                self.check_process_context(&code, revision, context.as_ref())?;
                 self.add_operation(id, ticket, spec, revision, inputs, due, not_before)?;
+                self.work.last_mut().unwrap().context = context;
             }
             Command::Revise {
                 id,
@@ -738,6 +782,18 @@ impl State {
                 )?;
                 check(w.frozen_condition.is_none() || revision==w.revision,
                     "発行時の条件を固定した指示です。別の工程版を使う場合は新しい指示を発行してください")?;
+                if revision != w.revision {
+                    check(
+                        w.order
+                            .as_ref()
+                            .and_then(|id| self.catalog.orders.get(id))
+                            .is_none_or(|o| {
+                                o.context.is_none() && !self.control.managed_route(&o.route)
+                            }),
+                        "承認対象の経路は個別に版変更できません。新しい製造指示を登録してください",
+                    )?;
+                    self.check_process_context(&w.spec.code, revision, w.context.as_ref())?;
+                }
                 let spec = self.spec(&w.spec.code, revision)?;
                 check(
                     spec.outputs == w.spec.outputs && spec.kind == w.spec.kind,
@@ -1285,7 +1341,7 @@ pub fn replay(input: Workshop) -> Result<Value> {
         "demo" => &["masters", "orders", "actuals"],
         "ready" | "workforce" => &["masters", "orders"],
         "blank" | "line" | "service" | "cutting" | "cutcost" | "mrp" | "delivery" | "dispatch"
-        | "staff" | "revisions" => &[],
+        | "staff" | "revisions" | "lifecycle" => &[],
         _ => return Err("初期データがありません".into()),
     };
     for section in sections {
@@ -1346,6 +1402,13 @@ pub fn replay(input: Workshop) -> Result<Value> {
     }
     if input.seed == "staff" {
         let example: Workshop = serde_json::from_str(include_str!("../examples/staff.json"))
+            .map_err(|e| e.to_string())?;
+        for cmd in example.events {
+            state.apply(cmd)?;
+        }
+    }
+    if input.seed == "lifecycle" {
+        let example: Workshop = serde_json::from_str(include_str!("../examples/lifecycle.json"))
             .map_err(|e| e.to_string())?;
         for cmd in example.events {
             state.apply(cmd)?;

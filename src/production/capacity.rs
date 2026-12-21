@@ -45,7 +45,7 @@ struct Transition {
 }
 #[derive(Serialize, Deserialize, Debug, Clone)]
 #[serde(deny_unknown_fields)]
-struct Worker {
+pub(super) struct Worker {
     id: String,
     skills: Vec<String>,
     // Daily working intervals, from 08:00. Empty keeps the legacy calendar.
@@ -1070,5 +1070,61 @@ impl Rules {
         self.overrides
             .retain(|o| !members.iter().any(|w| w.id == o.id));
         self.overrides.push(merged);
+    }
+}
+
+impl Rules {
+    pub(super) fn merge_master_rows(
+        &mut self,
+        workers: Vec<Worker>,
+        processes: Vec<Requirement>,
+        delta: &mut control::Delta,
+    ) -> Result<()> {
+        if workers.iter().any(|w| w.profile.is_some()) || processes.iter().any(|p| p.crew.is_some())
+        {
+            self.labor.get_or_insert_with(Default::default);
+        }
+        let mut seen = BTreeSet::new();
+        for w in workers {
+            let key = format!("作業者 {}", w.id);
+            check(seen.insert(key.clone()), &format!("{key} が重複しています"))?;
+            if let Some(row) = self.workers.iter_mut().find(|r| r.id == w.id) {
+                if json!(row) == json!(w) {
+                    delta.note(key, false)
+                } else {
+                    delta.replaced.insert(key, json!(row));
+                    *row = w;
+                }
+            } else {
+                self.workers.push(w);
+                delta.note(key, true)
+            }
+        }
+        for p in processes {
+            let key = format!(
+                "資源 {} / {}",
+                p.code,
+                p.revision
+                    .map(|r| format!("第{r}版"))
+                    .unwrap_or_else(|| "共通".into())
+            );
+            check(seen.insert(key.clone()), &format!("{key} が重複しています"))?;
+            if let Some(row) = self
+                .processes
+                .iter_mut()
+                .find(|r| r.code == p.code && r.revision == p.revision)
+            {
+                if *row == p {
+                    delta.note(key, false)
+                } else {
+                    delta.replaced.insert(key, json!(row));
+                    *row = p;
+                }
+            } else {
+                self.processes.push(p);
+                delta.note(key, true)
+            }
+        }
+        Ok(())
     }
 }

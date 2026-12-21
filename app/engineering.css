@@ -1,0 +1,47 @@
+/* Engineering changes and BOM inspection */
+#workshop .ecPage {--ink:#153e53;--muted:#486473;--accent:#096f68;--line:#d6e3ea}
+#workshop .ecTabs,#workshop .ecPicker,#workshop .ecContext {margin:12px 0}
+#workshop .ecTabs {border-bottom:1px solid var(--line);padding-bottom:12px}
+#workshop .ecSplit,#workshop .ecPair {display:grid;gap:16px;align-items:start;grid-template-columns:minmax(240px,0.82fr) minmax(0,2.4fr)}
+#workshop .ecPair {grid-template-columns:1fr 1fr}
+#workshop .ecCard {margin:0 0 14px;min-width:0;overflow-wrap:anywhere}
+#workshop .ecCard h2 {font-size:17px;color:var(--ink);margin:0 0 14px}
+#workshop .ecCard h3 {font-size:16px;line-height:1.6}
+#workshop .ecCard details,#workshop .ecCard .swLine {margin-block:12px}
+#workshop .ecCard summary {cursor:pointer;color:var(--ink);font-weight:600}
+#workshop .ecList {display:grid;gap:8px;max-height:65vh;overflow:auto}
+#workshop .ecList button {display:grid;text-align:left;line-height:1.65;gap:5px;white-space:normal;padding:12px}
+#workshop .ecList button[aria-pressed=true] {background:#edf8f6;border-color:var(--accent);box-shadow:inset 4px 0 var(--accent);color:var(--ink)}
+#workshop .ecPhase {display:inline-block;background:#edf2f8;color:#284762;border-radius:5px;padding:3px 8px;font-size:13px}
+#workshop .ecPhase.submitted {color:#874107;background:#fff0da}
+#workshop .ecPhase.approved {color:#016052;background:#d8f5ec}
+#workshop .ecPhase.returned,#workshop .ecShort {color:#9d351a;background:#fff1ea;font-weight:bold}
+#workshop .ecSummary {display:flex;gap:12px;flex-wrap:wrap}
+#workshop .ecSummary span {padding:6px 14px;background:#f0f5f9;color:var(--ink);border-radius:5px}
+#workshop .ecSummary b {font-size:19px;margin-left:10px}
+#workshop .ecImpact {padding:14px 16px;border-left:4px solid var(--accent);background:#edf8f6;color:var(--ink);margin:16px 0}
+#workshop .ecCard .ecImpact p {color:#234f53;margin:6px 0;line-height:1.6}
+#workshop .ecCard pre,#workshop #ecJson {max-height:300px;overflow:auto;white-space:pre-wrap;font:13px/1.55 Consolas,monospace;word-break:break-all;background:#f5f8fa;padding:10px;color:#18383e}
+#workshop #ecJson {width:100%;min-height:220px;border:1px solid #b7c8d2;margin-top:8px}
+#workshop .ecTree,#workshop .ecTree ul {list-style:none;margin:0;padding:0}
+#workshop .ecTree ul {padding-left:14px;margin-left:6px;border-left:2px solid var(--line)}
+#workshop .ecTree summary {padding:8px;background:#f1f6fa;border-radius:5px}
+#workshop .ecLeaf {padding:7px 2px;display:flex;justify-content:space-between;gap:6px;border-bottom:1px solid var(--line)}
+#workshop .ecTree b {white-space:nowrap}
+#workshop .ecCard small {display:block;color:var(--muted);font-size:12px;font-weight:normal;line-height:1.6}
+#workshop .ecCard input,#workshop .ecPicker select,#workshop .ecCard label {max-width:100%;min-width:0}
+#workshop .ecCard .swScroll {max-width:100%;overflow-x:auto}
+#workshop .ecCard td {font-variant-numeric:tabular-nums}
+#workshop .ecContext {padding:8px;background:#eaf5f3}
+@media(max-width:1050px){
+  #workshop .ecPair,#workshop .ecSplit {grid-template-columns:minmax(0,1fr);gap:0}
+  #workshop .ecList {max-height:220px}
+}
+@media(max-width:600px){
+  #workshop .ecCard {padding:12px}
+  #workshop .ecTabs {display:grid;grid-template-columns:1fr 1fr;gap:6px}
+  #workshop .ecTabs button {padding:8px 2px;white-space:normal}
+  #workshop .ecTree ul {padding-left:6px;margin-left:2px}
+  #workshop .ecSummary {gap:5px}
+  #workshop .ecSummary span {padding:4px 8px}
+}

@@ -141,6 +141,30 @@ class WorkshopTests(unittest.TestCase):
         return self.request("POST", self.url + "/commands",
                             dict(revision=rev, request_id=key or str(uuid4()), command=action), who)
 
+    def test_master_review_requires_an_independent_publisher_and_valid_revision(self):
+        self.url = "/api/v1/workshops/blank"
+        draft = dict(type="master_draft", id="C1", reason="新規登録",
+                     package=dict(catalog=dict(items=[dict(code="X", name="試験品", unit="個")])))
+        submit = dict(type="master_submit", id="C1")
+        approve = dict(type="master_review", id="C1", approve=True, reason="確認済み")
+        for who in ["operator", "viewer"]:
+            self.assertEqual(self.send(draft, 0, who).status_code, 403)
+        self.assertEqual(self.send(draft, 0, "publisher").status_code, 200)
+        self.assertEqual(self.send(approve, 1, "other").status_code, 422)
+        before = self.send(submit, 1, "planner").json()
+        self.assertNotIn("X", before["state"]["catalog"]["items"])
+        for who in ["operator", "viewer", "publisher", "planner"]:
+            self.assertEqual(self.send(approve, 2, who).status_code, 403)
+        self.assertEqual(self.send(approve, 1, "other").status_code, 409)
+        key = str(uuid4())
+        for _ in range(2):
+            result = self.send(approve, 2, "other", key).json()
+            self.assertEqual(result["revision"], 3)
+            self.assertIn("X", result["state"]["catalog"]["items"])
+            self.assertEqual(result["journal"][-1]["actor"], "other")
+        self.assertEqual(self.send(approve, 3, "other").status_code, 422)
+        self.assertEqual(self.request("GET", "/api/v1/workshops/lifecycle").status_code, 200)
+
     def test_versioned_conditions_are_atomic_and_retain_issued_bom(self):
         self.url = "/api/v1/workshops/revisions"
         original = self.request("GET", self.url, who="viewer").json()

@@ -69,7 +69,7 @@ function createMrpUI({$,e,btn,input,select,tbl,empty,time,fmt,timeInput,parseTim
     if(!lines.length||draft)return '';
     return `<section class="card swBlock"><div class="swPad"><h2>製造予定から指示へ</h2>
       <p>経路・数量・期限を引き継ぎます。投入ロットを選び、日程を試算してから製造指示を登録できます。</p></div>
-      ${tbl(['需要番号','経路・版','セット数','完成期限','操作'],lines.map(d=>`<tr><td>${e(d.id)}</td><td>${e(d.route)} 第${d.revision}版</td>
+      ${tbl(['需要番号','経路・版','セット数','完成期限','操作'],lines.map(d=>`<tr><td>${e(d.id)}</td><td>${e(d.route)} 第${d.revision}版${d.context?'<br>'+e(d.context.product+' / '+d.context.site+' / '+d.context.date):''}</td>
         <td>${d.sets}</td><td>${time(d.due)}</td><td>${button('order','製造指示を作成',d.id,'swLink',!canPlan())}</td></tr>`).join(''))}</section>`;
   }
   function results(){
@@ -112,6 +112,7 @@ function createMrpUI({$,e,btn,input,select,tbl,empty,time,fmt,timeInput,parseTim
       ${isRoute?pick('Code','製造経路・版',routes(),v.route?v.route+'|'+v.revision:''):pick('Code','品目・単位',itemOptions(),v.item)}
       ${isPolicy?value('Lead','調達時間（分）',v.lead??0,0)+value('Safety','安全在庫',v.safety??0,0)+value('Min','最小手配数',v.min??1)+value('Multiple','手配単位',v.multiple??1):
         value('Qty',isRoute?'セット数':'必要数量',v.sets??v.qty??1)+timeInput(key+'Due',isRoute?'完成期限':'必要時刻',v.due??Math.min(44640,state().clock+240))}
+      ${isRoute?' <div id="'+key+'Context">'+MasterDates.form(key,state(),state().catalog.routes[v.route]?.[v.revision-1]?.route,false,v.context)+'</div>':''}
       ${button('remove','行削除',key,'swDanger')}</div>`;
   }
   function edit(){
@@ -140,7 +141,7 @@ function createMrpUI({$,e,btn,input,select,tbl,empty,time,fmt,timeInput,parseTim
       }else{
         const id=text(key+'Id'),due=parseTime(key+'Due'),qty=n('Qty');
         const [route,revision]=code.split('|');
-        plan.demands.push(kind==='route'?{kind,id,route,revision:Number(revision),sets:qty,due}:{kind,id,item:code,qty,due});
+        plan.demands.push(kind==='route'?{kind,id,route,...MasterDates.read(key),revision:Number(revision),sets:qty,due}:{kind,id,item:code,qty,due});
       }
     });
     return plan;
@@ -233,7 +234,7 @@ function createMrpUI({$,e,btn,input,select,tbl,empty,time,fmt,timeInput,parseTim
         const plan=readPlan(),result=simulate(plan);
         selected='';draft={plan,result};
         $('mrpTrial').innerHTML=results();
-        const keys=['demands','policies','kind','id','route','revision','sets','due','item','qty','lead','safety','min','multiple'];
+        const keys=['demands','policies','context','site','product','date','kind','id','route','revision','sets','due','item','qty','lead','safety','min','multiple'];
         const identical=JSON.stringify(plan,keys)===JSON.stringify(reg().plan,keys);
         $('mrpDirty').textContent=identical?'保存内容と同じ条件':'試算中・未保存';
         $('mrpSave').disabled=!canPlan()||identical;

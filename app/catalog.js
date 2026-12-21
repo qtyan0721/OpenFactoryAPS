@@ -203,6 +203,7 @@ function createCatalogUI({$,e,btn,input,select,tbl,empty,num,fmt,time,span,portN
     let html=head('製造指示','経路とセット数を指定し、必要な材料と作業予定を確認してから登録します。',btn('tab','経路と部品表を開く','routes'));
     if(def&&canEdit())html+=`<section class="card swPad"><h2>指示を作成</h2>
       ${columns(input('catId','指示番号','','text','maxlength="12"')+input('catTicket','製番','','text','maxlength="32"')+select('catUse','経路と版',options,selected+':'+revision)+input('catSets','セット数',1,'number','min="1" max="160"')+timeInput('catStart','開始下限',state().clock)+timeInput('catDue','期限',Math.min(state().clock+540,44640)))}
+      <div id="catContext">${MasterDates.form('cat',state(),def.route)}</div>
       ${state().rules?'<label class="revCopy"><input id="catLock" type="checkbox" checked> 発行時の工程条件を固定する</label><p>資格・代替設備・治工具・区分別人員を指示に保存します。未設定も固定されます。勤務と保有資格は再確認します。オフの場合は該当工程版の変更に追従します。</p>':''}
       <h2>材料の引当</h2><div id="catLots" class="swFields">${orderSlots(def,1)}</div>
       ${line(button('checkOrder','日程を試算','','primary')+btn('tab','材料受入へ','work'))}
@@ -212,13 +213,14 @@ function createCatalogUI({$,e,btn,input,select,tbl,empty,num,fmt,time,span,portN
       const route=catalog().routes[o.route][o.revision-1].route;
       const ids=new Set(Array.from({length:o.sets},(_,n)=>route.steps.map(s=>o.id+'-'+(n+1)+'-'+s.key)).flat());
       const active=state().work.filter(w=>ids.has(w.id));
-      return `<tr><td>${e(o.id)}</td><td>${e(o.ticket)}</td><td>${e(o.route)} v${o.revision}</td><td>${o.sets}</td><td>${time(o.due)}</td><td>${active.filter(w=>w.end!==null).length} / ${ids.size}${active.length<ids.size?'　取消あり':''}</td><td>${active.length?workLink(active[0].id):'—'}</td><td>${issuedRows(o)}</td></tr>`;
+      return `<tr><td>${e(o.id)}</td><td>${e(o.ticket)}</td><td>${e(o.route)} v${o.revision}${o.context?'<br>'+e(o.context.product+' / '+o.context.site+' / '+o.context.date):''}</td><td>${o.sets}</td><td>${time(o.due)}</td><td>${active.filter(w=>w.end!==null).length} / ${ids.size}${active.length<ids.size?'　取消あり':''}</td><td>${active.length?workLink(active[0].id):'—'}</td><td>${issuedRows(o)}</td></tr>`;
     }).join('')):empty('登録した製造指示はありません。'));
   }
   function fromDemand(d){
     if(!canEdit()||d?.kind!=='route')throw Error('製造予定と権限を確認してください。');
     choose(d.route,d.revision);
     openPage('orders');
+    MasterDates.fill('cat',d.context);
     $('catId').value=d.id;
     $('catTicket').value=d.id;
     $('catSets').value=d.sets;
@@ -229,7 +231,7 @@ function createCatalogUI({$,e,btn,input,select,tbl,empty,num,fmt,time,span,portN
   function readOrder(){
     const lots=Object.fromEntries(Object.keys(current().bom).map((k,i)=>[k,text('catLot'+i)]));
     if(Object.values(lots).includes(''))throw Error('すべての材料欄で投入ロットを指定してください。');
-    return {...($('catLock')?.checked?{lock_conditions:true}:{}),id:text('catId'),ticket:text('catTicket'),route:selected,revision,sets:num($('catSets')),not_before:parseTime('catStart'),due:parseTime('catDue'),lots};
+    return {...MasterDates.read('cat'),...($('catLock')?.checked?{lock_conditions:true}:{}),id:text('catId'),ticket:text('catTicket'),route:selected,revision,sets:num($('catSets')),not_before:parseTime('catStart'),due:parseTime('catDue'),lots};
   }
 
   function mapping(sheet,i){
@@ -351,6 +353,7 @@ function createCatalogUI({$,e,btn,input,select,tbl,empty,num,fmt,time,span,portN
     }
     if(el.id==='catUse'){
       const [code,v]=el.value.split(':');choose(code,+v);
+      $('catContext').innerHTML=MasterDates.form('cat',state(),current().route);
       $('catLots').innerHTML=orderSlots(current(),num($('catSets')));return;
     }
     const field=/^cat(Col|Kind|Header|Code|Rev)(\d+)(?:_(\d+))?$/.exec(el.id);

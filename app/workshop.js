@@ -5,8 +5,8 @@ const $=id=>document.getElementById(id),root=$('workshop');
 const {kinds,walk}=Genealogy;
 const stateNames={pending:'未着手',running:'着手中',done:'完了',blocked:'未割付'};
 const roles={operator:'現場',viewer:'閲覧',planner:'計画担当',publisher:'管理・確定'};
-const eventNames={undo_plan:'計画を元に戻す',redo_plan:'計画をやり直す',mrp_delivery:'納入条件',mrp_rebind:'入荷引当変更',mrp_time:'入荷状況確認',mrp_plan:'所要量計画',mrp_supply:'入荷予定',mrp_cancel:'入荷残取消',mrp_receive:'予定分の受入',mrp_reschedule:'入荷予定変更',cut_plan:'取り合わせ登録',cancel_cuts:'取り合わせ取消',wire_order:'線材加工指示',register_coil:'元巻登録',unit_rule:'個体管理の設定',unit_order:'分解・再組立指示',furnace_recipe:'炉レシピ改訂',load_run:'ラン編成',unload_run:'ラン解除',start_run:'ラン着手',forecast_run:'ラン見込',finish_run:'ラン完了',rules:'計画条件',import:'一括登録',disposition:'保留品判定',master:'工程改訂',plan:'作業追加',start:'着手',finish:'完了',forecast:'見込変更',revise:'作業変更',receive:'材料受入',cancel:'作業取消',issue:'計画確定'};
-const nav={board:'生産計画',mrp:'材料所要量',delivery:'納期影響',capacity:'計画条件',wires:'線材管理',cutting:'取り合わせ',units:'個体組立',runs:'炉ラン',loads:'日別負荷',catalog:'品目・設備',master:'工程マスタ',routes:'経路・BOM',orders:'製造指示',work:'作業・実績',trace:'製造履歴',excel:'Excel取込',log:'更新履歴'};
+const eventNames={master_draft:'改訂下書き',master_submit:'改訂申請',master_review:'改訂判定',master_retire:'適用廃止',undo_plan:'計画を元に戻す',redo_plan:'計画をやり直す',mrp_delivery:'納入条件',mrp_rebind:'入荷引当変更',mrp_time:'入荷状況確認',mrp_plan:'所要量計画',mrp_supply:'入荷予定',mrp_cancel:'入荷残取消',mrp_receive:'予定分の受入',mrp_reschedule:'入荷予定変更',cut_plan:'取り合わせ登録',cancel_cuts:'取り合わせ取消',wire_order:'線材加工指示',register_coil:'元巻登録',unit_rule:'個体管理の設定',unit_order:'分解・再組立指示',furnace_recipe:'炉レシピ改訂',load_run:'ラン編成',unload_run:'ラン解除',start_run:'ラン着手',forecast_run:'ラン見込',finish_run:'ラン完了',rules:'計画条件',import:'一括登録',disposition:'保留品判定',master:'工程改訂',plan:'作業追加',start:'着手',finish:'完了',forecast:'見込変更',revise:'作業変更',receive:'材料受入',cancel:'作業取消',issue:'計画確定'};
+const nav={board:'生産計画',mrp:'材料所要量',delivery:'納期影響',capacity:'計画条件',wires:'線材管理',cutting:'取り合わせ',units:'個体組立',runs:'炉ラン',loads:'日別負荷',engineering:'マスタ改訂',catalog:'品目・設備',master:'工程マスタ',routes:'経路・BOM',orders:'製造指示',work:'作業・実績',trace:'製造履歴',excel:'Excel取込',log:'更新履歴'};
 const engines={base:'登録順',ga:'遺伝的アルゴリズム',sa:'焼きなまし法',mix:'GA → SA'};
 const e=v=>String(v??'').replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x]));
 const options=(pairs,sel)=>pairs.map(([k,v])=>`<option value="${e(k)}" ${String(k)===String(sel)?'selected':''}>${e(v)}</option>`).join('');
@@ -53,7 +53,7 @@ function announce(text,bad=false){
 // through the same stricter validation as a shared write.
 function replayLog(log,command,extra={}){
   const events=log.map(r=>r.command);
-  if(command)events.push(command);
+  if(command)events.push(...(Array.isArray(command)?command:[command]));
   return EngineBridge.dispatch({schema:'aps.workshop.v1',seed,method,events,recorded:log.length,...extra});
 }
 const simulateCommand=cmd=>replayLog(getLog(),cmd);
@@ -100,6 +100,7 @@ async function remote(command){
   return value;
 }
 function load(value){
+  engineering.reset(seed,value);
   planningUI.reset(seed);deliveryUI.reset();mrpUI.reset();cutUI.reset();catalogUI.reset();capacityUI.reset();runUI.reset();trackingUI.reset();
   if(!token&&!journal.unavailable){
     try{ localStorage.setItem(WorkshopJournal.key('selected'),seed); }catch{/* Optional preference. */}
@@ -126,7 +127,7 @@ async function save(command,msg,after=()=>{}){
   load(value);after();render();
   announce(msg+(!token&&pendingLocal.has(seed)?'　未保存です。保存・接続から記録を退避してください。':''),!token&&pendingLocal.has(seed));
 }
-const seeds={dispatch:'納期回復・8製番サンプル',staff:'人員配置・勤務帯サンプル',workforce:'人員最適化・交替勤務サンプル',revisions:'新旧製品の併産・BOM改訂サンプル',demo:'実績入りサンプル',ready:'着手前サンプル',line:'線材・組立サンプル',service:'組立・修理サンプル',cutting:'取り合わせサンプル',cutcost:'費用・複数切断機サンプル',mrp:'材料所要量サンプル',delivery:'入荷遅れ・納期サンプル',blank:'新規データ'};
+const seeds={lifecycle:'改訂承認・多階層BOMサンプル',dispatch:'納期回復・8製番サンプル',staff:'人員配置・勤務帯サンプル',workforce:'人員最適化・交替勤務サンプル',revisions:'新旧製品の併産・BOM改訂サンプル',demo:'実績入りサンプル',ready:'着手前サンプル',line:'線材・組立サンプル',service:'組立・修理サンプル',cutting:'取り合わせサンプル',cutcost:'費用・複数切断機サンプル',mrp:'材料所要量サンプル',delivery:'入荷遅れ・納期サンプル',blank:'新規データ'};
 const datasetSelector=()=>`<select id="swSeed" aria-label="対象データ">${options(Object.entries(seeds),seed)}</select>`;
 const importField='<label class="swFile">記録を読込<input id="swImport" type="file" accept=".json" hidden></label>';
 function recovery(reason){
@@ -158,7 +159,7 @@ function render(){
   planningUI.beforeRender();top();
   announce('');
   catalogUI.invalidate();runUI.invalidate();
-  $('swContent').innerHTML=({ ...catalogUI.views,board,mrp:mrpUI.view,delivery:deliveryUI.view,wires:trackingUI.wires,cutting:cutUI.view,units:trackingUI.assemblies,runs:runUI.view,capacity:capacityUI.view,loads:loadView,master:masterView,work:workView,trace:traceView,log:logView})[page]();
+  $('swContent').innerHTML=({ ...catalogUI.views,engineering:engineering.view,board,mrp:mrpUI.view,delivery:deliveryUI.view,wires:trackingUI.wires,cutting:cutUI.view,units:trackingUI.assemblies,runs:runUI.view,capacity:capacityUI.view,loads:loadView,master:masterView,work:workView,trace:traceView,log:logView})[page]();
   $('catNames').innerHTML=Object.values(state.catalog.items).map(i=>`<option value="${e(i.name)}">${e(i.code)}　${e(i.unit)}</option>`).join('');
   catalogUI.updateReferences();capacityUI.afterRender();planningUI.afterRender();
 }
@@ -303,6 +304,7 @@ function jobForm(w){
     ${w?'':input('swWorkId','作業ID','','text','maxlength="28"')+input('swTicket','製番','','text','maxlength="32"')}
     ${w?input('swProc','工程コード',code,'text','readonly'):select('swProc','工程',masterList().map(c=>[c,c+'　'+state.masters[c].at(-1).name]),code)}
     <div id="swRevs">${revisionField(code,rev)}</div>${timeInput('swEarliest','計画の開始下限',w?.not_before??0)+timeInput('swDue','作業期限',w?.due??Math.min(44640,state.clock+540))}</div>
+    <div id="swContext">${w?'':MasterDates.form('sw',state,{code,revision:rev},true)}</div>
     <div id="swNeeds">${needs(w,code,rev)}</div>
     <p>出力ロットは「作業ID-連番」で発番します。${timeHelp}</p><p>${codeHelp}</p>
     <div class="swLine swBlock">${btn('saveJob',w?'変更を反映':'作業を登録','','primary')+btn('back','戻る')}</div>`;
@@ -494,6 +496,7 @@ async function action(b,ev){
   if(op.startsWith('tr-'))announce('');
   if(op.startsWith('tr-'))return trackingUI.action(op.slice(3),id);
   if(op.startsWith('fr-'))return runUI.action(op.slice(3),id);
+  if(op.startsWith('ec-'))return engineering.action(op.slice(3),id);
   if(op.startsWith('cat-'))return catalogUI.action(op.slice(4),id,b);
   const w=byId(workId);
   switch(op){
@@ -566,7 +569,7 @@ async function action(b,ev){
       const inputs=state.masters[code][revision-1].inputs.map((_,i)=>text('swNeed'+i));
       if(inputs.includes(''))throw Error('すべての投入品目についてロットを選択してください。');
       const task=mode==='revise'?{type:'revise',id:w.id,revision,inputs,due,not_before}:
-        {type:'plan',id:text('swWorkId'),ticket:text('swTicket'),code,revision,inputs,due,not_before};
+        {type:'plan',...MasterDates.read('sw'),id:text('swWorkId'),ticket:text('swTicket'),code,revision,inputs,due,not_before};
       return save(task,'作業 '+task.id+' を登録し、日程を再計算しました。',()=>{workId=task.id;mode='edit';});
     }
     case 'disposition':{
@@ -616,6 +619,8 @@ async function action(b,ev){
   }
 }
 async function change(el){
+  if(el.id.startsWith('ec'))return engineering.change(el);
+  if(/^mr\d+Code$/.test(el.id))engineering.routeChange(el);
   if(el.id==='dlSupply'||el.id==='dlOrder')return deliveryUI.change(el);
   if(page==='delivery'&&['swSeed','swImport'].includes(el.id)&&!deliveryUI.leave()){el.value=el.id==='swSeed'?seed:'';return;}
   if(page==='mrp'&&['swSeed','swImport'].includes(el.id)&&!mrpUI.leave()){el.value=el.id==='swSeed'?seed:'';return;}
@@ -632,6 +637,7 @@ async function change(el){
     case 'swKind':$('swWireBox').innerHTML=wireField(el.value);$('swSaw').hidden=el.value!=='split';$('swRule').textContent=rules[el.value];return;
     case 'swProc':{
       const code=el.value,rev=state.masters[code].length;
+      if(!w)$('swContext').innerHTML=MasterDates.form('sw',state,{code,revision:rev},true);
       $('swRevs').innerHTML=revisionField(code,rev);$('swNeeds').innerHTML=needs(w,code,rev);return;
     }
     case 'swRev':$('swNeeds').innerHTML=needs(w,text('swProc'),num(el));return;
@@ -650,7 +656,7 @@ async function change(el){
         ({seed,method,journal}=old);
         el.value=el.id==='swSeed'?seed:method;throw err;
       }
-      if(value)load(value);return openPage(['mrp','delivery'].includes(seed)&&el.id==='swSeed'?seed:['cutting','cutcost'].includes(seed)&&el.id==='swSeed'?'cutting':seed==='service'&&el.id==='swSeed'?'units':seed==='line'&&el.id==='swSeed'?'wires':'board');
+      if(value)load(value);return openPage(seed==='lifecycle'&&el.id==='swSeed'?'engineering':['mrp','delivery'].includes(seed)&&el.id==='swSeed'?seed:['cutting','cutcost'].includes(seed)&&el.id==='swSeed'?'cutting':seed==='service'&&el.id==='swSeed'?'units':seed==='line'&&el.id==='swSeed'?'wires':'board');
     }
     case 'swImport':{
       const file=el.files[0];el.value='';
@@ -705,6 +711,8 @@ const catalogUI=createCatalogUI({$,e,btn,input,select,tbl,empty,num,fmt,time,spa
   arrivalOptions:deliveryUI.options,pendingSupply:mrpUI.pending,get:()=>({...data,page}),save,render,openPage,timeInput,parseTime,announce,workLink,capacity,
   simulate:preview=>replayLog(getLog(),null,{preview})
 });
+const engineering=createEngineering({$,e,btn,input,select,tbl,text,num,role,canPlan,capacity,render,save,simulate:simulateCommand,
+  get:()=>data,getLog,openPage,choose:catalogUI.choose,announce,shared:()=>!!token});
 root.addEventListener('keydown',ev=>{
   if(ev.target.id==='trImpact'&&ev.key==='Enter'&&!ev.isComposing){
     ev.preventDefault();announce('');run(()=>trackingUI.action('lookup',''));return;
@@ -717,7 +725,7 @@ root.addEventListener('input',ev=>{
   const el=ev.target;
   if(el.id==='guiDensity')return;
   if(el.id==='plSearch')return planningUI.search(el);
-  deliveryUI.inputChanged(el);mrpUI.inputChanged(el);cutUI.invalidate(el);catalogUI.inputChanged(el);runUI.inputChanged(el);trackingUI.inputChanged(el);
+  engineering.inputChanged(el);deliveryUI.inputChanged(el);mrpUI.inputChanged(el);cutUI.invalidate(el);catalogUI.inputChanged(el);runUI.inputChanged(el);trackingUI.inputChanged(el);
   if(el.getAttribute('list')==='catNames'){
     const item=Object.values(state.catalog.items).find(x=>x.name===el.value);
     const unit=el.closest('.swPort')?.querySelector('select')||$('swUnit');
@@ -733,9 +741,9 @@ root.addEventListener('click',event=>{
 PlanDisplay.init(root);
 root.addEventListener('change',ev=>{
   if(ev.target.id==='guiDensity')return PlanDisplay.resize(root,ev.target);
-  if(ev.target.tagName==='SELECT'||['swInclude','swImport','catFile'].includes(ev.target.id))run(()=>change(ev.target));
+  if(ev.target.tagName==='SELECT'||['swInclude','swImport','catFile','ecFile'].includes(ev.target.id))run(()=>change(ev.target));
 });
-root.innerHTML=`<div class="swTop"><div class="brand">${document.querySelector('.brand svg').outerHTML} OpenFactoryAPS <small>0.25.0</small></div><div id="swTools"></div></div>
+root.innerHTML=`<div class="swTop"><div class="brand">${document.querySelector('.brand svg').outerHTML} OpenFactoryAPS <small>0.25.3</small></div><div id="swTools"></div></div>
   <nav id="swNav"></nav><datalist id="catNames"></datalist><div class="swMain"><section id="swSettings" class="card swPad" hidden></section>
   <div id="swMessage" role="status" hidden></div><div id="swContent"></div></div>`;
 $('legacy').hidden=true;root.hidden=false;$('returnShop').hidden=false;

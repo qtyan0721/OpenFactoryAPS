@@ -524,6 +524,7 @@ impl State {
                     revision,
                     sets,
                     due,
+                    ..
                 } => Some((*due, id, route, *revision, *sets)),
                 _ => None,
             })
@@ -579,6 +580,7 @@ impl State {
                     keys.push((id.clone(), step.key.clone(), slots));
                     p.work.push(Work {
                         order: Some(id.clone()),
+                        context: None,
                         frozen_condition: None,
                         id: job,
                         ticket: id.clone(),
@@ -622,6 +624,7 @@ impl State {
                 revision,
                 sets,
                 due,
+                ..
             } = d
             {
                 view.order(id, id, *due, true, self.mrp.deliveries.get(id));

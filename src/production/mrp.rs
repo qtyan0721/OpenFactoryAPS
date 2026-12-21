@@ -11,6 +11,8 @@ enum Demand {
     Route {
         id: String,
         route: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        context: Option<control::Context>,
         revision: usize,
         sets: usize,
         due: u64,
@@ -77,12 +79,13 @@ impl Register {
         rev: usize,
         count: usize,
         deadline: u64,
+        selection: Option<&control::Context>,
     ) -> Result<()> {
         let rows = &mut self.plan.demands;
         if let Some(i) = rows.iter().position(|d| d.id() == id) {
-            check(matches!(&rows[i], Demand::Route{route,revision,sets,due,..}
-                if (route.as_str(),*revision,*sets,*due)==(code,rev,count,deadline)),
-                "同番号の所要量計画と経路・版・セット数・期限が一致しません。予定を見直してください")?;
+            check(matches!(&rows[i], Demand::Route{route,revision,sets,due,context,..}
+                if (route.as_str(),*revision,*sets,*due,context.as_ref())==(code,rev,count,deadline,selection)),
+                "同番号の所要量計画と経路・版・セット数・期限が一致しません。製品・拠点・生産日も確認してください。予定を見直してください")?;
             rows.remove(i);
         }
         Ok(())
@@ -121,8 +124,10 @@ impl State {
                     revision,
                     sets,
                     due,
+                    context,
                     ..
                 } => {
+                    self.check_route_context(route, *revision, context.as_ref())?;
                     let r = self
                         .catalog
                         .routes
@@ -510,6 +515,7 @@ impl State {
                     revision,
                     sets,
                     due,
+                    ..
                 } => {
                     let definition = &self.catalog.routes[route][revision - 1];
                     let steps = &definition.route.steps;
@@ -651,5 +657,24 @@ impl State {
             items,
             trial: preview.is_some(),
         })
+    }
+}
+
+impl State {
+    pub(super) fn check_forecasts(&self) -> Result<()> {
+        for demand in &self.mrp.plan.demands {
+            if let Demand::Route {
+                id,
+                route,
+                revision,
+                context,
+                ..
+            } = demand
+            {
+                self.check_route_context(route, *revision, context.as_ref())
+                    .map_err(|e| format!("未発行の製造予定 {id} を先に見直してください。{e}"))?;
+            }
+        }
+        Ok(())
     }
 }

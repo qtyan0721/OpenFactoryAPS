@@ -29,3 +29,15 @@ test('an automatic processing phase leaves unloading as the first duty, or no le
   const unattended={...p,crew:{...c,counts:[1,0,0],min_efficiency:[100,0,0],unload:0}};
   assert.deepEqual(gantt.qualified(view,{w:{...w,frozen_condition:unattended}}),[]);
 });
+test('blocked work keeps both possible leads with their own minimums until setup is known',()=>{
+  const blocked={id:w.id,status:'blocked',setup:0};
+  const v={...view,schedule:[blocked]};
+  for(const t of [{w},{w,r:blocked},{w:{...w,frozen_condition:p},r:blocked}]){
+    assert.deepEqual(gantt.qualified(v,t),['W1','W2']);
+    assert.match(gantt.skill(v,t),/A.*B/);
+  }
+  const loaded={...p,crew:{...p.crew,load:5}};
+  assert.deepEqual(gantt.qualified(v,{w:{...w,frozen_condition:loaded}}),['W1']);
+  const sameSkill={...p,crew:{...p.crew,skills:['B','B',null]}};
+  assert.deepEqual(gantt.qualified(v,{w:{...w,frozen_condition:sameSkill}}),['W2','W3']);
+});
