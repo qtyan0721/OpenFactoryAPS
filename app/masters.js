@@ -32,6 +32,17 @@ const MasterData=(()=>{
       return JSON.stringify(before)===JSON.stringify(after)?[]:[{code,rev,before,after,...usage(state,code,rev)}];
     }));
   }
+  // Older recipes can reference a material by name before it has a code.
+  // The selected name and the usage table must always refer to the same item.
+  function materialOptions(catalog){
+    const choices=new Map(Object.values(catalog.items).map(i=>[i.name,i.code+'　'+i.name]));
+    for(const d of Object.values(catalog.routes).flat()){
+      for(const {material:{item}} of d.inputs){
+        if(!choices.has(item))choices.set(item,'品目コード未登録　'+item);
+      }
+    }
+    return [...choices];
+  }
   function whereUsed(catalog,item){
     const orders=Object.values(catalog.orders);
     return Object.values(catalog.routes).flat().flatMap(d=>{
@@ -81,6 +92,6 @@ const MasterData=(()=>{
     compare('投入 ',inputs(left),inputs(right),x=>x.source+' → '+port(x.material));
     return rows;
   }
-  return {scope,options,describe,usage,impacts,whereUsed,materialUsage,delta};
+  return {scope,options,describe,usage,impacts,materialOptions,whereUsed,materialUsage,delta};
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=MasterData;

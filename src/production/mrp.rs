@@ -333,6 +333,7 @@ pub(super) struct Report {
 #[derive(Default)]
 struct LotCheck {
     stock: BTreeSet<(u64, usize)>,
+    unfilled: u64,
     next: usize,
     steps: BTreeMap<(String, String), Vec<String>>,
     occupied: BTreeSet<(String, String, usize)>,
@@ -347,6 +348,7 @@ impl LotCheck {
     fn consume(&mut self, mut qty: u64) {
         while qty > 0 {
             let Some((avail, id)) = self.stock.pop_first() else {
+                self.unfilled += qty;
                 break;
             };
             if qty < avail {
@@ -429,6 +431,10 @@ impl Material {
             for r in &b.receipts {
                 self.lots.add(r.qty);
             }
+            // Earlier needs have priority over new slots. Add the whole receipt
+            // bucket first so simultaneous lots are consumed smallest first.
+            let earlier = std::mem::take(&mut self.lots.unfilled);
+            self.lots.consume(earlier);
             b.needs
                 .sort_by_key(|n| (n.need, std::cmp::Reverse(n.slot_qty)));
             for n in &mut b.needs {

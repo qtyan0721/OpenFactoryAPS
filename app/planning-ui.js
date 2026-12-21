@@ -261,8 +261,10 @@ function createPlanningUI({$,root,e,btn,run,getLog,role,select,tbl,empty,time,sp
     const steps=[...Planning.chain(t,model.runs)].sort((a,b)=>(a.r.a??Infinity)-(b.r.a??Infinity));
     const route=steps.map(k=>`<button data-op="pl-locate" class="${k===t?'plStep':''}" title="${e(k.w.id)}　${e(k.w.spec.name)}　${span(k.r.a,k.r.b)}" data-id="${e(k.w.id)}">${e(k.w.spec.name)}</button>`).join('');
     return `<aside class="card plSide swSummary">
-      <div class="plCustomer"><div class="swBetween"><b>${e(printed(t))}</b>${margin(o)}</div>
-      <strong>${e(o.customer||o.ticket)}</strong><div>納期 ${time(o.due)}　納入見込 ${time(o.eta)}</div></div>
+      <div class="plCustomer"><div class="swBetween"><b>製番 ${e(w.ticket)}</b>${margin(o)}</div>
+      ${w.order&&w.order!==w.ticket?'<div>指示番号 '+e(w.order)+'</div>':''}
+      ${o.customer&&o.customer!==w.ticket?'<strong>'+e(o.customer)+'</strong>':''}
+      <div class="guiDue"><span>顧客納期 <b>${time(o.due)}</b></span><span>納入見込 <b>${o.eta==null?'未定':time(o.eta)}</b></span></div></div>
       <div class="plDetails">${summary(w,r)}
       ${ui.wait?waitSummary(t):''}
       ${material.map(m=>`<div class="plWait">${jumpLot(m.lot)}　入荷予定 ${time(m.at)}</div>`).join('')}
@@ -290,7 +292,7 @@ function createPlanningUI({$,root,e,btn,run,getLog,role,select,tbl,empty,time,sp
   }
   function workTable(){
     if(!shown.length)return empty('表示する作業がありません。');
-    return tbl(['選択','作業','製番','工程','設備','担当','進捗','基準計画','実績・見込','完了差','作業期限','出力ロット'],shown.map(t=>{
+    return tbl(['選択','作業','製番','工程','設備','担当','進捗','基準計画','実績・見込','完了差（基準比）','作業期限','出力ロット'],shown.map(t=>{
       const {w,r}=t;
       return `<tr class="${t===current?'sel':''}"><td>${canPlan()&&Gantt.movable(get(),t)?`<button data-op="pl-mark" data-id="${e(w.id)}" aria-label="${e(w.id)} を選択" class="gtCheck" aria-pressed="${controls.marked(w.id)}">${controls.marked(w.id)?'✓':''}</button>`:'—'}</td><td>${workLink(w.id)} ${button('locate','表示',w.id,'swLink')}</td><td>${e(w.ticket)}</td><td>${e(w.spec.name)}</td><td>${e(get().lanes[r.lane])}</td><td>${e(Gantt.label(r)||'—')}</td><td>${tag(r.status)}</td><td>${w.baseline?span(...w.baseline):'—'}</td><td>${r.reason?e(r.reason):span(r.a,r.b)}</td><td>${delta(!w.baseline||r.b==null?null:r.b-w.baseline[1])}</td><td class="${r.b>w.due?'bad':''}">${time(w.due)}</td><td>${w.outputs.map(jumpLot).join(' ')}</td></tr>`;
     }).join(''));
@@ -565,5 +567,8 @@ function createPlanningUI({$,root,e,btn,run,getLog,role,select,tbl,empty,time,sp
     chart.append(...node.querySelectorAll('.plChart > :not(.plTools)'));
     $('plPane').replaceWith(node.querySelector('#plPane'));afterRender();
   }
-  return {view,action,change,search,reset,beforeRender,afterRender,focus:controls.focus};
+  function issueContext(){
+    return {matched:new Set(shown.map(t=>t.w.id)),trial:!!trial?.results.length};
+  }
+  return {view,action,change,search,reset,beforeRender,afterRender,issueContext,focus:controls.focus};
 }

@@ -248,6 +248,13 @@ async function exercise(){
   check(journal().length===3,'one event per batch / undo / redo');
   await fill('swSeed','workforce');
   check(document.querySelectorAll('#plScroll .wfMonitor').length===2,'two monitoring bands');
+  await fill('plSearch','ZZZ');
+  await click('issue');
+  check($('#guiIssue[open]')&&$('#guiCounts').textContent.includes('条件に合わない 14件も確定'),'pending outside a zero-result search');
+  check(document.activeElement===$('#guiIssue button[value=cancel]'),'default action must be cancel');
+  document.activeElement.click();await settle();
+  check(!$('#guiIssue')&&!localStorage.getItem(WorkshopJournal.key('workforce')),'cancel leaves the journal unchanged');
+  await fill('plSearch','');
   await click('labor','cost');
   await click('cap-wf-compare');
   check(document.querySelectorAll('[data-op=cap-wf-pick]').length===4,'four staffing scenarios');
@@ -257,6 +264,17 @@ async function exercise(){
   check($('.wfSummary').innerText.includes('327,046'),'normal hours only');
   await click('pl-undo');
   check($('.wfSummary').innerText.includes('41,124'),'restore staffing policy');
+  // A ticket, an order ID and the revision actually used by a task are distinct.
+  await fill('swSeed','revisions');
+  check($('.plCustomer').innerText.includes('製番 H101')&&$('.plCustomer').innerText.includes('指示番号 OLD'),'order vs ticket');
+  await fill('plSearch','NEW');
+  await click('issue');
+  const targets=[...document.querySelectorAll('#guiIssue tbody tr')];
+  const workRow=id=>targets.find(row=>row.querySelector('th').textContent===id)?.innerText||'';
+  check(targets.length===4&&workRow('OLD-1-A').includes('H101')&&workRow('OLD-1-A').includes('FIT 第1版'),'old process revision');
+  check(workRow('NEW-1-A').includes('H102')&&workRow('NEW-1-A').includes('FIT 第2版'),'new process revision');
+  $('#guiIssue button[value=cancel]').click();await settle();
+  check(!localStorage.getItem(WorkshopJournal.key('revisions')),'revision preview is read-only');
   // QA04 keep the unsaved command through a cancelled switch and retry.
   await fill('swSeed','ready');
   const readyKey=WorkshopJournal.key('ready'), write=Storage.prototype.setItem;

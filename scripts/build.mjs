@@ -15,6 +15,8 @@ for(const file of ['engine','bridge','shared','ui','trace','excel','masters','ca
   if(file==='bridge')js=js.replace("/*bundle*/''","'"+wasm.toString('base64')+"'");
   h=h.replace('<script src="'+file+'.js"></script>',()=>'<script>'+js+'</script>');
 }
+h=h.replace('<link rel="stylesheet" href="plan-display.css">',()=>'<style>'+load('app/plan-display.css')+'</style>');
+h=h.replace('<script src="plan-display.js"></script>',()=>'<script>'+load('app/plan-display.js')+'</script>');
 const notice=(load('LICENSE')+'\n'+load('THIRD_PARTY_NOTICES.txt')).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
 h=h.replace('</main>',()=>'<details><summary>ライセンスと第三者表示</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere">'+notice+'</pre></details></main>');
 mkdirSync('dist',{recursive:true});
