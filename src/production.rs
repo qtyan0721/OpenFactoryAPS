@@ -4,10 +4,13 @@ use super::*;
 use serde_json::{json, Value};
 mod capacity;
 mod catalog;
+mod control;
 mod cutting;
 mod mrp;
+pub mod optimizer;
 mod plan_history;
 mod runs;
+mod structures;
 mod tracking;
 mod wire;
 use capacity::{Assignment, Rules};
@@ -17,6 +20,8 @@ use tracking::{Tracking, UnitOrder, UnitRule};
 use wire::{WireMode, WireOrder};
 
 const MAX_MINUTE: u64 = 31 * 1440;
+const SEARCH_SEED: u32 = 42;
+const SEARCH_BUDGET: usize = 600;
 pub const LANES: [&str; 8] = [
     "集合機 01",
     "分割機 01",
@@ -95,6 +100,23 @@ struct Count {
 #[derive(Deserialize, Debug)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 enum Command {
+    MasterDraft {
+        id: String,
+        reason: String,
+        package: Box<control::Package>,
+    },
+    MasterSubmit {
+        id: String,
+    },
+    MasterReview {
+        id: String,
+        approve: bool,
+        reason: String,
+    },
+    MasterRetire {
+        id: String,
+        reason: String,
+    },
     MrpDelivery {
         id: String,
         customer: String,
@@ -198,6 +220,7 @@ enum Command {
         material: Port,
     },
     Plan {
+        context: Option<control::Context>,
         id: String,
         ticket: String,
         code: String,
@@ -265,6 +288,8 @@ struct Work {
     #[serde(skip_serializing_if = "Option::is_none")]
     order: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    context: Option<control::Context>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     frozen_condition: Option<capacity::Requirement>,
     run: Option<String>,
     baseline_run: Option<String>,
@@ -297,6 +322,8 @@ struct Snapshot {
 
 #[derive(Default, Serialize, Clone)]
 struct State {
+    #[serde(skip_serializing_if = "control::Control::empty")]
+    control: control::Control,
     mrp: mrp::Register,
     #[serde(skip)]
     forecast: mrp::flow::Overlay,
@@ -528,6 +555,7 @@ impl State {
         )?;
         let w = Work {
             order: None,
+            context: None,
             frozen_condition: None,
             run: None,
             baseline_run: None,
@@ -581,6 +609,10 @@ impl State {
                 && !matches!(
                     cmd,
                     Command::Issue { .. }
+                        | Command::MasterDraft { .. }
+                        | Command::MasterSubmit { .. }
+                        | Command::MasterRetire { .. }
+                        | Command::MasterReview { approve: false, .. }
                         | Command::CutPlan { .. }
                         | Command::MrpPlan { .. }
                         | Command::MrpSupply { .. }
@@ -590,6 +622,18 @@ impl State {
             self.issued = None;
         }
         match cmd {
+            Command::MasterDraft {
+                id,
+                reason,
+                package,
+            } => self.stage_package(id, reason, *package)?,
+            Command::MasterSubmit { id } => self.submit_package(&id)?,
+            Command::MasterReview {
+                id,
+                approve,
+                reason,
+            } => self.review_package(&id, approve, reason)?,
+            Command::MasterRetire { id, reason } => self.retire_window(&id, reason)?,
             Command::MrpDelivery {
                 id,
                 customer,
@@ -632,6 +676,9 @@ impl State {
             }
             Command::Rules { rules } => {
                 rules.validate(self)?;
+                if let Some(old) = &self.rules {
+                    self.control.protected.check_edit(old, &rules)?;
+                }
                 self.rules = Some(*rules);
                 self.validate_run_locks()?;
             }
@@ -659,6 +706,7 @@ impl State {
                         "コピー元の工程版がありません",
                     )?;
                     if let Some(rules) = self.rules.as_mut() {
+                        self.control.protected.check_copy(&spec.code)?;
                         rules.copy_conditions(&spec.code, source, previous + 1)?;
                     }
                 } else {
@@ -699,6 +747,7 @@ impl State {
                 );
             }
             Command::Plan {
+                context,
                 id,
                 ticket,
                 code,
@@ -708,7 +757,9 @@ impl State {
                 not_before,
             } => {
                 let spec = self.spec(&code, revision)?;
+                self.check_process_context(&code, revision, context.as_ref())?;
                 self.add_operation(id, ticket, spec, revision, inputs, due, not_before)?;
+                self.work.last_mut().unwrap().context = context;
             }
             Command::Revise {
                 id,
@@ -738,6 +789,18 @@ impl State {
                 )?;
                 check(w.frozen_condition.is_none() || revision==w.revision,
                     "発行時の条件を固定した指示です。別の工程版を使う場合は新しい指示を発行してください")?;
+                if revision != w.revision {
+                    check(
+                        w.order
+                            .as_ref()
+                            .and_then(|id| self.catalog.orders.get(id))
+                            .is_none_or(|o| {
+                                o.context.is_none() && !self.control.managed_route(&o.route)
+                            }),
+                        "承認対象の経路は個別に版変更できません。新しい製造指示を登録してください",
+                    )?;
+                    self.check_process_context(&w.spec.code, revision, w.context.as_ref())?;
+                }
                 let spec = self.spec(&w.spec.code, revision)?;
                 check(
                     spec.outputs == w.spec.outputs && spec.kind == w.spec.kind,
@@ -1215,8 +1278,8 @@ impl State {
             let request = Request {
                 schema: "aps.demo.v1".to_owned(),
                 mode: method.into(),
-                seed: 42,
-                budget: 600,
+                seed: SEARCH_SEED,
+                budget: SEARCH_BUDGET,
                 protect_lateness: !self.staffed(),
                 manual: None,
                 model: Model {
@@ -1271,7 +1334,15 @@ impl State {
     }
 }
 
-pub fn replay(input: Workshop) -> Result<Value> {
+struct Restored {
+    state: State,
+    history: plan_history::History,
+    previous: Option<(State, usize, String)>,
+}
+
+// Both the existing workshop and read-only experiments must replay exactly
+// the same historical commands, including the recorded prefix and snapshots.
+fn restore(input: &mut Workshop) -> Result<Restored> {
     check(
         input.schema == "aps.workshop.v1"
             && input.events.len() <= 1000
@@ -1285,7 +1356,7 @@ pub fn replay(input: Workshop) -> Result<Value> {
         "demo" => &["masters", "orders", "actuals"],
         "ready" | "workforce" => &["masters", "orders"],
         "blank" | "line" | "service" | "cutting" | "cutcost" | "mrp" | "delivery" | "dispatch"
-        | "staff" | "revisions" => &[],
+        | "staff" | "revisions" | "lifecycle" => &[],
         _ => return Err("初期データがありません".into()),
     };
     for section in sections {
@@ -1351,6 +1422,13 @@ pub fn replay(input: Workshop) -> Result<Value> {
             state.apply(cmd)?;
         }
     }
+    if input.seed == "lifecycle" {
+        let example: Workshop = serde_json::from_str(include_str!("../examples/lifecycle.json"))
+            .map_err(|e| e.to_string())?;
+        for cmd in example.events {
+            state.apply(cmd)?;
+        }
+    }
     if input.seed == "revisions" {
         let example: Workshop = serde_json::from_str(include_str!("../examples/revisions.json"))
             .map_err(|e| e.to_string())?;
@@ -1366,22 +1444,35 @@ pub fn replay(input: Workshop) -> Result<Value> {
         }
     }
     let mut history = plan_history::History::default();
-    let version = input.events.len();
     let change = input.events.iter().rposition(Command::changes_arrival);
     let mut previous = None;
-    for (seq, event) in input.events.into_iter().enumerate() {
+    for (seq, event) in std::mem::take(&mut input.events).into_iter().enumerate() {
         if change == Some(seq) {
             previous = Some((state.clone(), seq, event.change_label()));
         }
         // A legacy orphan must not prevent completion or incremental repair.
         // New edits (including undo/redo) cannot introduce more orphans.
         let new = seq >= input.recorded;
+        if new {
+            state
+                .check_crew_history(&event)
+                .map_err(|e| format!("変更 {}　{e}", seq + 1))?;
+        }
         let editing = new
             && matches!(
                 event,
                 Command::Rules { .. } | Command::UndoPlan { .. } | Command::RedoPlan { .. }
             );
         let before = editing.then(|| state.missing_workers());
+        // Old imports could skip a reservation as a duplicate. Keep their
+        // recorded effects readable, but reject the same input on a new write.
+        if new {
+            if let Command::Import { batch } = &event {
+                batch
+                    .check_receipt_lots()
+                    .map_err(|e| format!("変更 {}　{e}", seq + 1))?;
+            }
+        }
         if new && matches!(event, Command::Issue { .. }) {
             if let Some((job, worker)) = state.missing_workers().first() {
                 return Err(format!("変更 {}　着手中の作業 {job} の担当者 {worker} を再登録するか、完了実績を登録してください", seq + 1));
@@ -1396,6 +1487,20 @@ pub fn replay(input: Workshop) -> Result<Value> {
             }
         }
     }
+    Ok(Restored {
+        state,
+        history,
+        previous,
+    })
+}
+
+pub fn replay(mut input: Workshop) -> Result<Value> {
+    let version = input.events.len();
+    let Restored {
+        mut state,
+        history,
+        previous,
+    } = restore(&mut input)?;
     check(
         [
             input.cut_preview.is_some(),
@@ -1412,7 +1517,8 @@ pub fn replay(input: Workshop) -> Result<Value> {
         .cut_preview
         .map(|query| state.optimize_cuts(query, &input.method))
         .transpose()?;
-    if input.preview.is_some() {
+    if let Some(batch) = &input.preview {
+        batch.check_receipt_lots()?;
         state.issued = None;
     }
     let changes = input.preview.map(|batch| state.import(batch)).transpose()?;

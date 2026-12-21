@@ -507,3 +507,18 @@ test('revised and cancelled work changes live usage without rewriting the order 
   assert.deepEqual(cancelled.state.catalog.orders,c.orders);
   assert.deepEqual(cancelled.state.catalog.issued_conditions,c.issued_conditions);
 });
+
+test('approved engineering changes, dated three-level BOM and machine calendar agree across kernels',{skip},()=>{
+  const actions=[
+    {type:'master_review',id:'R002',approve:true,reason:'試作確認'},
+    {type:'master_draft',id:'CAL',reason:'勤務見直し',package:{calendars:[{machine:'MC06',shifts:[[60,540]]}],shorten:[{id:'HAR2',to:'2027-12-31'}]}},
+    {type:'master_submit',id:'CAL'},
+    {type:'master_review',id:'CAL',approve:true,reason:'確認'},
+    {type:'mrp_plan',plan:{policies:[],demands:[{kind:'route',id:'JOB',route:'HAR',revision:2,sets:10,due:500,context:{site:'JP1',product:'FIN',date:'2027-01-01'}}]}}
+  ];
+  const v=run('lifecycle',actions);
+  assert.equal(v.state.control.windows.HAR2.to,'2027-12-31');
+  assert.equal(v.state.rules.shifts.find(s=>s.lane===5).start,60);
+  assert.deepEqual(['TERM','SEAL'].map(id=>v.mrp.items[id].gross),[40,10]);
+  assert.equal(v.state.lots.TERM01.reserved,0);
+});

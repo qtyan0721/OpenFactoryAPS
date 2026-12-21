@@ -10,10 +10,10 @@ from pydantic import BaseModel, ConfigDict, Field
 from .core import execute
 
 Method = Literal["base", "ga", "sa", "mix"]
-Seed = Literal["demo", "ready", "blank", "line", "service", "cutting", "cutcost", "mrp", "delivery", "dispatch", "staff", "workforce", "revisions"]
+Seed = Literal["demo", "ready", "blank", "line", "service", "cutting", "cutcost", "mrp", "delivery", "dispatch", "staff", "workforce", "revisions", "lifecycle"]
 PATH = "/api/v1/workshops/{name}"
 OPERATIONS = {"mrp_receive", "start", "forecast", "finish", "receive", "start_run", "forecast_run", "finish_run"}
-PLANNING = {"undo_plan", "redo_plan", "mrp_delivery", "mrp_time", "mrp_rebind", "mrp_plan", "mrp_supply", "mrp_cancel", "mrp_reschedule", "cut_plan", "cancel_cuts", "wire_order", "register_coil", "unit_rule", "unit_order", "plan", "cancel", "revise", "master", "rules", "furnace_recipe", "load_run", "unload_run"}
+PLANNING = {"master_draft", "master_submit", "undo_plan", "redo_plan", "mrp_delivery", "mrp_time", "mrp_rebind", "mrp_plan", "mrp_supply", "mrp_cancel", "mrp_reschedule", "cut_plan", "cancel_cuts", "wire_order", "register_coil", "unit_rule", "unit_order", "plan", "cancel", "revise", "master", "rules", "furnace_recipe", "load_run", "unload_run"}
 STALE = "他の端末から更新されました。最新版を取得して入力を確認してください。"
 
 
@@ -57,7 +57,7 @@ def install(app, connect, actor):
     @app.post(PATH + "/commands")
     def write(name: Seed, body: Submit, user=Depends(actor)):
         kind = body.command.get("type")
-        if not isinstance(kind, str) or kind not in OPERATIONS | PLANNING | {"issue", "disposition", "import"}:
+        if not isinstance(kind, str) or kind not in OPERATIONS | PLANNING | {"issue", "disposition", "import", "master_review", "master_retire"}:
             raise HTTPException(422, "未対応の操作です。")
         importing = kind == "import"
         allowed = False
@@ -71,7 +71,7 @@ def install(app, connect, actor):
         if not (allowed or user[1] == "publisher" or (user[1] == "planner" and kind in PLANNING)
                 or (user[1] == "operator" and kind in OPERATIONS)):
             raise HTTPException(403, "この操作を行う権限がありません。")
-        if len(json.dumps(body.command, ensure_ascii=False).encode()) > (192_000 if importing or kind in {"mrp_plan", "cut_plan", "rules", "issue", "load_run", "finish_run", "start", "start_run", "unit_rule"} else 3000):
+        if len(json.dumps(body.command, ensure_ascii=False).encode()) > (192_000 if importing or kind in {"master_draft", "mrp_plan", "cut_plan", "rules", "issue", "load_run", "finish_run", "start", "start_run", "unit_rule"} else 3000):
             raise HTTPException(413, "登録内容が大きすぎます。")
         if kind in {"start", "start_run"} and "assigned" in body.command and body.command.get("method", "base") != body.method:
             raise HTTPException(422, "着手時の計算方式が表示中の方式と異なります。")
@@ -94,6 +94,17 @@ def install(app, connect, actor):
                 return render(name, entries(con, name, current), body.method, user)
             if current != body.revision:
                 raise HTTPException(409, STALE)
+            if kind == "master_review" and body.command.get("approve") is True:
+                code = body.command.get("id")
+                if not isinstance(code, str):
+                    raise HTTPException(422, "改訂番号を指定してください。")
+                conflict = con.execute(
+                    "SELECT 1 FROM aps_event WHERE workshop=%s AND actor=%s "
+                    "AND command->>'type' IN ('master_submit','master_draft') AND command->>'id'=%s LIMIT 1",
+                    (name, user[0], code),
+                ).fetchone()
+                if conflict:
+                    raise HTTPException(403, "作成者・申請者と異なる管理・確定担当者が承認してください。")
             if kind in {"undo_plan", "redo_plan"}:
                 target = body.command.get("target")
                 if type(target) is not int or not 1 <= target <= current:

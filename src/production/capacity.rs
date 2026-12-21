@@ -45,7 +45,7 @@ struct Transition {
 }
 #[derive(Serialize, Deserialize, Debug, Clone)]
 #[serde(deny_unknown_fields)]
-struct Worker {
+pub(super) struct Worker {
     id: String,
     skills: Vec<String>,
     // Daily working intervals, from 08:00. Empty keeps the legacy calendar.
@@ -111,6 +111,24 @@ fn explicit_revision<'de, D: serde::Deserializer<'de>>(
     usize::deserialize(d).map(Some)
 }
 impl Rules {
+    // Keep family, release, priority and staff overrides intact. Never
+    // replace an operator's machine selection with an optimizer trial.
+    pub(super) fn trial_lane(&self, id: &str, lane: usize) -> Result<Self> {
+        let mut trial = self.clone();
+        let edits = &mut trial.overrides;
+        if let Some(edit) = edits.iter_mut().find(|o| o.id == id) {
+            check(edit.lane.is_none(), "指定済みの設備は変更できません")?;
+            edit.lane = Some(lane);
+        } else {
+            edits.push(Override {
+                id: id.to_owned(),
+                lane: Some(lane),
+                ..Default::default()
+            });
+        }
+        Ok(trial)
+    }
+
     pub(super) fn has_worker(&self, id: &str) -> bool {
         self.workers.iter().any(|worker| worker.id == id)
     }
@@ -1070,5 +1088,186 @@ impl Rules {
         self.overrides
             .retain(|o| !members.iter().any(|w| w.id == o.id));
         self.overrides.push(merged);
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct MachineCalendar {
+    machine: String,
+    shifts: Vec<[u64; 2]>,
+}
+
+#[derive(Clone, Default)]
+pub(super) struct ManagedRows {
+    workers: BTreeSet<String>,
+    processes: BTreeSet<(String, Option<usize>)>,
+    lanes: BTreeSet<usize>,
+}
+
+impl ManagedRows {
+    pub(super) fn check_copy(&self, code: &str) -> Result<()> {
+        check(!self.processes.contains(&(code.to_owned(),None)),
+          "承認済みの共通条件です。コピーせずに工程を追加し、版別資源をマスタ改訂で申請してください")
+    }
+    // Ordinary plan edits replace the entire rules object. Match by business
+    // key, not position. A new per-version override must not mask a managed default.
+    pub(super) fn check_edit(&self, old: &Rules, next: &Rules) -> Result<()> {
+        for id in &self.workers {
+            let value = |r: &Rules| r.workers.iter().find(|w| &w.id == id).map(|w| json!(w));
+            check(
+                value(old) == value(next),
+                &format!("作業者 {id} は承認済みです。マスタ改訂から変更してください"),
+            )?;
+        }
+        for (code, revision) in &self.processes {
+            let rows = |r: &Rules| {
+                r.processes
+                    .iter()
+                    .filter(|p| p.code == *code && (revision.is_none() || p.revision == *revision))
+                    .map(|p| (p.revision, p.clone()))
+                    .collect::<BTreeMap<_, _>>()
+            };
+            check(
+                rows(old) == rows(next),
+                &format!("工程 {code} の承認済み資源はマスタ改訂から変更してください"),
+            )?;
+        }
+        for &lane in &self.lanes {
+            check(
+                old.lane_shifts(lane) == next.lane_shifts(lane),
+                &format!(
+                    "設備番号 {} の承認済み勤務帯はマスタ改訂から変更してください",
+                    lane + 1
+                ),
+            )?;
+        }
+        Ok(())
+    }
+}
+
+impl Rules {
+    fn lane_shifts(&self, lane: usize) -> Vec<[u64; 2]> {
+        let mut slots = self
+            .shifts
+            .iter()
+            .filter(|w| w.lane == lane)
+            .map(|w| [w.start, w.end])
+            .collect::<Vec<_>>();
+        slots.sort_unstable();
+        slots
+    }
+    // Adding pay data must never silently replace the factory-wide scoring
+    // objective. An activation is part of the reviewed change and its delta.
+    pub(super) fn review_staffing_mode(
+        &mut self,
+        enable: bool,
+        workers: &[Worker],
+        processes: &[Requirement],
+        delta: &mut control::Delta,
+    ) -> Result<()> {
+        let needed = workers.iter().any(|w| w.profile.is_some())
+            || processes.iter().any(|p| p.crew.is_some());
+        if enable {
+            check(
+                needed,
+                "人員最適化の切替には作業者の費用・能率または工程別の人員を指定してください",
+            )?;
+        }
+        if self.labor.is_none() && needed {
+            check(enable,"初回の費用・能率・区分別人員の登録には、工場全体の人員最適化への切替を明示してください")?;
+            self.labor = Some(Default::default());
+            delta.note("工場全体の人員最適化".to_string(), true);
+        }
+        Ok(())
+    }
+    pub(super) fn merge_master_rows(
+        &mut self,
+        workers: Vec<Worker>,
+        processes: Vec<Requirement>,
+        calendars: Vec<MachineCalendar>,
+        catalog: &Catalog,
+        protected: &mut ManagedRows,
+        delta: &mut control::Delta,
+    ) -> Result<()> {
+        let mut seen = BTreeSet::new();
+        for mut calendar in calendars {
+            let key = format!("設備勤務 {}", calendar.machine);
+            check(seen.insert(key.clone()), &format!("{key} が重複しています"))?;
+            let lane = catalog
+                .machines
+                .iter()
+                .position(|m| m.code == calendar.machine)
+                .ok_or_else(|| format!("{key} は未登録です"))?;
+            let slots = &mut calendar.shifts;
+            slots.sort_unstable();
+            check(
+                !slots.is_empty()
+                    && slots.len() <= 512
+                    && slots.iter().all(|[a, b]| a < b && *b <= 1440)
+                    && slots.windows(2).all(|w| w[0][1] <= w[1][0]),
+                &format!("{key} は08:00起点の0～1440分で、重ならない時間帯を指定してください"),
+            )?;
+            let before = self.lane_shifts(lane);
+            protected.lanes.insert(lane);
+            if &before == slots {
+                delta.note(key, false);
+                continue;
+            }
+            if before.is_empty() {
+                delta.note(key, true)
+            } else {
+                delta.replaced.insert(key, json!(before));
+            }
+            self.shifts.retain(|w| w.lane != lane);
+            self.shifts.extend(
+                slots
+                    .iter()
+                    .map(|&[start, end]| Window { lane, start, end }),
+            );
+        }
+        for w in workers {
+            protected.workers.insert(w.id.clone());
+            let key = format!("作業者 {}", w.id);
+            check(seen.insert(key.clone()), &format!("{key} が重複しています"))?;
+            if let Some(row) = self.workers.iter_mut().find(|r| r.id == w.id) {
+                if json!(row) == json!(w) {
+                    delta.note(key, false)
+                } else {
+                    delta.replaced.insert(key, json!(row));
+                    *row = w;
+                }
+            } else {
+                self.workers.push(w);
+                delta.note(key, true)
+            }
+        }
+        for p in processes {
+            protected.processes.insert((p.code.clone(), p.revision));
+            let key = format!(
+                "資源 {} / {}",
+                p.code,
+                p.revision
+                    .map(|r| format!("第{r}版"))
+                    .unwrap_or_else(|| "共通".into())
+            );
+            check(seen.insert(key.clone()), &format!("{key} が重複しています"))?;
+            if let Some(row) = self
+                .processes
+                .iter_mut()
+                .find(|r| r.code == p.code && r.revision == p.revision)
+            {
+                if *row == p {
+                    delta.note(key, false)
+                } else {
+                    delta.replaced.insert(key, json!(row));
+                    *row = p;
+                }
+            } else {
+                self.processes.push(p);
+                delta.note(key, true)
+            }
+        }
+        Ok(())
     }
 }

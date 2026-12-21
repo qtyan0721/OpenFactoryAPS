@@ -280,5 +280,7 @@ function createGanttControls({$,root,e,btn,button,toggle,select,run,render,get,g
     if(ev.target.id!=='gtGrip'||!['ArrowUp','ArrowDown','Home','End'].includes(ev.key))return;
     ev.preventDefault();ratio(ev.key==='Home'?25:ev.key==='End'?75:ui.ratio+(ev.key==='ArrowUp'?-5:5));remember();
   });
-  return {act,tools,focus,reset,marked:id=>marked.has(id),before:()=>{closeMenu();clearDrag();grip=null;}};
+  function selection(){return {ids:[...marked],multi,anchor};}
+  function restore(saved){marked=new Set(saved.ids);multi=saved.multi;anchor=saved.anchor;}
+  return {act,tools,focus,reset,selection,restore,marked:id=>marked.has(id),before:()=>{closeMenu();clearDrag();grip=null;}};
 }
