@@ -213,6 +213,37 @@ async function exercise(){
   await click('dl-time');
   check(impact().includes('見込未定')&&impact().includes('入荷遅れ'),'overdue impact');
   check(document.documentElement.scrollWidth<=window.innerWidth,'delivery layout must fit');
+  // QA12 The same reservation must agree across MRP, receipts and lot history.
+  const inboundRow=()=>$('#mrpPage [data-op="mrp-receive"][data-id="IN-101"]').closest('tr');
+  const lotBalance=()=>[...$('#swContent tr.sel').cells].slice(-3).map(c=>c.textContent).join('/');
+  await click('inbound');
+  check(inboundRow().cells[6].textContent==='1,000 / 0','overdue supply cannot be reserved');
+  await click('tab','trace');
+  await fill('swLotPick','@IN-101');
+  check(lotBalance()==='1,000/0/1,000'&&$('#swContent').innerText.includes('入荷遅れ'),'overdue shortage');
+  await click('dl-open','IN-101');
+  await click('inbound');
+  await click('mrp-reschedule','IN-101');
+  await fill('mrpAt','10:31');
+  await click('mrp-post');
+  check(inboundRow().cells[6].textContent==='1,000 / 1,000','scheduled at current minute');
+  for(const lot of ['PART1','PART2']){
+    await click('mrp-receive','IN-101');
+    await fill('mrpLot',lot);
+    await fill('mrpQty','600');
+    await click('mrp-post');
+  }
+  check(inboundRow().cells[0].textContent.includes('予約不足 200 mm'),'two partial lots cannot be joined');
+  await click('mrp-new');
+  await fill('mrpId','OTHER');
+  await fill('mrpCode','RED');
+  await click('mrp-post');
+  await click('mrp-cancel','IN-101');
+  await click('mrp-tab','report',true);
+  await click('lot','@IN-101');
+  check($('#swLotPick').value==='@IN-101'&&lotBalance()==='1,000/0/1,000','closed supply must not open OTHER');
+  await fill('swLotPick','PART1');
+  check(lotBalance()==='0/600/0','received lot remains available');
   await fill('swSeed','dispatch');
   check(document.querySelectorAll('.swBar').length===40&&$('.plStats').innerText.includes('80 分'),'planning board');
   await click('pl-mode','order');

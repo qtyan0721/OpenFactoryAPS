@@ -15,6 +15,17 @@ function createMrpUI({$,e,btn,input,select,tbl,empty,time,fmt,timeInput,parseTim
   const supplyList=()=>Object.values(reg().supplies).sort((a,b)=>a.at-b.at||a.id.localeCompare(b.id));
   const open=s=>s.remaining>0&&!s.cancelled;
   const late=s=>open(s)&&s.at<state().clock;
+  // A late or cancelled supply still owns its reservations, but contributes
+  // no material until it is rescheduled or received. Never pool split lots.
+  function inbound(key){
+    if(!key.startsWith('@'))return null;
+    const s=reg().supplies[key.slice(1)];
+    if(!s)return null;
+    const reserved=state().lots[key]?.reserved||0;
+    const net=(open(s)&&!late(s)?s.remaining:0)-reserved;
+    const status=s.cancelled?'残取消':!s.remaining?'受入済':late(s)?'入荷遅れ':s.receipts.length?'一部受入':'入荷待ち';
+    return {reserved,net,status,open:open(s)};
+  }
   const itemOptions=()=>Object.values(state().catalog.items).map(i=>[i.code,`${i.code}　${i.name}（${i.unit}）`]);
   const routes=()=>Object.values(state().catalog.routes).flat().map(({route:r})=>
     [r.code+'|'+r.revision,`${r.code} 第${r.revision}版　${r.name}`]);
@@ -160,10 +171,11 @@ function createMrpUI({$,e,btn,input,select,tbl,empty,time,fmt,timeInput,parseTim
   }
   function supplies(){
     const rows=supplyList().map(s=>{
-      const status=s.cancelled?flag('残取消','pending'):!s.remaining?flag('受入済','done'):late(s)?flag('遅れ','blocked'):s.receipts.length?flag('一部受入','running'):flag('入荷待ち','pending');
-      return `<tr><td>${status}</td><td>${e(s.id)}</td><td>${label(s.item)}</td><td>${time(s.at)}</td><td>${quantity(s.qty,s.item)}</td>
+      const {reserved,net,status}=inbound('@'+s.id);
+      const badge=flag(status,late(s)?'blocked':!s.remaining?'done':s.receipts.length&&!s.cancelled?'running':'pending');
+      return `<tr><td>${badge}${net<0?'<br>'+flag('予約不足 '+quantity(-net,s.item),'blocked'):''}</td><td>${e(s.id)}</td><td>${label(s.item)}</td><td>${time(s.at)}</td><td>${quantity(s.qty,s.item)}</td>
         <td>${s.cancelled?'0（取消 '+fmt(s.remaining)+'）':fmt(s.remaining)}</td>
-        <td>${fmt(state().lots['@'+s.id]?.reserved||0)} / ${fmt(open(s)?Math.max(0,s.remaining-(state().lots['@'+s.id]?.reserved||0)):0)}</td>
+        <td>${fmt(reserved)} / ${fmt(Math.max(0,net))}</td>
         <td>${s.receipts.map(v=>jumpLot(v.lot)+' '+fmt(v.qty)+' / '+time(v.at)).join('<br>')||'—'}</td>
         <td>${open(s)&&!form?btn('dl-open','納期試算',s.id,'swLink')+button('receive','受入',s.id,'swLink',!canAct())+button('reschedule','時刻変更',s.id,'swLink',!canPlan())+button('cancel','残取消',s.id,'swLink',!canPlan()):''}</td></tr>`;
     }).join('');
@@ -179,7 +191,7 @@ function createMrpUI({$,e,btn,input,select,tbl,empty,time,fmt,timeInput,parseTim
       <div class="swHeading"><div><h1>材料所要量計画 <small>MRP</small></h1>
         <p>現在 ${time(state().clock)}　未指示の需要 ${reg().plan.demands.length} 件　入荷待ち ${supplyList().filter(open).length} 件</p></div>
       ${ready?`<div class="seg">${tabs.map(([k,title])=>button('tab',title,k,tab===k?'on':'')).join('')}</div>`:''}</div>
-      ${ready&&tab!=='edit'&&!form?`<div class="swBetween swHint dlBanner"><span>${tab==='finite'?'指示済み枠を確保し、材料があれば設備に割り付く最早時刻から所要量を計算します。':tab==='supply'?'指示の予約分を差し引いた空きを表示します。':'製造期限から所要量を逆算します。入荷の遅れと設備待ちは納期影響で確認できます。'}</span>${btn('tab','納期影響を開く','delivery')}</div>`:''}
+      ${ready&&tab!=='edit'&&!form?`<div class="swBetween swHint dlBanner"><span>${tab==='finite'?'指示済み枠を確保し、材料があれば設備に割り付く最早時刻から所要量を計算します。':tab==='supply'?'有効な未入荷残から予約分を差し引きます。入荷遅れ・残取消の空きは0です。':'製造期限から所要量を逆算します。入荷の遅れと設備待ちは納期影響で確認できます。'}</span>${btn('tab','納期影響を開く','delivery')}</div>`:''}
       ${ready?(tab==='edit'?edit():tab==='supply'?(form?editor():'')+supplies():`<div id="mrpResult">${results()}</div>`):
         `<section class="card swPad"><h2>計算に使う品目を登録してください</h2>
         <p>品目を登録すると、直接需要と調達条件を設定できます。製造予定には経路・BOMが必要です。上部の「材料所要量サンプル」で計算例を確認できます。</p>
@@ -270,5 +282,5 @@ function createMrpUI({$,e,btn,input,select,tbl,empty,time,fmt,timeInput,parseTim
           return save({type:'mrp_cancel',id},'未入荷残を取り消しました。',()=>{tab='supply';});
     }
   }
-  return {view,action,reset,inputChanged,leave,pending,awaiting:()=>supplyList().some(open)};
+  return {view,action,reset,inputChanged,leave,pending,inbound,awaiting:()=>supplyList().some(open)};
 }

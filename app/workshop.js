@@ -32,7 +32,7 @@ function parseTime(id){
 }
 const amount=p=>fmt(p.qty)+' '+e(p.unit);
 const portName=p=>e(p.item)+'　'+amount(p);
-const jumpLot=k=>k.startsWith('@')?btn('dl-open',k,k.slice(1),'swLink'):btn('lot',k,k,'swLink');
+const jumpLot=k=>mrpUI.inbound(k)?.open?btn('dl-open',k,k.slice(1),'swLink'):btn('lot',k,k,'swLink');
 const workLink=id=>btn('work',id,id,'swLink');
 const span=(a,b)=>a==null?'—':time(a)+' – '+time(b);
 const diff=(w,r)=>!w.baseline||r.b==null?null:r.b-w.baseline[1];
@@ -418,6 +418,9 @@ function decisionForm(lot){
     ${btn('disposition','判定を登録して再計算',lot.id,'primary')}</div>`;
 }
 
+// Display the signed balance of a reservation separately. General inventory
+// selectors must continue to exclude every @ reference from physical stock.
+const traceBalance=l=>mrpUI.inbound(l.id)?.net??capacity(l);
 function traceView(){
   const lot=state.lots[lotId];
   const list=Object.values(state.lots);
@@ -426,16 +429,25 @@ function traceView(){
     ${select('swLotPick','対象ロット',list.map(v=>[v.id,v.id+'　'+v.material.item]),lotId)}</div></div>`;
   if(!lot)return head+empty('材料と作業を登録するとロットが表示されます。');
   const counts=lot.counts;
-  const info=[['良品',counts?.good],['保留',counts?.hold],['不良',counts?.scrap],['消費済',lot.consumed],['未消費の予約',lot.reserved-lot.consumed],['予約可能',Math.max(0,capacity(lot))]];
+  const arrival=mrpUI.inbound(lot.id);
+  const info=arrival?[
+    ['未消費の予約',arrival.reserved],['予約可能（予定）',Math.max(0,arrival.net)],['予約不足',Math.max(0,-arrival.net)]
+  ]:[['良品',counts?.good],['保留',counts?.hold],['不良',counts?.scrap],['消費済',lot.consumed],['未消費の予約',lot.reserved-lot.consumed],['予約可能',Math.max(0,capacity(lot))]];
+  const label=arrival?'入荷予定　'+arrival.status:
+    (lot.producer?'出力元　'+workLink(lot.producer):'受入材料')+'　'+
+    (state.tracking.kept[lot.id]?'取付維持・一般在庫対象外':runUI.isMonitor(lot)?'監視用・予約対象外':!counts?'未完成':capacity(lot)<0?'良品不足':'入庫済');
   return head+`<section class="card swPad"><div class="swBetween"><h2>${lot.id}　${portName(lot.material)}</h2>
-    <span>${lot.producer?'出力元　'+workLink(lot.producer):'受入材料'}　${state.tracking.kept[lot.id]?'取付維持・一般在庫対象外':runUI.isMonitor(lot)?'監視用・予約対象外':!counts?'未完成':capacity(lot)<0?'良品不足':'入庫済'}</span></div>
+    <span>${label}</span></div>
     ${trackingUI.lotLinks(lot.id)}${runUI.lotLinks(lot.id)}<div class="swLine swBlock">${info.map(([k,v])=>`<span>${k}　<b>${fmt(v)} ${lot.material.unit}</b></span>`).join('　')}</div>
-    <p>未完成分は予定数で予約します。複数の経路で同じ出力ロットを表示する場合、数量は重複して集計しないでください。</p>${decisionForm(lot)}</section>
+    <p>${arrival?'@ は入荷予定の予約です。実在庫は受入ロットで確認してください。予約不足は「納期影響」の「入荷引当の変更」で見直せます。':'未完成分は予定数で予約します。複数の経路で同じ出力ロットを表示する場合、数量は重複して集計しないでください。'}</p>${decisionForm(lot)}</section>
     <section class="card swBlock"><h2 class="swPad">前工程　｜　どこから作ったか</h2>${historyTable(false)}</section>
     <section class="card swBlock"><h2 class="swPad">後工程　｜　どこで使ったか</h2>${historyTable(true)}</section>
-    <section class="card swBlock"><h2 class="swPad">全ロットの残量</h2>${tbl(['ロット','品目','予定・受入数','良品','保留','不良','消費','未消費の予約','予約可能','不足'],list.map(l=>`<tr class="${lot.id===l.id?'sel':''}"><td>${jumpLot(l.id)}</td><td>${e(l.material.item)}</td><td>${amount(l.material)}</td>
-      <td>${fmt(l.counts?.good)}</td><td>${fmt(l.counts?.hold)}</td><td>${fmt(l.counts?.scrap)}</td><td>${fmt(l.consumed)}</td><td>${fmt(l.reserved-l.consumed)}</td><td>${fmt(Math.max(capacity(l),0))}</td>
-      <td class="${capacity(l)<0?'bad':''}">${fmt(Math.max(-capacity(l),0))}</td></tr>`).join(''))}</section>`;
+    <section class="card swBlock"><h2 class="swPad">全ロットの残量</h2>${tbl(['ロット','品目','予定・受入数','良品','保留','不良','消費','未消費の予約','予約可能','不足'],list.map(l=>{
+      const net=traceBalance(l);
+      return `<tr class="${lot.id===l.id?'sel':''}"><td>${jumpLot(l.id)}</td><td>${e(l.material.item)}</td><td>${amount(l.material)}</td>
+      <td>${fmt(l.counts?.good)}</td><td>${fmt(l.counts?.hold)}</td><td>${fmt(l.counts?.scrap)}</td><td>${fmt(l.consumed)}</td><td>${fmt(l.reserved-l.consumed)}</td><td>${fmt(Math.max(net,0))}</td>
+      <td class="${net<0?'bad':''}">${fmt(Math.max(-net,0))}</td></tr>`;
+    }).join(''))}</section>`;
 }
 const getLog=()=>token?data.journal:journal.log;
 function logView(){
