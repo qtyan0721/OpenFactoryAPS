@@ -1,10 +1,11 @@
 'use strict';
 // One selection shared by both panes. The journal is authoritative for
 // undo/redo, including after refresh and on a second workstation.
-function createGanttControls({$,root,e,btn,button,toggle,select,run,render,get,getLog,role,canPlan,
+function createGanttControls({$,root,e,explore,btn,button,toggle,select,run,render,get,getLog,role,canPlan,
     simulate,save,time,span,selectWork,context,stage,remember,ui,modes}){
   let marked=new Set(),multi=false,anchor='',drag=null,grip=null,suppress=false;
   let menu,previous,origin;
+  const preview=GanttExplore.preview({$,context,get,simulate,canPlan,time,span});
   const active=()=>$('plWorkspace')&&!root.hidden&&!root.inert;
   const movable=t=>canPlan()&&Gantt.movable(get(),t);
   function reset(){marked.clear();multi=false;anchor='';closeMenu();}
@@ -51,6 +52,7 @@ function createGanttControls({$,root,e,btn,button,toggle,select,run,render,get,g
       ${toggle('switch','上下分割','split',ui.split)}
       ${ui.split?select('plOther','下段',Object.entries(modes).filter(([k])=>k!==ui.mode),splitMode):''}
       ${toggle('switch','工程待ち','wait',ui.wait)}
+      ${explore.buttons()}
       <div class="gtUndo">${undo('undo','↶ 元に戻す','Ctrl+Z')}${undo('redo','↷ やり直す','Ctrl+Y')}</div>
     </div>${multi||marked.size?`<div class="gtBatch" id="gtBatch">
       <b>${marked.size} 作業選択</b>${button('all','表示分を選択','','',!shown.some(movable))}
@@ -184,7 +186,7 @@ function createGanttControls({$,root,e,btn,button,toggle,select,run,render,get,g
     if(drag){
       for(const b of drag.bars){b.style.transform='';b.classList.remove('moving');}
       root.querySelectorAll('.plTarget,.plCanDrop').forEach(el=>el.classList.remove('plTarget','plCanDrop'));
-      $('gtDragNote')?.remove();
+      preview.stop();
       if(drag.moved){
         suppress=true;setTimeout(()=>{suppress=false;},110);
       }
@@ -213,7 +215,7 @@ function createGanttControls({$,root,e,btn,button,toggle,select,run,render,get,g
     const ids=marked.has(id)?[...marked]:[id];
     const bars=[...grid.querySelectorAll('.swBar')].filter(b=>ids.includes(b.dataset.id));
     drag={b,id,ids,bars,track,grid,x:ev.clientX,y:ev.clientY,unit:+track.dataset.minutes/track.clientWidth,
-      pointer:ev.pointerId,revision:get().revision};
+      pointer:ev.pointerId,revision:get().revision,start:context().model.by.get(id).r.a};
     b.setPointerCapture(ev.pointerId);
   });
   root.addEventListener('pointermove',ev=>{
@@ -233,11 +235,7 @@ function createGanttControls({$,root,e,btn,button,toggle,select,run,render,get,g
     root.querySelector('.plTarget')?.classList.remove('plTarget');
     const target=dropTarget(ev,drag),ok=allowed(target,drag.ids,get());
     if(ok)target.classList.add('plTarget');
-    const n=Math.abs(dx)<5?0:Math.round(dx*drag.unit/5)*5;
-    const note=$('gtDragNote');
-    note.textContent=drag.ids.length+' 作業　'+(n>=0?'+':'')+n+' 分'+(vertical&&target!==drag.track?'　'+(ok?target.dataset.worker||get().lanes[+target.dataset.lane]:'移動不可'):'');
-    note.style.left=Math.max(4,Math.min(innerWidth-note.offsetWidth-8,ev.clientX+12))+'px';
-    note.style.top=Math.max(4,ev.clientY-42)+'px';
+    preview.update(drag,target,ev.clientX,ev.clientY);
   });
   for(const name of ['pointercancel','lostpointercapture'])root.addEventListener(name,ev=>{
     if(grip?.pointer===ev.pointerId){grip=null;remember();}
@@ -254,19 +252,10 @@ function createGanttControls({$,root,e,btn,button,toggle,select,run,render,get,g
     run(async()=>{
       const v=get(),{model}=context();
       if(!canPlan()||v.revision!==d.revision)throw Error('最新版の作業を確認してください。');
-      const resource={},labels=[];
-      if(target!==d.track){
-        if(target.dataset.worker)resource.worker=target.dataset.worker;
-        else if(target.hasAttribute('data-lane'))resource.lane=+target.dataset.lane;
-        else return;
-        labels.push(resource.worker?'担当 '+resource.worker:'設備 '+v.lanes[resource.lane]);
-      }
-      const dx=ev.clientX-d.x;
-      const delta=Math.abs(dx)<5?0:Math.round(dx*d.unit/5)*5;
-      if(!labels.length&&!delta)return;
+      const spec=GanttExplore.request(d,target,ev.clientX,v,time);
+      if(!spec)return;
+      const {delta,resource,detail}=spec;
       const edits=Gantt.batch(v,model,d.ids,delta,resource);
-      if(delta)labels.push(d.ids.length===1?'開始下限 '+time(edits[0].earliest):(delta>0?'+':'')+delta+' 分');
-      const detail=labels.join('　');
       if(d.ids.length>1)return stage(edits,d.ids.length+' 作業を一括移動',detail);
       const cmd=Planning.condition(v,edits),next=simulate(cmd);
       const r=next.schedule.find(x=>x.id===d.id);

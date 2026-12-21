@@ -1,0 +1,66 @@
+/* Dedicated Gantt controls. Nothing here changes the widths of work bars. */
+#workshop .gxTools{display:flex;align-items:center;gap:3px;flex-wrap:wrap;max-width:100%;padding-inline-start:6px;border-inline-start:1px solid #c5d4de}
+#workshop .gxTools button{display:inline-flex;align-items:center;justify-content:center;gap:4px;padding-inline:7px;white-space:nowrap;min-height:30px;font-size:var(--gui-note,12px)}
+#workshop .gxTools button[aria-pressed=true]{background:#deefed;color:#004e46;border-color:#79ada7}
+#workshop .gxTools button:hover{background:#e5eef6;color:#073953;border-color:#76a9c8}
+#workshop .gxTools button:focus-visible,#gxMap [role=slider]:focus-visible{outline:3px solid #176997;outline-offset:1px}
+#gxLegend{display:flex;flex-wrap:wrap;align-items:center;gap:6px 13px;padding:5px 12px;background:#fff;border-top:1px solid #dbe5ec;color:#446179;font-size:var(--gui-note,13px);line-height:1.5}
+#gxLegend[hidden]{display:none}
+#gxLegend b{color:#112d46;overflow-wrap:anywhere}
+#gxLegend .gxPre{color:#005d78;border-block-end:3px solid #067d9a}
+#gxLegend .gxPost{color:#914009;border-block-end:3px dashed #b45413}
+#workshop .swBar[data-gx-route]::before{content:"";position:absolute;left:0;right:0;top:0;pointer-events:none}
+#workshop .swBar[data-gx-route=before]::before{border-top:4px solid #007b9c}
+#workshop .swBar[data-gx-route=after]::before{border-top:4px dashed #b34c0a}
+#workshop .swBar[data-gx-route=here]{outline:3px double #132e49;outline-offset:2px}
+#workshop #gxTip,#workshop #gtDragNote{box-sizing:border-box;position:fixed;pointer-events:none;z-index:84;max-width:calc(100vw - 12px);border-radius:9px;box-shadow:0 8px 28px #102f4b38;overflow-wrap:anywhere}
+#workshop #gxTip{width:311px;padding:12px 14px;background:white;color:#173a53;border:1px solid #a7c4d5;border-top:4px solid #087466;font-size:var(--gui-text,14px);line-height:1.5}
+#gxTip div{display:flex;align-items:flex-start;gap:8px;justify-content:space-between}
+#gxTip div span{color:#104d76;background:#e5f1fc;font-size:12px;padding:2px 5px;border-radius:4px;white-space:nowrap}
+#gxTip small{display:block;color:#3b5f78;font-size:var(--gui-note,12px);margin-top:2px}
+#gxTip dl{display:grid;grid-template-columns:6em minmax(0,1fr);margin:8px 0;padding-top:7px;border-top:1px solid #dbe5ea;gap:3px 5px}
+#gxTip dt{color:#48657a}
+#gxTip dd{margin:0;text-align:right;font-weight:600;font-variant-numeric:tabular-nums}
+#gxTip strong{display:block;text-align:right;color:#006654}
+#gxTip strong.gxLate{color:#a12c1b}
+#workshop #gtDragNote{padding:10px 14px;font-size:var(--gui-text,14px);background:#112f45;color:#fff;line-height:1.65;white-space:pre-line;font-variant-numeric:tabular-nums;border-left:4px solid #5ce4c6;max-width:min(434px,calc(100vw - 12px))}
+#workshop #gtDragNote.gxBad{background:#51251c;border-left-color:#ffb18a}
+#workshop #gtMenu{z-index:86}
+#gxCursor>*{position:fixed;z-index:51;pointer-events:none}
+#gxCursor i{border-left:1px dashed #0b4b69;box-shadow:1px 0 #ffffff9c}
+#gxCursor b{border-top:1px dashed #0b4b69;box-shadow:0 1px #ffffff9c}
+#gxCursor span{background:#124c64;color:white;border-radius:4px;padding:3px 6px;font-size:13px;font-variant-numeric:tabular-nums;line-height:1.5}
+#gxMap{background:#f2f7fa;border-top:1px solid #bfd4df;padding:5px 11px 9px}
+#gxMap .gxScale{display:flex;align-items:center;gap:9px;color:#3c617a;font-size:var(--gui-note,12px);margin-bottom:4px;flex-wrap:wrap;font-variant-numeric:tabular-nums}
+#gxMap output{color:#055f55;margin-inline:auto;font-weight:650}
+#gxMap .gxMapPlot{height:60px;position:relative;border:1px solid #b1c9d7;cursor:crosshair;border-radius:4px;touch-action:none;overflow:hidden;user-select:none;background:#fff}
+#gxMap canvas{width:100%;height:100%;display:block}
+#gxMap i{pointer-events:none;position:absolute;border:2px solid #00695b;border-radius:3px;background:#00aea216;box-shadow:0 0 0 2000px #143f5930;min-width:3px;min-height:3px;box-sizing:border-box}
+html.gxLock,html.gxLock body{overflow:hidden}
+#workshop.gxFull .plChart{position:fixed;inset:0;z-index:40;background:white;display:flex;flex-direction:column;align-items:stretch;overflow:auto;max-height:none;max-width:none;border-radius:0}
+#workshop.gxFull .plChart>*{flex-shrink:0}
+#workshop.gxFull .plChart>.gtScroller,#workshop.gxFull .plChart>#gtPanes{flex:1 0 165px;max-height:none;height:auto;min-height:165px}
+#workshop.gxFull .plChart>#gtPanes{min-height:380px}
+#workshop.gxFull .gtActions{position:sticky;top:0;z-index:14}
+@media(max-width:750px){
+ #workshop .gxTools{padding-inline-start:0;border:none;gap:4px}
+ #workshop .gxTools button{min-height:34px;padding-inline:6px}
+ #gxMap .gxMapPlot{height:48px}
+ #gxMap .gxScale{gap:4px}
+}
+@media(max-width:485px){
+ #workshop .gxTools{width:100%}
+ #workshop .gxTools button{flex:auto}
+ #workshop .gxTools svg{display:none}
+ #gxMap output{order:1;flex-basis:100%;text-align:center}
+ #gxMap .gxScale span:first-of-type{margin-inline-start:auto}
+}
+@media(max-height:430px){
+ #workshop #gxTip,#workshop #gtDragNote{font-size:12px;line-height:1.3;padding:6px 9px}
+ #workshop.gxFull .gtActions{position:relative}
+}
+
+#workshop .plChart:has([data-gx-route]) .swBar:not([data-gx-route]){filter:saturate(.48)}
+#workshop.gxFull #swMessage:not([hidden]){position:fixed;bottom:4px;left:5%;right:5%;z-index:79;pointer-events:none}
+#workshop #gtDragNote{line-height:1.58;font-variant-numeric:tabular-nums}
+#gxCursor b{border-color:#1744689c}
