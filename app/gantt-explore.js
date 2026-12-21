@@ -419,7 +419,11 @@ const GanttExplore=(()=>{
       q('.gtActions').after(legend);
       chain();overview();
     }
-    return {buttons,before,after};
+    function view(){
+      const {wheel,chain,cross,map}=prefs;
+      return {wheel,chain,cross,map};
+    }
+    return {buttons,before,after,view,setView:value=>Object.assign(prefs,value)};
   }
   return {setup,request,outcome,relatives,preview};
 })();

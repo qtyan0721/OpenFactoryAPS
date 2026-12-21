@@ -87,6 +87,6 @@ const PlanDisplay=(()=>{
       dialog.remove();
     }
   }
-  return {init,density,resize,scope,confirmIssue};
+  return {key,init,density,resize,scope,confirmIssue};
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=PlanDisplay;

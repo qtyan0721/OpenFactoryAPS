@@ -233,6 +233,34 @@ async function exercise(){
   await fill('swSeed','staff');
   const journal=()=>JSON.parse(localStorage.getItem('OpenFactoryAPS.v25.staff')||'[]');
   check($('#plScroll').dataset.mode==='person','staff view');
+  // Switch display only, with real unsaved fields in a live planning board.
+  const pv=async(op,i)=>{
+    const b=$('#pvDialog [data-pv="'+op+'"]'+(i==null?'':'[data-i="'+i+'"]'));
+    check(b&&!b.disabled,'view action '+op);
+    b.click();await settle();
+  };
+  await click('pl-multi');
+  $('#gtMinutes').value='17';$('#plFloor').value='11:32';$('#plUrgent').checked=true;
+  const draft=()=>$('#gtMinutes')?.value==='17'&&$('#plFloor')?.value==='11:32'&&$('#plUrgent')?.checked;
+  await click('pl-settings');
+  check(draft(),'opening display controls must retain pending edits');
+  await click('pl-settings');
+  await click('pl-views');
+  check($('#pvDialog').open&&$('#pvDialog').scrollWidth<=$('#pvDialog').clientWidth,'view dialog fits');
+  $('#pvName').value='交替時';
+  $('#pvSave').click();
+  check($('#pvList').innerText.includes('交替時'),'save current view');
+  await pv('use',1);
+  check($('#plScroll').dataset.mode==='machine'&&$('#plSecond')?.dataset.mode==='person'&&$('#gxMap')&&draft(),'equipment + people');
+  await click('pl-views');await pv('use',2);
+  check($('#plScroll').dataset.mode==='order'&&$('#plColor').value==='due'&&draft(),'delivery layout');
+  await click('pl-views');await pv('use',0);
+  check($('#workshop').dataset.density==='large'&&$('#plColor').value==='status'&&draft(),'floor layout');
+  await click('pl-views');await pv('use',3);
+  check($('#plScroll').dataset.mode==='person'&&!$('#plSecond')&&draft()&&!journal().length,'saved view did not edit workshop');
+  await click('pl-views');await pv('reset');
+  check(!localStorage.getItem('OpenFactoryAPS.board.views.v1')&&draft()&&!journal().length,'reset display only');
+  await click('pl-clearMarks');
   $('[data-ga=delay]').click();
   const diag=$('#gaPanel');
   check(diag?.innerText.includes('開始待ち 65分')&&diag.textContent.includes('P02 勤務外・不在 45分'),'waiting time and closed hours are distinct');
