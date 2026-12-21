@@ -75,11 +75,12 @@ function createCatalogUI({$,e,btn,input,select,tbl,empty,num,fmt,time,span,portN
     }).join(''))+activity;
   }
   function wherePanel(def){
-    const items=Object.values(catalog().items),first=def.inputs[0]?.material.item;
-    if(!items.length)return '';
+    const options=MasterData.materialOptions(catalog());
+    if(!options.length)return '';
+    const first=def.inputs[0]?.material.item??options[0][0];
     return card('この品目を使う経路を探す（逆引き）',
-      '<div class="swPad">'+select('catWhere','原材料・仕掛品',items.map(i=>[i.name,i.code+'　'+i.name]),first)+
-      '</div><div id="catUsed">'+whereTable(first||items[0].name)+'</div>');
+      '<div class="swPad">'+select('catWhere','原材料・仕掛品',options,first)+
+      '</div><div id="catUsed">'+whereTable(first)+'</div>');
   }
   function bomReport(def,n,prev){
     if(!Number.isInteger(n)||n<1||n>160)return empty('試算するセット数を1～160の整数で入力してください。');

@@ -50,6 +50,7 @@
 |---|---|---|
 | Excelの表を品目・工程・指示に対応させたい | [マスタと取込](catalog.md) | [取込例](../examples/import.json) |
 | 人数、資格、勤務時間、費用を設定したい | [人員配置](workforce.md) | [人員計画](../examples/workforce.json) |
+| ガントで5分の取出しを調べて元の位置に戻りたい | [作業を探す（第3段階・開発中）](gui-gantt.md) | [人員計画](../examples/workforce.json) |
 | 入荷が遅れたときの顧客納期を知りたい | [納期影響](delivery.md) | [入荷変更](../examples/delivery-delay.json) |
 | 線材の集合・分割や組立履歴を追いたい | [製造履歴](tracking.md) | [製造例](../examples/line.json) |
 
