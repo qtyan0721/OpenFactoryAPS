@@ -13,7 +13,17 @@
 
 現行の登録順、GA、SA、併用はいずれも前者を返す。設備2を手で指定した場合は4方式とも後者を返す。通常の配置は、直近の完了時刻と段取りが同じときに希望設備を優先する。このため評価回数を増やしても、この例の設備2は選ばれない。
 
-## 手元で試す
+## Windows 配布版で同じ例を確認する
+
+同梱の[架空入力](../examples/optimizer.json)を使い、通常の計算核で2案を別々に再現できる。実際の計画や端末の履歴には影響しない。
+
+1. 展開先のフォルダーで PowerShell を開き、`.\schedule-core.exe .\examples\optimizer.json` を実行する。出力の `delivery.orders.J0.eta` は70。
+2. 入力ファイルを `examples` フォルダー内の `trial.json` にコピーする。コピーの `"overrides": []` だけを `"overrides": [{"id":"J0-1-S0","lane":1}]` に置き換え、UTF-8で保存する。
+3. `.\schedule-core.exe .\examples\trial.json` を実行する。同じ項目が45になり、`margin` は−25から0になる。
+
+## 開発版で代替案を自動探索する
+
+以下はソースコードとRustの開発環境を用意した場合の手順。Windows 配布版に比較専用の実行ファイルは含まれない。
 
 v0.25.3（[dd5c5b8](https://github.com/qtyan0721/OpenFactoryAPS/commit/dd5c5b80ab26025d985621d1ac0bd2517e17ba6c)）を取り込んだ開発ブランチの Rust ライブラリと実行例で試せる。製品画面、共有サーバー、通常の `schedule-core` の入出力、4方式の配置規則、確定記録は変えていない。ファイルの保存や外部送信は行わない。
 
@@ -26,12 +36,12 @@ cargo test --locked --test optimizer
 
 ### 選び方
 
-[計算処理](../src/production/optimizer.rs) は、履歴を1回読み込み、元の状態のコピーごとに1作業の設備だけを仮指定する。指定方式で全体を計画し直し、材料所要量、納入見込みと人員評価額を計算する。指定方式が登録順以外なら、設備を変えずに登録順で計算した案も別に比べる。両案とも、試した候補の中で現行案より上位のものだけを返す。確定・保存・自動切替はしない。
+[計算処理](https://github.com/qtyan0721/OpenFactoryAPS/blob/2a41618dc53be8b92477747cfe71e61e7dbcf916/src/production/optimizer.rs) は、履歴を1回読み込み、元の状態のコピーごとに1作業の設備だけを仮指定する。指定方式で全体を計画し直し、材料所要量、納入見込みと人員評価額を計算する。指定方式が登録順以外なら、設備を変えずに登録順で計算した案も別に比べる。両案とも、試した候補の中で現行案より上位のものだけを返す。確定・保存・自動切替はしない。
 
 | 結果 | どう読むか |
 |---|---|
 | `current` | 入力した方式の計画。同じ方式で確定した直後なら確定結果を使う。 |
-| `proposal` | [納期回復案](../app/planning.js)と同じ優先順で、納入見込不明、未割付、遅れる製番数、遅れ合計分、変更作業数、段取り分を先頭から比較する。最初に差がついた項目の小さい方を選ぶ。 |
+| `proposal` | [納期回復案](https://github.com/qtyan0721/OpenFactoryAPS/blob/2a41618dc53be8b92477747cfe71e61e7dbcf916/app/planning.js)と同じ優先順で、納入見込不明、未割付、遅れる製番数、遅れ合計分、変更作業数、段取り分を先頭から比較する。最初に差がついた項目の小さい方を選ぶ。 |
 | `guarded` | 同じ候補のうち、遅れる製番数と遅れ合計分がどちらも現行以下の案に絞ってから上記の順で選ぶ。個々の製番の遅れや費用は増える場合がある。 |
 | `null` | その条件で改善案がなければ現行案を維持する。最適性や改善不能を示すものではない。 |
 
@@ -39,7 +49,7 @@ cargo test --locked --test optimizer
 
 ### 入出力と制限
 
-- ライブラリの入口は `schedule_core::production::optimizer::preview(Workshop, limit)`。[実行例](../examples/optimizer_preview.rs)は `aps.workshop.v1` の計算入力を1ファイルで受け取る。端末のバックアップを直接は読めない。4 MiBまで。取込・切断・所要量の別の試算が入力に含まれる場合は先に取り除く。
+- ライブラリの入口は `schedule_core::production::optimizer::preview(Workshop, limit)`。[実行例](https://github.com/qtyan0721/OpenFactoryAPS/blob/2a41618dc53be8b92477747cfe71e61e7dbcf916/examples/optimizer_preview.rs)は `aps.workshop.v1` の計算入力を1ファイルで受け取る。端末のバックアップを直接は読めない。4 MiBまで。取込・切断・所要量の別の試算が入力に含まれる場合は先に取り除く。
 - 試す設備変更の上限は1〜32件で、省略時は8件。出力 `aps.optimizer.preview.v1` の `available` は全候補数、`tried` は検査数、`truncated` は未検査の候補があるか、`rejected` は無効な案と理由。登録順との追加比較は `compared_base` に示し、設備変更の枠を使わない。
 - `engine` は計算核のパッケージ版、`objective` は試算の比較規則、`revision` は入力履歴の件数、`seed` は初期データ名。探索する方式の1回あたりの設定は `search_seed=42`、`search_budget=600`。実行回数の実測値ではない。登録順は乱数探索を行わない。同じ入力件数でも中身が違う場合があり、更新番号だけで別端末に案を適用しない。
 - 各計画の `score` は順に `unknown`、`blocked`、`late`、`minutes`、`changed`、`setup`。納期は通常の納入見込み一覧と同じ製番単位で、未指示の予定や出荷・輸送時間を含む。未定は遅れ集計から外し `unknown` に数える。`blocked` は作業単位。段取りは未着手分のみで、共同炉ランは1回数える。
@@ -58,7 +68,7 @@ cargo test --locked --test optimizer
 
 改善案がなければ現行案を集計した。例22では2件145分から2件100分になった。例39では3件80分から2件95分となり、件数を減らすと合計が15分増えた。後者の条件では例39の現行案を維持した。どちらも例番号は0始まり。40例に人員・工具・炉ラン・分割は含まれず、実工場の改善率には換算できない。
 
-[試験](../tests/optimizer.rs)で旧版の確定記録、取消、勤務、担当・工具、停止、開始下限、固定、着手、輸送時間、未定、費用を検査する。40例は[Pythonの検算](../scripts/check-optimizer.py)で再現する。標準の出力先を使う場合は以下のコマンドを実行する。Windows では両方の実行ファイル名の末尾に `.exe` を付ける。
+[試験](https://github.com/qtyan0721/OpenFactoryAPS/blob/2a41618dc53be8b92477747cfe71e61e7dbcf916/tests/optimizer.rs)で旧版の確定記録、取消、勤務、担当・工具、停止、開始下限、固定、着手、輸送時間、未定、費用を検査する。40例は[Pythonの検算](https://github.com/qtyan0721/OpenFactoryAPS/blob/2a41618dc53be8b92477747cfe71e61e7dbcf916/scripts/check-optimizer.py)で再現する。標準の出力先を使う場合は以下のコマンドを実行する。Windows では両方の実行ファイル名の末尾に `.exe` を付ける。
 
 ```sh
 cargo build --locked --bin schedule-core --example optimizer_preview

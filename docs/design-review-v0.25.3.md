@@ -20,6 +20,12 @@
 
 QA10（#16）も統合。最新の取込とプレビューでは入荷予定番号から受入実績を作れない。従来の履歴は同じ在庫数で再生する。tests/receipt_lots.rs と server_tests/test_receipt_lots.py で分納、競合と再送を確認する。
 
+## ガント操作とWindows版の追補
+
+[#17](https://github.com/qtyan0721/OpenFactoryAPS/pull/17) は移動候補の試算とドロップに同じ時刻・資源の指定を使用する。試算は計画と材料を更新しない。古い試算は捨て、確認を取り消すと記録を増やさない。scripts/check-gantt-explore.py で移動中と確定前の担当・納入見込・超過件数を照合する。
+
+[#19](https://github.com/qtyan0721/OpenFactoryAPS/pull/19) は Windows CI で Chrome と Edge の両方を実行する。画面試験の有無と成功を区別し、実行ごとに 1366px と 390px の完了を確認する。Windows 11 実機の操作性試験は別に実施する。
+
 ## 検査の再実行
 
 1. README の手順で Rust、WebAssembly の web プロファイル、単体HTMLをビルドする。cargo test --locked で製造・材料・版管理を検査し、node --test で表示・計算の一致を確認する。
