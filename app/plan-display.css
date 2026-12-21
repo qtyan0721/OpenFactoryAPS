@@ -1,0 +1,143 @@
+/* Density is local to the planning board. Chart rows and the SVG links share
+   the existing pixel geometry, so vary typography and controls, not time. */
+#workshop {
+  --gui-text:14px; --gui-note:12px; --gui-hit:34px; --gui-gap:8px; --gui-pad:8px;
+}
+#workshop[data-density=compact] {
+  --gui-text:12px; --gui-note:11px; --gui-hit:29px; --gui-gap:5px; --gui-pad:5px;
+}
+#workshop[data-density=large] {
+  --gui-text:16px; --gui-note:14px; --gui-hit:42px; --gui-gap:11px; --gui-pad:11px;
+}
+#workshop:has(.plTop) #swNav button {
+  font-size:max(12px,var(--gui-note)); min-height:var(--gui-hit);
+  padding:var(--gui-pad) clamp(6px,.6vw,11px);
+}
+#workshop:has(.plTop) #swNav .picked {color:#005549;background:#e3f4f0}
+#workshop:has(.plTop) #swTools {font-size:var(--gui-note)}
+#workshop:has(.plTop) #swTools :is(button,select) {min-height:var(--gui-hit);font-size:var(--gui-text)}
+#workshop:has(.plTop) .swMain {padding-top:calc(var(--gui-gap) + 3px)}
+#workshop .plTop {gap:var(--gui-gap);margin-bottom:var(--gui-gap)}
+#workshop .plTop h1 {font-size:calc(var(--gui-text) + 7px)}
+#workshop .plTop span {font-size:var(--gui-note);color:#3f586a}
+#workshop .plTop .swLine {gap:var(--gui-gap)}
+.guiScale {display:grid;gap:2px}
+#workshop #guiScaleStatus {color:#853705;max-width:25em}
+.guiScale span:empty {display:none}
+#workshop :is(.plTop,.plStage,.plPane,.wfSummary) :is(button,select,input):not(.swBar,.plHeat,.gtCheck,[type=checkbox]) {
+  font-size:var(--gui-text);min-height:var(--gui-hit);padding:3px var(--gui-pad);
+}
+#workshop :is(.plTop,.plStage,.plPane,.wfSummary) :is(label,.swTag) {font-size:var(--gui-note)}
+#workshop .plTop button.primary {padding-inline:calc(var(--gui-pad) + 5px)}
+#workshop .plTools input {flex:1 1 145px;min-width:105px}
+#workshop .plAdjust :is(select,input[type=text]) {max-width:100%;width:auto}
+#workshop .plAdjust input[type=text] {width:7em}
+#workshop .plAdjust label {min-height:var(--gui-hit);max-width:100%}
+#workshop .plAdjust input[type=checkbox] {width:17px;height:17px;cursor:pointer}
+#workshop .plPane .gtCheck {width:26px;height:26px;font-size:14px}
+#workshop .plFiltered {flex-wrap:wrap;font-size:var(--gui-note);gap:4px}
+#workshop :is(.gtActions,.plTools,.plTabs) {padding:var(--gui-pad);gap:var(--gui-gap)}
+#workshop .plTools .plOn:not(.plSeg *),#workshop .plTabs .plOn {
+  color:#004d43;border-color:#86b8af;background:#def2ec;
+}
+#workshop .plTools .plSeg .plOn {background:#163f59;color:#fff}
+#workshop .plStats button {font-size:var(--gui-text);padding:var(--gui-pad);gap:var(--gui-gap);color:#314b60}
+#workshop .plStats button.plBad,#workshop .plBad b {color:#a03120}
+#workshop .plStats small {font-size:var(--gui-note)}
+#workshop .plStats b {font-size:calc(var(--gui-text) + 6px)}
+#workshop .wfSummary>div {padding:calc(var(--gui-pad) - 2px) 12px}
+#workshop .wfSummary :is(strong,b) {font-size:calc(var(--gui-text) + 1px)}
+#workshop :is(.wfSummary small,.wfDetail,.plKey,.plPrefs,.gtNote,.gtUnassigned,.plPane th) {font-size:var(--gui-note)}
+#workshop .plKey span {color:#425d73}
+#workshop .plPane :is(table,td) {font-size:var(--gui-text)}
+#workshop .plPane :is(td,th) {padding:calc(var(--gui-pad) - 2px) calc(var(--gui-pad) + 3px)}
+#workshop .plGrid :is(.plTick,.plNow,.swBar,.plHeat,.gtUsed,.swMachine small) {font-size:var(--gui-note)}
+#workshop .plGrid .swMachine {font-size:var(--gui-text);line-height:1.18}
+#workshop .plGrid .swAxis .swMachine {font-size:var(--gui-note);padding-inline:5px}
+#workshop[data-density=large] .gtScroller {--names:132px}
+#workshop .plGrid .plNow {background:#a43f1c}
+#workshop .plGrid .plHeat.deep {background:#216962}
+#workshop .plSide :is(.swBetween,dl,.guiDue) {font-size:var(--gui-text)}
+#workshop .plSide :is(dt,p,.swMaterial b) {font-size:var(--gui-note);color:#3d566a}
+#workshop .plSide strong {font-size:calc(var(--gui-text) + 1px)}
+#workshop .plSide dl {gap:var(--gui-gap)}
+#workshop .plSide .plDetails {padding:calc(var(--gui-pad) + 4px)}
+#workshop .plCustomer {line-height:1.5;color:#274961;background:#edf5fb}
+.guiDue {margin-top:5px;display:flex;gap:5px 14px;flex-wrap:wrap}
+.guiDue span {white-space:nowrap}
+#workshop .plCustomer .bad {color:#a4311e}
+#workshop .plRoute {max-height:calc(2 * var(--gui-hit) + 12px)}
+#workshop .plTop select,#workshop .plStage select {max-width:100%}
+#workshop:has(.plTop) :is(button,select,input,summary,[tabindex]):focus-visible,#guiIssue :focus-visible {
+  outline:3px solid #005596;outline-offset:-3px;box-shadow:inset 0 0 0 5px #fff;
+}
+#workshop .plGrid .swBar:focus-visible {outline:3px solid #0e2a45;outline-offset:1px;z-index:4}
+@media(min-width:991px) {
+  #workshop:not([data-density=compact]) .plStage {grid-template-columns:minmax(0,1fr) clamp(285px,22vw,326px)}
+  #workshop[data-density=large] .plStage {grid-template-columns:minmax(0,1fr) 330px}
+}
+@media(max-width:1170px) {
+  #workshop .plTop .swLine {flex:1 1 auto;justify-content:flex-end;flex-wrap:wrap}
+  #workshop .plStats button {padding-inline:7px}
+}
+@media(max-width:850px) {
+  #workshop .plSide {display:block}
+  #workshop .gtScroller {--names:110px}
+  #workshop[data-density=large] .gtScroller {--names:122px}
+  #workshop .plDetails dl {grid-template-columns:auto 1fr}
+  #workshop .plStats {display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+  #workshop .plStats button {gap:4px;flex-wrap:wrap;white-space:normal;padding:5px 2px;border-bottom:1px solid #dde8ef}
+  #workshop .plStats small {display:block;flex-basis:100%}
+  #workshop .plStats b {font-size:calc(var(--gui-text) + 3px)}
+  #workshop .plStats button.plBad {overflow-wrap:normal}
+}
+@media(max-width:660px) {
+  #workshop .plTop .swLine {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+  #workshop .plTop .swLine label {display:grid;text-align:left;justify-content:stretch;gap:3px;min-width:0}
+  #workshop .plTop .swLine select {margin:0;width:100%;min-width:0}
+  #workshop .plTop button.primary {grid-column:1/-1}
+  #workshop .plTop .swLine button {white-space:normal}
+  #workshop .plTools {padding:6px;gap:5px}
+  #workshop .plSeg,#workshop .plZoom {max-width:100%;flex-wrap:wrap}
+  #workshop .plTools :is(.plSeg,.plZoom) button {padding-inline:6px}
+  #workshop .plAdjust {gap:6px}
+  #workshop .plAdjust select {max-width:10em}
+  #workshop .wfSummary>div {padding:5px 8px}
+  #workshop .wfSummary>div:last-child {justify-content:flex-start}
+}
+@media(max-width:390px) {
+  #workshop .plStats button {flex-direction:column;gap:0}
+  #workshop .plStats small {flex-basis:auto}
+  #workshop .plStats button.plBad {overflow-wrap:anywhere}
+}
+/* The modal is a sibling of the inert board. Keep both actions reachable
+   without scrolling through the work list, also on a short viewport. */
+#guiIssue {
+  width:min(680px,calc(100% - 24px));max-width:none;max-height:calc(100dvh - 24px);
+  padding:0;border:1px solid #a1b6c3;border-radius:12px;background:#fff;color:#142f44;
+  box-shadow:0 16px 60px #061f3640;
+}
+#guiIssue[open] {display:flex;flex-direction:column}
+#guiIssue::backdrop {background:rgb(11 34 52 / .52)}
+.guiIssueBody {overflow:auto;overscroll-behavior:contain;padding:22px 24px 14px}
+.guiIssueMeta {font-weight:650;font-size:14px;color:#006455}
+#guiIssue h2 {font-size:21px;line-height:1.5;margin:6px 0 14px}
+#guiIssue p,#guiIssue details {font-size:15px;color:#294358;line-height:1.65}
+#guiCounts,#guiIssue .guiWarn {padding:10px 12px;font-size:15px;border-radius:5px;background:#e8f4f1;color:#005247}
+#guiIssue .guiWarn {color:#823900;background:#fff1dd}
+#guiIssue #guiNotice {margin-top:9px}
+#guiIssue #guiUndo {color:#893421;font-weight:600}
+#guiIssue summary {padding:6px 0;color:#145887}
+#guiIssue details {padding:6px 0}
+#guiIssue .guiList {overflow:auto;max-height:26vh;border:1px solid var(--line);border-radius:5px}
+#guiIssue :is(td,th) {text-align:left;padding:7px 10px;font-size:13px;letter-spacing:0}
+#guiIssue thead {position:sticky;top:0;background:#eef4f8;z-index:1}
+#guiIssue tbody tr {cursor:default}
+#guiIssue tbody small {display:block;color:#3c586c;font-size:12px}
+#guiIssue form {display:flex;justify-content:flex-end;gap:12px;padding:14px 24px;background:#f4f8fb;border-top:1px solid var(--line)}
+#guiIssue form button {min-width:104px;min-height:42px;font-size:15px;padding:6px 12px}
+@media(max-width:540px) {
+  .guiIssueBody,#guiIssue form {padding:14px}
+  #guiIssue h2 {font-size:18px}
+  #guiIssue form button {min-width:0;flex:1 1 auto}
+}

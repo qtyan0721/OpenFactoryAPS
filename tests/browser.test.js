@@ -31,6 +31,8 @@ async function exercise(){
   const read=()=>JSON.parse(localStorage.getItem('OpenFactoryAPS.v25.line')||'[]');
   const op=s=>'tr-fab-'+s;
   await settle();
+  check(EngineBridge.ready&&!$('#swBootError')&&$('#workshop .brand').innerText.includes('0.25.3')&&
+    $('#swNav [data-id="board"]')&&$('#swContent').textContent.trim(),'manufacturing application startup');
   await fill('swSeed','line');
   await click(op('new'));
   check($('#wfLot').value==='','manual orders must not silently select a reel');
@@ -247,7 +249,27 @@ async function exercise(){
   await click('pl-redo');
   check(journal().length===3,'one event per batch / undo / redo');
   await fill('swSeed','workforce');
+  // Locate a short phase without hiding adjacent work or editing the plan.
+  await fill('plSearch','W101');
+  const originalBars=document.querySelectorAll('#plScroll .swBar').length;
+  await click('pl-find-open');
+  await fill('gfQuery','Ｅ１　Ｐ０２ 取出し');
+  check($('#gfResults .gfBest')?.textContent.includes('09:10'),'unloading duty');
+  $('#gfResults .gfPick').click();await settle();
+  check($('#gfTrail')?.textContent.includes('09:10 – 09:15')&&$('#plScroll .gfTarget')?.dataset.id==='E1','selected duty');
+  check(document.querySelectorAll('#plScroll .swBar').length>originalBars,'context restored while finding');
+  await click('pl-find-back');
+  check(!$('#gfTrail')&&$('#plSearch').value==='W101'&&document.querySelectorAll('#plScroll .swBar').length===originalBars,'return from search');
+  check(!localStorage.getItem(WorkshopJournal.key('workforce')),'finding a duty cannot save a command');
+  await fill('plSearch','');
   check(document.querySelectorAll('#plScroll .wfMonitor').length===2,'two monitoring bands');
+  await fill('plSearch','ZZZ');
+  await click('issue');
+  check($('#guiIssue[open]')&&$('#guiCounts').textContent.includes('条件に合わない 14件も確定'),'pending outside a zero-result search');
+  check(document.activeElement===$('#guiIssue button[value=cancel]'),'default action must be cancel');
+  document.activeElement.click();await settle();
+  check(!$('#guiIssue')&&!localStorage.getItem(WorkshopJournal.key('workforce')),'cancel leaves the journal unchanged');
+  await fill('plSearch','');
   await click('labor','cost');
   await click('cap-wf-compare');
   check(document.querySelectorAll('[data-op=cap-wf-pick]').length===4,'four staffing scenarios');
@@ -257,6 +279,30 @@ async function exercise(){
   check($('.wfSummary').innerText.includes('327,046'),'normal hours only');
   await click('pl-undo');
   check($('.wfSummary').innerText.includes('41,124'),'restore staffing policy');
+  // A ticket, an order ID and the revision actually used by a task are distinct.
+  await fill('swSeed','revisions');
+  check($('.plCustomer').innerText.includes('製番 H101')&&$('.plCustomer').innerText.includes('指示番号 OLD'),'order vs ticket');
+  await fill('plSearch','NEW');
+  await click('issue');
+  const targets=[...document.querySelectorAll('#guiIssue tbody tr')];
+  const workRow=id=>targets.find(row=>row.querySelector('th').textContent===id)?.innerText||'';
+  check(targets.length===4&&workRow('OLD-1-A').includes('H101')&&workRow('OLD-1-A').includes('FIT 第1版'),'old process revision');
+  check(workRow('NEW-1-A').includes('H102')&&workRow('NEW-1-A').includes('FIT 第2版'),'new process revision');
+  $('#guiIssue button[value=cancel]').click();await settle();
+  check(!localStorage.getItem(WorkshopJournal.key('revisions')),'revision preview is read-only');
+  // Dated change and two occurrences of a shared component in the packaged HTML.
+  await fill('swSeed','lifecycle');
+  await fill('ecDecision','検査済み');
+  await click('ec-approve');
+  await click('ec-tab','tree');
+  await fill('ecBom','HAR/2');
+  check($('.ecPair').innerText.includes('不足 2 品目'),'three-level BOM');
+  await click('ec-tab','dates');
+  await fill('ecDate','2027-01-01');
+  await click('ec-find');
+  check($('#ecFound').innerText.includes('HAR 第2版'),'effective date');
+  await click('ec-order');
+  check($('#catDate').value==='2027-01-01'&&$('#catUse').value==='HAR:2','dated order transfer');
   // QA04 keep the unsaved command through a cancelled switch and retry.
   await fill('swSeed','ready');
   const readyKey=WorkshopJournal.key('ready'), write=Storage.prototype.setItem;

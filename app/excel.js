@@ -80,6 +80,26 @@ function colNr(address){
   ensure(m,'セルの位置を読み取れません。');
   return [...m[1]].reduce((n,c)=>n*26+c.charCodeAt(0)-64,0)-1;
 }
+function isDateFormat(id,code=''){
+  // Calendar, time, elapsed-time and locale-specific built-in number formats.
+  if((id>=14&&id<=22)||(id>=27&&id<=36)||(id>=45&&id<=47)||(id>=50&&id<=58))return true;
+  // Exclude literals, spacing/fill directives, colours, conditions and currencies.
+  const tokens=code.replace(/"[^"]*"|[\\_*]./g,'');
+  return /\[(?:h+|m+|s+|\$-f[48]00)\]/i.test(tokens)||/[ymdhs]/i.test(tokens.replace(/\[[^\]]*\]/g,''));
+}
+async function dateStyles(zip){
+  if(!zip.has('xl/styles.xml'))return [];
+  const doc=await zip.read('xl/styles.xml');
+  // Conditional formatting can contain its own numFmt entries.
+  const entries=(group,name)=>Array.from(tags(doc,group)[0]?.children||[]).filter(el=>el.localName===name);
+  const formats=new Map(entries('numFmts','numFmt').map(f=>[Number(f.getAttribute('numFmtId')),f.getAttribute('formatCode')||'']));
+  const parents=entries('cellStyleXfs','xf');
+  return entries('cellXfs','xf').map(xf=>{
+    const parent=parents[xf.getAttribute('xfId')];
+    const id=Number(xf.getAttribute('numFmtId')??parent?.getAttribute('numFmtId')??0);
+    return isDateFormat(id,formats.get(id));
+  });
+}
 async function workbook(buf){
   const zip=await unzip(buf);
   const xml=await zip.read('xl/workbook.xml'),rels=await zip.read('xl/_rels/workbook.xml.rels');
@@ -93,7 +113,7 @@ async function workbook(buf){
     links.set(rel.getAttribute('Id'),key);
   }
   const strings=zip.has('xl/sharedStrings.xml')?tags(await zip.read('xl/sharedStrings.xml'),'si').map(literal):[];
-  const list=[];
+  const list=[],dateFormats=await dateStyles(zip);
   let used=0;
   const sheets=tags(xml,'sheet');
   ensure(sheets.length<=20,'シート数の上限は20です。');
@@ -106,7 +126,7 @@ async function workbook(buf){
     const doc=await zip.read(path);
     const rows=[];
     for(const r of tags(doc,'row')){
-      const cells=[],logical={},line=Number(r.getAttribute('r'));
+      const cells=[],logical={},dates={},line=Number(r.getAttribute('r'));
       ensure(Number.isSafeInteger(line)&&line>0&&line<=1048576);
       for(const c of tags(r,'c')){
         const k=colNr(c.getAttribute('r'));
@@ -123,10 +143,15 @@ async function workbook(buf){
           ensure(/^\d+$/.test(value)&&Number(value)<strings.length);
           v=strings[Number(value)];
         }else if(type==='inlineStr')v=literal(c);
+        // Keep the address until the user has chosen the columns to import.
         ensure(v.length<=2048&&cells[k]===undefined,'長すぎる値または重複セルがあります。');
         cells[k]=v.trim();
+        const numeric=type===null||type==='n';
+        if(cells[k]&&(type==='d'||(numeric&&dateFormats[Number(c.getAttribute('s'))]))){
+          dates[k]=c.getAttribute('r');
+        }
       }
-      if(cells.some(Boolean))rows.push({line,cells,logical});
+      if(cells.some(Boolean))rows.push({line,cells,logical,dates});
     }
     if(rows.length)list.push({name,rows});
   }
@@ -181,13 +206,26 @@ function convert(sheets){
     if(missing.length||new Set(cols).size!==cols.length){
       errors.push(name+'　列の不足または重複　'+missing.join('、'));continue;
     }
-    for(const {line,cells,logical={}} of rows){
+    // Legacy eight-column sheets stay valid. These optional columns are
+    // matched by header even when the required columns are manually mapped.
+    const extra=kind==='製造指示'?['適用製品','製造拠点','生産日','条件固定']:[];
+    const labels=rows.find(r=>r.line===header)?.cells.map(normalize)||[];
+    const optional=extra.map(field=>{
+      const i=labels.indexOf(field);
+      ensure(i<0||(labels.lastIndexOf(field)===i&&!cols.includes(i)),name+'　'+field+' 列が重複または他列と兼用されています。');
+      return i;
+    });
+    for(const {line,cells,logical={},dates={}} of rows){
       if(line<=header)continue;
       const vals=cols.map(i=>cells[i]||'');
       const pos=name+' '+line+'行';
       try{
+        const dateIndex=cols.findIndex(i=>Object.hasOwn(dates,i));
+        if(dateIndex!==-1)throw Error(dates[cols[dateIndex]]+'　'+fieldsForKind[dateIndex]+' に日付・時刻は指定できません。元の値を確認し、数値または文字列で入力し直してください。');
         const flag=cols.findIndex(i=>Object.hasOwn(logical,i));
         if(flag!==-1)throw Error(logical[cols[flag]]+'　'+fieldsForKind[flag]+' に論理値（TRUE / FALSE）は指定できません。数値または文字列を入力してください。');
+        // A template can have checkboxes below its data. Keep validating partial rows and stray text.
+        if(!vals.some(Boolean)&&cells.every((v,i)=>!v||Object.hasOwn(logical,i)))continue;
         const gap=vals.findIndex(v=>!v);
         ensure(gap===-1,'未入力の項目　'+fieldsForKind[gap]);
         const [a,b,c,d,e,f,g,h]=vals;
@@ -210,9 +248,21 @@ function convert(sheets){
             if(group.has(key))continue;
             group.set(key,obj);break;
           }
-          case '製造指示':
+          case '製造指示':{
             obj={id:a,ticket:b,route:c,revision:integer(d),sets:integer(e),not_before:integer(f,0),due:integer(g),lots:bindings(h)};
+            const [product,site,date,lock]=optional.map(i=>{
+              if(i<0)return '';
+              ensure(!dates[i]&&!logical[i],(dates[i]||logical[i])+'　適用条件は文字列で指定してください。');
+              return cells[i]||'';
+            });
+            if(product||site||date){
+              ensure(product&&site&&/^\d{4}-\d{2}-\d{2}$/.test(date),'適用製品・製造拠点・生産日（YYYY-MM-DDの文字列）を一緒に指定してください。');
+              obj.context={product,site,date};
+            }
+            ensure(!lock||['固定','追従'].includes(lock),'条件固定には「固定」または「追従」を指定してください。');
+            if(lock)obj.lock_conditions=lock==='固定';
             key=a;break;
+          }
           default:throw Error('未対応シートです。');
         }
         const ref=kind+' '+key;
@@ -227,6 +277,6 @@ function convert(sheets){
   ensure(refs.size,'対象シートと見出し行を確認してください。');
   return {batch,refs};
 }
-return {bytes,unzip,workbook,autoMap,fields,mapSheet,convert};
+return {bytes,unzip,workbook,autoMap,fields,mapSheet,convert,isDateFormat};
 })();
 if(typeof module!=='undefined')module.exports=ExcelImport;

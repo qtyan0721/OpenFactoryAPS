@@ -1,0 +1,296 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "OpenFactoryAPS v0.25.3 マスタ改訂 package",
+  "description": "入力形式の検査用。期間の重複、参照、循環、残量、権限はアプリ内で検査する。",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "catalog": {"anyOf": [{"$ref": "#/$defs/catalog"}, {"type": "null"}]},
+    "workers": {"type": "array", "items": {"$ref": "#/$defs/worker"}, "maxItems": 64},
+    "processes": {"type": "array", "items": {"$ref": "#/$defs/requirement"}, "maxItems": 256},
+    "enable_labor": {"type": "boolean"},
+    "calendars": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "machine": {"$ref": "#/$defs/id"},
+          "shifts": {"type": "array", "items": {"$ref": "#/$defs/shift"}, "minItems": 1, "maxItems": 512}
+        },
+        "required": ["machine", "shifts"]
+      },
+      "maxItems": 64
+    },
+    "designs": {"type": "array", "items": {"$ref": "#/$defs/design"}},
+    "builds": {"type": "array", "items": {"$ref": "#/$defs/build"}},
+    "shorten": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {"id": {"$ref": "#/$defs/id"}, "to": {"$ref": "#/$defs/date"}},
+        "required": ["id", "to"]
+      }
+    },
+    "windows": {"type": "array", "items": {"$ref": "#/$defs/window"}}
+  },
+  "minProperties": 1,
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[A-Z0-9][A-Z0-9_-]{0,31}$"},
+    "label": {"type": "string", "minLength": 1, "maxLength": 48, "pattern": "^\\S([^\\x00-\\x1f]*\\S)?$"},
+    "date": {"type": "string", "format": "date", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"},
+    "item": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "code": {"$ref": "#/$defs/id"},
+        "name": {"$ref": "#/$defs/label"},
+        "unit": {"enum": ["mm", "個", "枚", "本", "台", "組"]}
+      },
+      "required": ["code", "name", "unit"]
+    },
+    "part": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {"item": {"$ref": "#/$defs/id"}, "qty": {"type": "integer", "minimum": 1, "maximum": 1000000000}},
+      "required": ["item", "qty"]
+    },
+    "recipe": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "code": {"$ref": "#/$defs/id"},
+        "revision": {"type": "integer", "minimum": 1, "maximum": 4294967295},
+        "name": {"$ref": "#/$defs/label"},
+        "kind": {"enum": ["gather", "separate", "split", "assemble", "process", "inspect", "dice"]},
+        "machine": {"$ref": "#/$defs/id"},
+        "minutes": {"type": "integer", "minimum": 1, "maximum": 720},
+        "inputs": {"type": "array", "items": {"$ref": "#/$defs/part"}, "minItems": 1, "maxItems": 16},
+        "outputs": {"type": "array", "items": {"$ref": "#/$defs/part"}, "minItems": 1, "maxItems": 16},
+        "wire": {"anyOf": [{"enum": ["reverse", "scale"]}, {"type": "null"}]},
+        "kerf": {"type": "integer", "minimum": 0, "maximum": 1000000000}
+      },
+      "required": ["code", "revision", "name", "kind", "machine", "minutes", "inputs", "outputs"]
+    },
+    "step": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "key": {"$ref": "#/$defs/id", "maxLength": 10},
+        "code": {"$ref": "#/$defs/id"},
+        "revision": {"type": "integer", "minimum": 1, "maximum": 4294967295},
+        "sources": {
+          "type": "array",
+          "items": {"type": "string", "pattern": "^(@[A-Z0-9][A-Z0-9_-]*|[A-Z0-9][A-Z0-9_-]*\\.[0-9]+)$"},
+          "minItems": 1,
+          "maxItems": 16
+        }
+      },
+      "required": ["key", "code", "revision", "sources"]
+    },
+    "route": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "code": {"$ref": "#/$defs/id"},
+        "revision": {"type": "integer", "minimum": 1, "maximum": 4294967295},
+        "name": {"$ref": "#/$defs/label"},
+        "steps": {"type": "array", "items": {"$ref": "#/$defs/step"}, "minItems": 1, "maxItems": 64}
+      },
+      "required": ["code", "revision", "name", "steps"]
+    },
+    "catalog": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "items": {"type": "array", "items": {"$ref": "#/$defs/item"}},
+        "machines": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {"code": {"$ref": "#/$defs/id"}, "name": {"$ref": "#/$defs/label"}},
+            "required": ["code", "name"]
+          }
+        },
+        "masters": {"type": "array", "items": {"$ref": "#/$defs/recipe"}},
+        "routes": {"type": "array", "items": {"$ref": "#/$defs/route"}},
+        "orders": {"type": "array", "items": false, "maxItems": 0},
+        "receipts": {"type": "array", "items": false, "maxItems": 0}
+      }
+    },
+    "shift": {
+      "type": "array",
+      "items": {"type": "integer", "minimum": 0, "maximum": 1440},
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "interval": {
+      "type": "array",
+      "items": {"type": "integer", "minimum": 0, "maximum": 44640},
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "profile": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "wage": {"type": "integer", "minimum": 0, "maximum": 1000000},
+        "support": {"type": "boolean"},
+        "parallel": {"type": "integer", "minimum": 1, "maximum": 8},
+        "efficiency": {
+          "type": "object",
+          "propertyNames": {"$ref": "#/$defs/id"},
+          "additionalProperties": {"type": "integer", "minimum": 25, "maximum": 400}
+        },
+        "roster": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "day": {"type": "integer", "minimum": 0, "maximum": 30},
+              "shifts": {"type": "array", "items": {"$ref": "#/$defs/shift"}}
+            },
+            "required": ["day", "shifts"]
+          }
+        },
+        "extra": {"type": "array", "items": {"$ref": "#/$defs/interval"}}
+      }
+    },
+    "worker": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "skills": {"type": "array", "items": {"$ref": "#/$defs/id"}, "minItems": 1, "maxItems": 32},
+        "shifts": {"type": "array", "items": {"$ref": "#/$defs/shift"}},
+        "absences": {"type": "array", "items": {"$ref": "#/$defs/interval"}},
+        "profile": {"anyOf": [{"$ref": "#/$defs/profile"}, {"type": "null"}]}
+      },
+      "required": ["id", "skills"]
+    },
+    "crew": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "counts": {
+          "type": "array",
+          "items": {"type": "integer", "minimum": 0, "maximum": 8},
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "skills": {
+          "type": "array",
+          "items": {"anyOf": [{"$ref": "#/$defs/id"}, {"type": "null"}]},
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "load": {"type": "integer", "minimum": 0, "maximum": 720},
+        "unload": {"type": "integer", "minimum": 0, "maximum": 720},
+        "min_efficiency": {
+          "type": "array",
+          "items": {"anyOf": [{"const": 0}, {"type": "integer", "minimum": 25, "maximum": 400}]},
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "monitor": {"type": "boolean"},
+        "handover": {"type": "boolean"},
+        "fixed_time": {"type": "boolean"}
+      }
+    },
+    "requirement": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "code": {"$ref": "#/$defs/id"},
+        "revision": {"type": "integer", "minimum": 1, "maximum": 4294967295},
+        "skill": {"anyOf": [{"$ref": "#/$defs/id"}, {"type": "null"}]},
+        "tool": {"anyOf": [{"$ref": "#/$defs/id"}, {"type": "null"}]},
+        "alternatives": {"type": "array", "items": {"type": "integer", "minimum": 0, "maximum": 63}, "maxItems": 8},
+        "crew": {"anyOf": [{"$ref": "#/$defs/crew"}, {"type": "null"}]}
+      },
+      "required": ["code"]
+    },
+    "component": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "item": {"$ref": "#/$defs/id"},
+        "qty": {"type": "integer", "minimum": 1, "maximum": 1000000000},
+        "child": {"anyOf": [{"type": "integer", "minimum": 1, "maximum": 4294967295}, {"type": "null"}]},
+        "yield_bps": {"type": "integer", "minimum": 1, "maximum": 10000},
+        "alternatives": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "item": {"$ref": "#/$defs/id"},
+              "numerator": {"type": "integer", "minimum": 1, "maximum": 1000000000},
+              "denominator": {"type": "integer", "minimum": 1, "maximum": 1000000000}
+            },
+            "required": ["item", "numerator", "denominator"]
+          },
+          "maxItems": 16
+        }
+      },
+      "required": ["item", "qty"]
+    },
+    "design": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "item": {"$ref": "#/$defs/id"},
+        "revision": {"type": "integer", "minimum": 1, "maximum": 4294967295},
+        "qty": {"type": "integer", "minimum": 1, "maximum": 1000000000},
+        "parts": {"type": "array", "items": {"$ref": "#/$defs/component"}, "minItems": 1, "maxItems": 16}
+      },
+      "required": ["item", "revision", "qty", "parts"]
+    },
+    "build": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "code": {"$ref": "#/$defs/id"},
+        "revision": {"type": "integer", "minimum": 1, "maximum": 4294967295},
+        "name": {"$ref": "#/$defs/label"},
+        "product": {"$ref": "#/$defs/id"},
+        "design": {"type": "integer", "minimum": 1, "maximum": 4294967295},
+        "process": {"$ref": "#/$defs/id"},
+        "process_revision": {"type": "integer", "minimum": 1, "maximum": 4294967295},
+        "children": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "input": {"type": "integer", "minimum": 1, "maximum": 16},
+              "code": {"$ref": "#/$defs/id"},
+              "revision": {"type": "integer", "minimum": 1, "maximum": 4294967295}
+            },
+            "required": ["input", "code", "revision"]
+          },
+          "maxItems": 16
+        }
+      },
+      "required": ["code", "revision", "name", "product", "design", "process", "process_revision"]
+    },
+    "window": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "kind": {"enum": ["process", "route"]},
+        "code": {"$ref": "#/$defs/id"},
+        "revision": {"type": "integer", "minimum": 1, "maximum": 4294967295},
+        "product": {"$ref": "#/$defs/id"},
+        "site": {"$ref": "#/$defs/id"},
+        "from": {"$ref": "#/$defs/date"},
+        "to": {"$ref": "#/$defs/date"}
+      },
+      "required": ["id", "kind", "code", "revision", "product", "site", "from", "to"]
+    }
+  }
+}

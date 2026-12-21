@@ -66,6 +66,8 @@ def check(page):
     click("cap-compare")
     assert page.locator(".capCard tbody tr").count() == 4
     click("issue")
+    page.locator('#guiIssue button[value="issue"]').click()
+    page.locator('#guiIssue').wait_for(state='detached')
     assert log()[-1]["command"]["snapshot"]["version"] == "workshop-12"
     assert page.locator(".swBaseline").count() == 13
     click("work", "E2")

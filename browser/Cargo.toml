@@ -1,6 +1,6 @@
 [package]
 name = "schedule-browser"
-version = "0.25.0"
+version = "0.25.3"
 edition = "2021"
 license = "Apache-2.0"
 repository = "https://github.com/qtyan0721/OpenFactoryAPS"
