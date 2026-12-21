@@ -32,8 +32,9 @@ function createPlanningUI({$,root,e,btn,run,getLog,role,select,tbl,empty,time,sp
   let scroll={x:0,y:0,second:0},pan=null,resetScroll=false,reveal=false;
   const compareRows=()=>tab==='recovery'?trial?.results[choice]?.moves||[]:[];
   function reset(seed){
-    finder.reset();trial=null;controls.reset();if(tab==='recovery')tab='list';
+    controls.assist.clear();finder.reset();trial=null;controls.reset();if(tab==='recovery')tab='list';
     if(seed!==source){
+      controls.assist.cleanRows();
       if(['staff','workforce'].includes(seed)&&source){ui.mode='person';ui.other='machine';ui.daily=false;ui.zoom=0;remember();}
       if(['staff','workforce'].includes(seed)&&!source&&!hasPreferences)ui.mode='person';
       source=seed;staffDay=-1;settings=false;filter=query='';tab='list';resetScroll=true;
@@ -91,7 +92,7 @@ function createPlanningUI({$,root,e,btn,run,getLog,role,select,tbl,empty,time,sp
       ${settings?`<div class="plPrefs">
         ${button('preset','現場','floor')+button('preset','生産計画','planning')+button('preset','納期管理','sales')}
         ${select('plLabel','バーの表示',Object.entries(labels),ui.label)+select('plSort','行の並び',Object.entries(sorts),ui.sort)}
-        <span>このブラウザーに表示設定を保存</span>
+        <span>このブラウザーに表示設定を保存</span>${controls.assist.settings()}
       </div>`:''}`;
   }
   function horizon(v){
@@ -178,7 +179,7 @@ function createPlanningUI({$,root,e,btn,run,getLog,role,select,tbl,empty,time,sp
     const clock=`<i class="swClock" style="left:${pct(v.state.clock)}"></i>`;
     const due=o=>o.due<=max&&o.due>=0?`<i class="plDue" style="left:${pct(o.due)}" title="顧客納期 ${time(o.due)}"></i>`:'';
     const title=people?'担当 ／ 作業時間':mode==='order'?'製番 ／ 得意先':'設備 ／ 負荷率';
-    const head=`<div class="swLane swAxis"><div class="swMachine">${title}</div><div class="swTrack">${bins.map(x=>`<div class="plTick" style="${place(x.a,x.b)}">${x.label}</div>`).join('')}
+    const head=`<div class="swLane swAxis"><div class="swMachine">${title}${controls.assist.grip('width')}</div><div class="swTrack">${bins.map(x=>`<div class="plTick" style="${place(x.a,x.b)}">${x.label}</div>`).join('')}
       <span class="plNow" style="left:${pct(v.state.clock)}">${time(v.state.clock)}</span>${current?due(current.order):''}</div></div>`;
     const body=rows.map((item,i)=>{
       const {name,lane,bars,base,sub,key,order,person}=item;
@@ -234,7 +235,7 @@ function createPlanningUI({$,root,e,btn,run,getLog,role,select,tbl,empty,time,sp
         }
         inside+=clock+(order?due(order):'');
       }
-      return `<div class="swLane ${active?'plActive':''}"><div class="swMachine" title="${e(name)}${u?'　'+u.used+' / '+u.available+' 分':''}"><strong>${e(name)}</strong>${subtitle}</div>
+      return `<div class="swLane ${active?'plActive':''}"><div class="swMachine" title="${e(name)}${u?'　'+u.used+' / '+u.available+' 分':''}"><strong>${e(name)}</strong>${subtitle}${lane!=null?controls.assist.grip('height',lane):''}</div>
        <div class="swTrack" data-minutes="${max}" ${resource?'data-lane="'+lane+'"':people?'data-worker="'+e(person)+'"':''}>${inside}</div></div>`;
     }).join('');
     const footer=people||mode==='order'?'':`<div class="swLane plTotal"><div class="swMachine">設備合計</div><div class="swTrack">${bins.map((bin,i)=>{
@@ -245,7 +246,7 @@ function createPlanningUI({$,root,e,btn,run,getLog,role,select,tbl,empty,time,sp
     return `<div id="${secondary?'plSecond':'plScroll'}" data-mode="${mode}" tabindex="0" aria-label="${modes[mode]}ガント。矢印キーでスクロール" class="swScroll gtScroller ${load?'plLoad':''}"><div class="plGrid" style="min-width:calc(${min}px + var(--names));--r:${height}px;--unit:${pct(unit)}">${head}<div class="plRows">${body}${connectors}</div>${footer}</div></div>`;
   }
   function arrows(linked,positions,max,height,n,suffix){
-    const path=new Set(),x=t=>Math.round(10000*t/max)/10;
+    const path=new Map(),x=t=>Math.round(10000*t/max)/10;
     // For links spanning other lanes, use a nearby free column to avoid text.
     function corridor(first,last,preferred){
       const lo=Math.min(first,last),hi=Math.max(first,last);
@@ -262,16 +263,12 @@ function createPlanningUI({$,root,e,btn,run,getLog,role,select,tbl,empty,time,sp
         if(!b||!linked.has(to)||a.t===b.t)continue;
         const l=x(from.r.b),r=x(to.r.a),y=a.i*height+28,z=b.i*height+28;
         if(a.i===b.i&&r-l<8)continue;
-        const dir=Math.sign(z-y)||1,mid=y+(dir>0?21:-18);
-        const tail=z-(dir>0?19:-18);
         const turn=corridor(a.i,b.i,r-l>22?r-8:l+4);
-        const d=a.i===b.i&&r-l>=8?`M${l} ${y}H${r-2}`:
-          `M${l} ${y}h3V${mid}H${turn}V${tail}H${r-5}V${z}H${r-1}`;
-        path.add(d);
+        path.set(GanttAssist.line(l,r,y,z,turn),{from:a.i,to:b.i,l,r,turn});
       }
     }
     if(!path.size)return '';
-    return `<svg class="plLinks" viewBox="0 0 1000 ${n*height}" preserveAspectRatio="none" aria-hidden="true"><defs><marker id="plArrow${suffix}" viewBox="0 0 8 8" markerWidth="5" markerHeight="5" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#124975"/></marker></defs>${[...path].map(d=>`<path d="${d}" fill="none" stroke="#124975" stroke-width="1.65" vector-effect="non-scaling-stroke" marker-end="url(#plArrow${suffix})"/>`).join('')}</svg>`;
+    return `<svg class="plLinks" viewBox="0 0 1000 ${n*height}" preserveAspectRatio="none" aria-hidden="true"><defs><marker id="plArrow${suffix}" viewBox="0 0 8 8" markerWidth="5" markerHeight="5" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#124975"/></marker></defs>${[...path].map(([d,p])=>`<path data-ga-from="${p.from}" data-ga-to="${p.to}" data-ga-left="${p.l}" data-ga-right="${p.r}" data-ga-turn="${p.turn}" d="${d}" fill="none" stroke="#124975" stroke-width="1.65" vector-effect="non-scaling-stroke" marker-end="url(#plArrow${suffix})"/>`).join('')}</svg>`;
   }
   function detail(t){
     const {w,r,order:o}=t;
@@ -488,6 +485,7 @@ function createPlanningUI({$,root,e,btn,run,getLog,role,select,tbl,empty,time,sp
     if(resetScroll){scroll={x:0,y:0,second:0};resetScroll=false;}
   }
   function afterRender(){
+    controls.assist.after();
     const first=$('plScroll'),second=$('plSecond');
     for(const box of [first,second]){
       if(!box)continue;
@@ -524,6 +522,7 @@ function createPlanningUI({$,root,e,btn,run,getLog,role,select,tbl,empty,time,sp
     if(op.startsWith('find-'))return finder.act(op.slice(5));
     switch(op){
       case 'undo':case 'redo':case 'menu':case 'mark':case 'shift':case 'multi':case 'clearMarks':
+      case 'diagnose':case 'earlier':case 'later':
       case 'all':case 'priority':case 'pin':case 'orderMark':return controls.act(op,id,b);
       case 'related':ui.wait=true;tab='waits';return locate(id);
       case 'solve':return solve();

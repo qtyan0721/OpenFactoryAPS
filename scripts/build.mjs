@@ -10,7 +10,8 @@ h=h.replace('<link rel="stylesheet" href="gantt-find.css">',()=>'<style>'+load('
 h=h.replace('<script src="gantt-find.js"></script>',()=>'<script>'+load('app/gantt-find.js')+'</script>');
 h=h.replace('<link rel="stylesheet" href="planning.css">',()=>'<style>'+load('app/planning.css')+'</style>');
 h=h.replace('<link rel="stylesheet" href="engineering.css">',()=>'<style>'+load('app/engineering.css')+'</style>');
-for(const file of ['engine','bridge','shared','ui','trace','excel','masters','engineering','catalog','planning','gantt','gantt-controls','planning-ui','workforce','capacity','runs','wire','assembly','tracking','cut-cost','cutting','mrp','delivery','journal','workshop']){
+h=h.replace('<link rel="stylesheet" href="gantt-assist.css">',()=>'<style>'+load('app/gantt-assist.css')+'</style>');
+for(const file of ['engine','bridge','shared','ui','trace','excel','masters','engineering','catalog','planning','gantt','gantt-assist','gantt-controls','planning-ui','workforce','capacity','runs','wire','assembly','tracking','cut-cost','cutting','mrp','delivery','journal','workshop']){
   let js=load('app/'+file+'.js');
   if(file==='engineering')js=js.replace("/*bulk*/''","'"+readFileSync('examples/master-start.xlsx').toString('base64')+"'")
     .replace('/*start*/null',()=>JSON.stringify(JSON.parse(load('examples/master-start.json'))));
