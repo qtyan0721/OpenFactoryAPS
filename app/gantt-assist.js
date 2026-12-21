@@ -383,7 +383,13 @@ const GanttAssist=(()=>{
     }
     function clear(){cancel();analysis='';}
     function clearNote(){selectionNote='';arm(false);}
-    return {buttons,settings,grip,after,clear,clearNote,analyze,before:()=>stop(true),cleanRows:()=>lanes.clear()};
+    // Individual rows are tied to the current equipment list. Only a
+    // transient return to the previous layout can carry them across a switch.
+    function setSize(size,rows){
+      dims={...size};lanes=new Map(rows);
+    }
+    return {buttons,settings,grip,after,clear,clearNote,analyze,before:()=>stop(true),cleanRows:()=>lanes.clear(),
+      sizeKey:storeKey,setSize,dimensions:()=>({...dims}),rowSizes:()=>new Map(lanes)};
   }
   function line(l,r,y,z,turn){
     const dir=Math.sign(z-y)||1,mid=y+(dir>0?18:-17),tail=z-(dir>0?18:-17);

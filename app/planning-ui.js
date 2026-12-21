@@ -1,29 +1,15 @@
 'use strict';
 function createPlanningUI({$,root,e,btn,run,getLog,role,select,tbl,empty,time,span,timeInput,parseTime,workLink,jumpLot,capacity,
     get,selected,selectWork,save,canPlan,render,announce,summary,tag,delta,stateNames,simulate}){
-  const modes={machine:'設備別',person:'人別',order:'製番別',load:'負荷率'};
-  const colors={order:'製番',status:'進捗',due:'納期'};
-  const labels={auto:'自動',job:'作業ID',ticket:'製番',step:'工程名',worker:'担当者',lane:'設備名',start:'開始時刻',end:'終了時刻'};
-  const sorts={route:'工程順',due:'納期順',margin:'余裕の少ない順',name:'名称順'};
-  const presets={
-    floor:{mode:'machine',color:'status',label:'auto',sort:'route',links:false,baseline:false},
-    planning:{mode:'machine',color:'order',label:'auto',sort:'route',links:true,baseline:true},
-    sales:{mode:'order',color:'due',label:'lane',sort:'margin',links:true,baseline:true}
-  };
+  const {modes,colors,labels,sorts,presets}=BoardViews;
   const status={done:1,running:2,pending:0,blocked:3};
   const prefs='OpenFactoryAPS.board.preferences';
-  const ui={mode:'machine',color:'order',links:true,baseline:true,daily:false,zoom:0,label:'auto',sort:'route',wait:false,split:false,other:'person',ratio:50};
-  let hasPreferences=false;
+  const ui=BoardViews.board(null,true);
+  let hasPreferences=false,previousView=null;
   try{
     const saved=JSON.parse(localStorage.getItem(prefs));
-    if(Object.hasOwn(modes,saved.mode)){ui.mode=saved.mode;hasPreferences=true;}
-    if(Object.hasOwn(colors,saved.color))ui.color=saved.color;
-    if(Object.hasOwn(labels,saved.label))ui.label=saved.label;
-    if(Object.hasOwn(sorts,saved.sort))ui.sort=saved.sort;
-    if(Object.hasOwn(modes,saved.other))ui.other=saved.other;
-    if(Number.isInteger(saved.ratio)&&saved.ratio>=25&&saved.ratio<=75)ui.ratio=saved.ratio;
-    for(const k of ['links','baseline','daily','wait','split'])if(typeof saved[k]==='boolean')ui[k]=saved[k];
-    if([0,1,2,3,4].includes(saved.zoom))ui.zoom=saved.zoom;
+    Object.assign(ui,BoardViews.board(saved,true));
+    hasPreferences=typeof saved?.mode==='string'&&Object.hasOwn(modes,saved.mode);
   }catch{/* browser storage is optional */}
   function remember(){if(finder.active())return;try{localStorage.setItem(prefs,JSON.stringify(ui));}catch{}}
   let settings=false;
@@ -34,7 +20,12 @@ function createPlanningUI({$,root,e,btn,run,getLog,role,select,tbl,empty,time,sp
   function reset(seed){
     controls.assist.clear();finder.reset();trial=null;controls.reset();if(tab==='recovery')tab='list';
     if(seed!==source){
+      previousView=null;
       controls.assist.cleanRows();
+      if(!source){
+        const initial=BoardViews.startup();
+        if(initial){setView(initial);hasPreferences=true;}
+      }
       if(['staff','workforce'].includes(seed)&&source){ui.mode='person';ui.other='machine';ui.daily=false;ui.zoom=0;remember();}
       if(['staff','workforce'].includes(seed)&&!source&&!hasPreferences)ui.mode='person';
       source=seed;staffDay=-1;settings=false;filter=query='';tab='list';resetScroll=true;
@@ -63,6 +54,58 @@ function createPlanningUI({$,root,e,btn,run,getLog,role,select,tbl,empty,time,sp
   });
   const margin=o=>o.margin==null?'<b class="bad">見込不明</b>':o.margin<0?`<b class="bad">${-o.margin} 分遅れ</b>`:`<b class="ok">余裕 ${o.margin} 分</b>`;
   const printed=t=>t.w.order||t.w.ticket;
+
+  function captureView(){
+    return BoardViews.clean({board:ui,density:root.dataset.density,size:controls.assist.dimensions(),tools:explore.view()});
+  }
+  function setView(view,rows){
+    Object.assign(ui,view.board);
+    root.dataset.density=view.density;
+    controls.assist.setSize(view.size,rows);
+    explore.setView(view.tools);
+  }
+  // Only preserve these fields on a synchronous layout change. Loading
+  // a different work item, role or revision must use its own fresh inputs.
+  function redrawLayout(){
+    const fields=['plFloor','plLane','plAssignee','plUrgent','plPin','gtMinutes'];
+    const draft=fields.map($).filter(Boolean).map(el=>[el.id,el.value,el.checked]);
+    render();
+    for(const [id,value,checked] of draft){
+      const el=$(id);
+      if(el){el.value=value;if(el.type==='checkbox')el.checked=checked;}
+    }
+  }
+  function viewButton(){
+    return `<button id="pvOpen" type="button" data-op="pl-views" aria-haspopup="dialog"
+      ${finder.active()?'disabled title="作業検索から戻ると切り替えられます"':'title="業務別の切り替えと表示設定の保存"'}>
+      <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="1" y="2" width="14" height="12" rx="1"/><path d="M6 2v12M6 8h9"/></svg>業務ビュー</button>`;
+  }
+  async function chooseView(){
+    if(finder.active())return;
+    const currentView=captureView();
+    const result=await BoardViews.open({e,current:currentView,canReturn:!!previousView});
+    if(!result)return;
+    const {assist}=controls;
+    const next=result.reset?BoardViews.standard(['staff','workforce'].includes(source)?{mode:'person'}:{}):
+      result.back?previousView.view:result.view;
+    const rows=result.back?previousView.rows:undefined;
+    previousView=result.reset||result.back?null:{view:currentView,rows:assist.rowSizes()};
+    setView(next,rows);
+    pan=current?.r.a??0;
+    redrawLayout();
+    try{
+      if(result.reset){
+        for(const k of [prefs,PlanDisplay.key,assist.sizeKey])localStorage.removeItem(k);
+      }else{
+        localStorage.setItem(prefs,JSON.stringify(ui));
+        localStorage.setItem(PlanDisplay.key,next.density);
+        localStorage.setItem(assist.sizeKey,JSON.stringify(next.size));
+      }
+    }catch{
+      announce(result.reset?'保存ビューを削除しましたが、基本設定が残っている可能性があります。':
+        '表示を切り替えました。基本設定の一部を保存できませんでした。');
+    }
+  }
   const hue=t=>ui.color==='status'?status[t.r.status]:ui.color==='due'?(t.order.margin==null?7:t.late?3:t.order.margin<30?2:1):keys.get(t.key)%8;
   const related=t=>[...(model.runs.get(t.w.run)||[t])];
   function match(t){
@@ -87,6 +130,7 @@ function createPlanningUI({$,root,e,btn,run,getLog,role,select,tbl,empty,time,sp
        <input id="plSearch" type="search" aria-label="製番・設備・得意先・ロットで絞り込み" placeholder="絞り込み" title="製番・設備・担当者などで絞り込み" value="${e(query)}"></div>
      ${ui.mode==='load'?'<span class="plMuted">全作業の設備占有率</span>':select('plColor','色',Object.entries(colors),ui.color)+
        toggle('switch','基準','baseline',ui.baseline)+toggle('switch','工程線','links',ui.links)}
+     ${viewButton()}
      ${toggle('settings',settings?'表示 ▴':'表示 ▾','',settings)}
      <div class="plZoom">${toggle('switch','日別','daily',ui.daily)+button('jump','実績時点')+button('zoom','−','out','',!ui.zoom||ui.daily)+button('zoom','全体','fit')+button('zoom','＋','in','',ui.zoom===4&&!ui.daily)}</div></div>
       ${settings?`<div class="plPrefs">
@@ -467,8 +511,8 @@ function createPlanningUI({$,root,e,btn,run,getLog,role,select,tbl,empty,time,sp
     links=Gantt.waits(model.tasks);
     personView=Gantt.people(v,model,new Set(shown));
     if(!model.tasks.length){
-      if(!Object.keys(v.delivery.orders).length)return empty('「Excel取込」でひな形を試すか、品目・設備と工程マスタから登録を始めてください。');
-      tab='orders';filter=query='';return counts(v)+pane(v);
+      if(!Object.keys(v.delivery.orders).length)return viewButton()+empty('「Excel取込」でひな形を試すか、品目・設備と工程マスタから登録を始めてください。');
+      tab='orders';filter=query='';return viewButton()+counts(v)+pane(v);
     }
     const legend=ui.daily?'生産日ごとに当日08:00から翌08:00までを集計。＋か全体で時間表示に戻ります。':ui.mode==='load'?'稼働可能時間に占める作業・段取りの割合。セルを選択すると該当時間の設備別ガントへ移動します。':
       (ui.color==='status'?'緑 完了　黄 着手中　青 未着手　':ui.color==='due'?'緑 余裕30分以上　黄 30分未満　赤 超過　灰 不明　':'')+
@@ -548,6 +592,7 @@ function createPlanningUI({$,root,e,btn,run,getLog,role,select,tbl,empty,time,sp
         }
         return;
       }
+      case 'views':return chooseView();
       case 'settings':settings=!settings;break;
       case 'preset':Object.assign(ui,presets[id],{daily:false,zoom:0});pan=current?.r.a??0;break;
       case 'mode':if(ui.other===id)ui.other=ui.mode;ui.mode=id;pan=current?.r.a??0;break;
@@ -565,7 +610,9 @@ function createPlanningUI({$,root,e,btn,run,getLog,role,select,tbl,empty,time,sp
         ui.mode='machine';ui.daily=false;ui.zoom=Math.max(1,ui.zoom);pan=+a;filter=query='';break;
       }
     }
-    remember();render();
+    remember();
+    if(['settings','preset','mode','switch','zoom','jump'].includes(op))redrawLayout();
+    else render();
   }
   function change(el){
     if(['plLane','plAssignee'].includes(el.id))return;
@@ -575,7 +622,7 @@ function createPlanningUI({$,root,e,btn,run,getLog,role,select,tbl,empty,time,sp
     if(el.id==='plSort')ui.sort=el.value;
     if(el.id==='plLabel')ui.label=el.value;
     if(el.id==='plFilter'){controls.reset();filter=el.value;}
-    remember();render();
+    remember();redrawLayout();
   }
   // Keep the original input alive during IME composition.
   function search(el){

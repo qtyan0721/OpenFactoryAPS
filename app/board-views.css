@@ -1,0 +1,62 @@
+#workshop #pvOpen {display:inline-flex;align-items:center;gap:5px;color:#174562;border-color:#95b2c4}
+#pvDialog {
+  color:#17384e;border:0;border-radius:12px;padding:0;width:min(730px,96vw);max-width:96vw;
+  max-height:94vh;max-height:94dvh;font-size:14px;box-shadow:0 22px 68px #142e4160;
+}
+#pvDialog[open] {display:flex;flex-direction:column}
+#pvDialog::backdrop {background:rgb(10 30 46 / .46)}
+#pvDialog :is(button,select,input) {min-height:38px;min-width:0;max-width:100%;font-size:14px;white-space:normal;overflow-wrap:anywhere}
+#pvDialog :focus-visible {outline:3px solid #126b9d;outline-offset:2px}
+#pvDialog :is(h2,h3,p,form) {margin:0}
+#pvDialog h2 {font-size:20px;line-height:1.45}
+#pvDialog h3 {font-size:15px;margin:15px 0 5px}
+#pvDialog h3 span {font-weight:400;font-size:13px;color:#516977}
+#pvDialog :is(p,small) {font-size:13px;line-height:1.55;font-weight:400;color:#476070}
+#pvDialog :is(.pvHead,.pvFoot,.pvRow,.pvRow>div,.pvNow,.pvStartup,form) {display:flex;align-items:center;gap:8px}
+#pvDialog :is(.pvHead,.pvFoot,.pvRow,.pvNow) {justify-content:space-between}
+#pvDialog :is(.pvHead,.pvFoot) {padding:14px 21px;flex:none}
+#pvDialog .pvHead {border-bottom:1px solid #d4e1e8}
+#pvDialog .pvHead button {flex:none}
+#pvDialog .pvBody {overflow:auto;overscroll-behavior:contain;padding:16px 21px 18px}
+#pvDialog .pvNow {background:#edf5f8;border-left:4px solid #256689;border-radius:4px;padding:9px 12px;overflow-wrap:anywhere;flex-wrap:wrap}
+#pvDialog .pvNow button {flex:none}
+#pvDialog .pvGrid {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin:14px 0}
+#pvDialog [data-pv=use] {flex:1;text-align:left;padding:11px 12px}
+#pvDialog [data-pv=use]:hover {background:#f0f7fb}
+#pvDialog [data-pv=use][aria-pressed=true] {background:#e3f5ef;border-color:#14816e;box-shadow:inset 0 0 0 1px #14816e}
+#pvDialog [data-pv=use][aria-pressed=true] b::after {content:' ✓';color:#006656}
+#pvDialog .pvGrid svg {color:#007062;background:#ebf7f4;border-radius:7px;padding:4px;margin:0 0 4px}
+#pvDialog .pvGrid [data-i="1"] svg {color:#215b8b;background:#e9f2fc}
+#pvDialog .pvGrid [data-i="2"] svg {color:#8d5009;background:#fff3d9}
+#pvDialog .pvGrid b {font-size:16px}
+#pvDialog .pvGrid span,#pvDialog small {display:block}
+#pvDialog .pvStartup {font-weight:600;font-size:14px;margin:10px 0 16px;flex-wrap:wrap}
+#pvDialog #pvStart {margin:0;max-width:100%}
+#pvDialog .pvSave {border-block:1px solid #d4e1e8;padding:14px 0}
+#pvDialog form {flex-wrap:wrap;margin-bottom:6px}
+#pvDialog form label {font-weight:600;font-size:14px}
+#pvName {flex:1 0 10em}
+#pvDialog #pvSave {background:#006953;border-color:#006953;color:white}
+#pvDialog #pvSave:hover {background:#015243}
+#pvDialog .pvRow {margin-top:7px}
+#pvDialog .pvRow>div {gap:5px}
+#pvDialog .pvRow>div button {padding-inline:9px}
+#pvDialog .pvFoot {background:#f6f9fa;border-top:1px solid #d4e1e8;padding-block:10px}
+#pvDialog .pvFoot button {flex:none}
+#pvDialog :is(.pvDanger,[data-pv=delete],.pvError) {color:#963812}
+#pvStatus {font-size:13px;color:#075b4d;overflow-wrap:anywhere}
+@media (max-width:620px) {
+  #pvDialog :is(.pvHead,.pvBody,.pvFoot) {padding:10px 12px}
+  #pvDialog .pvGrid {grid-template-columns:1fr;margin:10px 0;gap:6px}
+  #pvDialog .pvGrid button {display:flex;align-items:center;gap:10px;padding:7px 10px}
+  #pvDialog .pvGrid svg {margin:0;flex:none}
+  #pvDialog .pvRow {align-items:stretch;flex-direction:column;gap:4px;margin-top:12px}
+  #pvDialog .pvRow>div button {flex:1}
+  #pvDialog #pvSave,#pvDialog form label {width:100%}
+  #pvDialog #pvName {font-size:16px}
+  #pvDialog .pvFoot button {padding-inline:6px;font-size:13px}
+}
+@media (max-height:440px) {
+  #pvDialog[open] {display:block}
+  #pvDialog .pvBody {overflow:visible}
+}

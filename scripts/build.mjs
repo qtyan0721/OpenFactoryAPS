@@ -24,7 +24,9 @@ for(const file of ['engine','bridge','shared','ui','trace','excel','masters','en
   h=h.replace('<script src="'+file+'.js"></script>',()=>'<script>'+js+'</script>');
 }
 h=h.replace('<link rel="stylesheet" href="plan-display.css">',()=>'<style>'+load('app/plan-display.css')+'</style>');
+h=h.replace('<link rel="stylesheet" href="board-views.css">',()=>'<style>'+load('app/board-views.css')+'</style>');
 h=h.replace('<script src="plan-display.js"></script>',()=>'<script>'+load('app/plan-display.js')+'</script>');
+h=h.replace('<script src="board-views.js"></script>',()=>'<script>'+load('app/board-views.js')+'</script>');
 const notice=(load('LICENSE')+'\n'+load('THIRD_PARTY_NOTICES.txt')).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
 h=h.replace('</main>',()=>'<details><summary>ライセンスと第三者表示</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere">'+notice+'</pre></details></main>');
 mkdirSync('dist',{recursive:true});

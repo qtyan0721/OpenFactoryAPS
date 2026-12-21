@@ -742,6 +742,7 @@ root.addEventListener('click',event=>{
   const b=event.target.closest('button[data-op]');
   if(!b||b.disabled)return;
   const done=run(()=>action(b,event));
+  if(b.dataset.op==='pl-views')done.then(()=>$('pvOpen')?.focus({preventScroll:true}));
   if(b.dataset.op==='issue')done.then(()=>{if(b.isConnected)b.focus({preventScroll:true});});
 });
 PlanDisplay.init(root);
