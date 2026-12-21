@@ -41,7 +41,8 @@ function createPlanningUI({$,root,e,btn,run,getLog,role,select,tbl,empty,time,sp
   }
   const button=(op,label,id='',cls='',disabled=false)=>btn('pl-'+op,label,id,cls,disabled);
   const toggle=(op,label,id,on)=>`<button class="${on?'plOn':''}" data-op="pl-${op}" data-id="${e(id)}" aria-pressed="${on}">${e(label)}</button>`;
-  const controls=createGanttControls({$,root,e,btn,button,toggle,select,run,render,get,getLog,role,canPlan,simulate,
+  const explore=GanttExplore.setup({$,root,e,get,ui,remember,render,time,span,stateNames,context:()=>({model,current})});
+  const controls=createGanttControls({$,root,e,explore,btn,button,toggle,select,run,render,get,getLog,role,canPlan,simulate,
     save,time,span,selectWork,stage,remember,ui,modes,context:()=>({model,current,shown})});
   const margin=o=>o.margin==null?'<b class="bad">見込不明</b>':o.margin<0?`<b class="bad">${-o.margin} 分遅れ</b>`:`<b class="ok">余裕 ${o.margin} 分</b>`;
   const printed=t=>t.w.order||t.w.ticket;
@@ -461,7 +462,7 @@ function createPlanningUI({$,root,e,btn,run,getLog,role,select,tbl,empty,time,sp
       ${charts(v)}<div class="plKey">${legend}${v.workforce?'　紫 取出し　橙 背景は残業枠　点線 同時監視':''}</div>${current?adjustment(v):''}</section>${current?detail(current):''}</div>`+pane(v);
   }
   function beforeRender(){
-    controls.before();
+    explore.before();controls.before();
     const box=$('plScroll');
     if(box)scroll={x:box.scrollLeft,y:box.scrollTop,second:$('plSecond')?.scrollTop||0};
     if(resetScroll){scroll={x:0,y:0,second:0};resetScroll=false;}
@@ -487,6 +488,7 @@ function createPlanningUI({$,root,e,btn,run,getLog,role,select,tbl,empty,time,sp
         if(Math.abs(box.scrollLeft-other.scrollLeft)>1)other.scrollLeft=box.scrollLeft;
       },{passive:true});
     }
+    explore.after(reveal);
     pan=null;
     if(reveal){$('plPane')?.scrollIntoView({block:'start'});reveal=false;}
   }

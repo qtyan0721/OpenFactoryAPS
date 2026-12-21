@@ -231,6 +231,19 @@ async function exercise(){
   await fill('swSeed','staff');
   const journal=()=>JSON.parse(localStorage.getItem('OpenFactoryAPS.v25.staff')||'[]');
   check($('#plScroll').dataset.mode==='person','staff view');
+  for(const name of ['chain','map','cross'])$('[data-gx='+name+']').click();
+  check($('#gxLegend')?.textContent.includes('H104-1-A')&&!!$('[data-gx-route=before]')&&!!$('[data-gx-route=after]'),'trace work in both directions');
+  check($('#gxMap canvas')&&$('#gxMap output').textContent,'timeline overview and visible interval');
+  const under=$('#plScroll .swTrack[data-minutes]');
+  const left=under.getBoundingClientRect().left;
+  const at=()=>{const t=$('#plScroll .swTrack[data-minutes]');return (left+260-t.getBoundingClientRect().left)*Number(t.dataset.minutes)/t.getBoundingClientRect().width;};
+  const start=at();
+  under.dispatchEvent(new WheelEvent('wheel',{clientX:Math.round(left+260),deltaY:-100,bubbles:true,cancelable:true}));
+  check($('#plScroll').scrollLeft>0&&Math.abs(at()-start)<2,'keep the time under the pointer');
+  await click('pl-zoom','fit');
+  for(const name of ['chain','map','cross'])$('[data-gx='+name+']').click();
+  check(!$('#gxMap')&&!$('[data-gx-route]')&&!journal().length,'exploring cannot record a command');
+
   check(document.querySelectorAll('#plScroll .swBar').length===35,'person projection');
   check($('.gtUnassigned').innerText.includes('担当記録なし 5件'),'actuals without an assignment');
   await click('pl-switch','split');
