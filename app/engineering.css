@@ -45,3 +45,7 @@
   #workshop .ecSummary {gap:5px}
   #workshop .ecSummary span {padding:4px 8px}
 }
+
+#workshop .ecCard .ecPolicy {display:block;padding:10px 12px;background:#fff5df;color:#703c08;border-left:4px solid #ca8008;line-height:1.6;margin:12px 0}
+#workshop .ecPolicy input,#workshop #ecCloseOld {width:18px;height:18px;vertical-align:middle}
+#workshop .ecImpact .ecShort {color:#8b311a;padding:6px}

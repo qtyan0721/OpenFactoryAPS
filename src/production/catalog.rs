@@ -13,7 +13,7 @@ pub(super) struct Item {
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq, Clone)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Machine {
-    code: String,
+    pub(super) code: String,
     pub(super) name: String,
 }
 

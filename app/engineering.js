@@ -4,15 +4,60 @@
 const MasterDates=(()=>{
   const windows=s=>Object.values(s.control?.windows||{});
   const applicable=(w,c)=>!w.retired&&w.product===c.product&&w.site===c.site&&w.from<=c.date&&c.date<=w.to;
-  function find(state,c){
-    const rows=windows(state),routes=rows.filter(w=>w.kind==='route'&&applicable(w,c));
-    if(routes.length!==1)return null;
-    const w=routes[0],r=state.catalog.routes[w.code][w.revision-1].route;
+  function lookup(state,c){
+    const rows=windows(state);
+    const routes=rows.filter(w=>w.kind==='route'&&!w.retired&&w.product===c.product&&w.site===c.site);
+    const candidates=routes.filter(w=>applicable(w,c));
+    if(candidates.length!==1){
+      const before=routes.map(w=>w.to).filter(d=>d<c.date).sort().at(-1);
+      const after=routes.map(w=>w.from).filter(d=>d>c.date).sort()[0];
+      const note=[before&&'直前の終了日 '+before,after&&'次の開始日 '+after].filter(Boolean);
+      return {why:candidates.length?'経路の適用期間が重複しています。':
+        (note.length?note.join('　'):'製品、拠点、承認待ち、廃止履歴を確認してください。')};
+    }
+    const w=candidates[0],r=state.catalog.routes[w.code][w.revision-1].route;
     for(const step of r.steps){
       const rules=rows.filter(x=>x.kind==='process'&&x.code===step.code);
-      if(rules.length&&!rules.some(x=>applicable(x,c)&&x.revision===step.revision))return null;
+      if(!rules.length)continue;
+      const ok=rules.filter(x=>applicable(x,c));
+      if(ok.length!==1||ok[0].revision!==step.revision){
+        const expected=w.code+' 第'+w.revision+'版には工程 '+step.code+' 第'+step.revision+'版が必要です。';
+        return {why:expected+(ok.length?'この日の工程は第'+ok[0].revision+'版です。':'この日の工程に有効な承認がありません。')};
+      }
     }
-    return w;
+    return {w};
+  }
+  const find=(state,c)=>lookup(state,c).w||null;
+  function shiftDay(day,n){
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(day))throw Error('開始日を指定してください。');
+    const t=new Date(day+'T00:00:00Z');
+    if(!Number.isFinite(t.getTime())||t.toISOString().slice(0,10)!==day)throw Error('実在する開始日を入力してください。');
+    t.setUTCDate(t.getUTCDate()+n);
+    return t.toISOString().slice(0,10);
+  }
+  function cutFor(state,w){
+    const old=windows(state).find(p=>p.kind===w.kind&&(w.kind==='route'||p.code===w.code)
+      &&!p.retired&&p.site===w.site&&p.product===w.product&&p.from<w.from&&w.from<=p.to);
+    if(!old)throw Error('開始日に重なる旧期間がありません。短縮のチェックを外すか、開始日を確認してください。');
+    return {id:old.id,to:shiftDay(w.from,-1)};
+  }
+  function gaps(state){
+    const groups=new Map(),out=[];
+    for(const w of windows(state)){
+      if(w.retired)continue;
+      const key=[w.product,w.site,w.kind,w.kind==='route'?'':w.code].join('/');
+      if(!groups.has(key))groups.set(key,[]);
+      groups.get(key).push(w);
+    }
+    for(const rows of groups.values()){
+      rows.sort((a,b)=>a.from.localeCompare(b.from));
+      for(let i=1;i<rows.length;i++){
+        const a=rows[i-1],b=rows[i];
+        if(a.to<b.from&&shiftDay(a.to,1)<b.from)
+          out.push(a.product+' / '+a.site+'　'+a.id+' → '+b.id+'　'+shiftDay(a.to,1)+' 〜 '+shiftDay(b.from,-1));
+      }
+    }
+    return out;
   }
   function form(key,s,r,process=false,c){
     if(!r)return '';
@@ -37,12 +82,14 @@ const MasterDates=(()=>{
     if(!product||!site||!date)throw Error('適用製品、拠点、生産日を指定してください。マスタ改訂から承認済みの版を検索できます。');
     return {context:{product,site,date}};
   }
-  return {form,fill,read,windows,find};
+  return {form,fill,read,windows,find,lookup,cutFor,gaps};
 })();
 
 const MasterBulk=(()=>{
   const example=/*start*/null,template=/*bulk*/'';
   const fields={
+    '設備勤務':['設備コード','勤務帯'],
+    '期間短縮':['適用番号','変更後終了日'],
     '作業者':['作業者','資格','勤務帯','不在帯','人件費毎時','同時台数','能率'],
     '版別資源':['工程コード','工程版','必要資格','代替設備番号','治工具','区分別人員JSON'],
     '設計BOM':['製品','設計版','完成数','投入順','部品','正味数','子設計版','歩留まり','代替品'],
@@ -82,7 +129,13 @@ const MasterBulk=(()=>{
           const [a,b,c,d,e,f,g,h,j]=row;
           if(!a)throw Error(labels[0]+' が未入力です。');
           let key;
-          if(name==='作業者'){
+          if(name==='設備勤務'){
+            if(!b)throw Error('勤務帯を分で指定してください。例 0-240,300-540');
+            (pack.calendars??=[]).push({machine:a,shifts:hours(b)});key='設備勤務 '+a;
+          }else if(name==='期間短縮'){
+            if(!b)throw Error('変更後終了日を指定してください。');
+            (pack.shorten??=[]).push({id:a,to:b});key='期間短縮 '+a;
+          }else if(name==='作業者'){
             const w={id:a,skills:split(b),shifts:hours(c),absences:hours(d)};
             if(e||f||g){
               const efficiency=Object.create(null);
@@ -130,7 +183,17 @@ const MasterBulk=(()=>{
     if(!refs.size)throw Error('対象のマスタ行がありません。');
     return {pack,refs};
   }
-  return {example,template,convert};
+  function resources(state){
+    const {workers=[],processes=[],shifts=[]}=state.rules||{};
+    const calendars=new Map();
+    for(const {lane,start,end} of shifts){
+      const machine=state.catalog.machines[lane].code;
+      if(!calendars.has(machine))calendars.set(machine,{machine,shifts:[]});
+      calendars.get(machine).shifts.push([start,end]);
+    }
+    return {workers,processes,calendars:[...calendars.values()]};
+  }
+  return {example,template,convert,resources};
 })();
 
 // Use the compiled route as the source of actual purchased parts. Aggregate
@@ -178,11 +241,19 @@ function createEngineering({$,e,btn,input,select,tbl,text,num,role,canPlan,capac
     const req=control().requests[selected],pack=req.package,windows=pack.windows||[];
     const history=getLog().filter(r=>r.command.id===selected&&['master_draft','master_submit','master_review'].includes(r.command.type));
     const self=shared()&&history.some(r=>r.actor===get().actor),decide=role()==='publisher';
+    let check='',invalid=false;
+    if(req.status==='submitted'){
+      try{const result=simulate({type:'master_review',id:selected,approve:true,reason:'試算'});check=impact(result,pack)}
+      catch(err){
+        check='<p class="swAlert">現在は承認できません。'+e(err.message)+'</p>';
+        invalid=true;
+      }
+    }
     let actions='';
     if(req.status==='draft')actions=button('submit','承認を申請',selected,'primary',!canPlan());
     if(req.status==='submitted'){
       actions=decide?`<div class="swLine">${input('ecDecision','判定理由','','text','maxlength="48" placeholder="検査結果や差し戻しの理由"')}
-        ${button('approve','承認して反映',selected,'primary',self)} ${button('return','差し戻す',selected)}</div>
+        ${button('approve','承認して反映',selected,'primary',self||invalid)} ${button('return','差し戻す',selected)}</div>
         <p>${self?'作成者・申請者以外の管理担当者に承認を依頼してください。':shared()?'承認すると共有マスタに反映されます。':'端末版では一人で承認まで試せます。共有版では別の管理担当者が承認します。'}</p>`:
         '<p>管理・確定担当者による判定を待っています。</p>';
     }
@@ -192,11 +263,6 @@ function createEngineering({$,e,btn,input,select,tbl,text,num,role,canPlan,capac
       return `<button type="button" data-op="ec-request" data-id="${e(k)}" aria-pressed="${selected===k}"><span>${e(k)}　${status(r)}</span>${e(r.reason)}</button>`;
     }).join('');
     const audit=history.map(({actor,recorded_at,command:c})=>e(({master_draft:'作成',master_submit:'申請',master_review:'判定'})[c.type]+'　'+actor+'　'+new Date(recorded_at).toLocaleString('ja-JP'))).join('<br>');
-    let check='';
-    if(req.status==='submitted'){
-      try{const result=simulate({type:'master_review',id:selected,approve:true,reason:'試算'});check=impact(result,pack)}
-      catch(err){check='<p class="swAlert">現在は承認できません。'+e(err.message)+'</p>'}
-    }
     return `<div class="ecSplit">${card('承認待ち '+pend.length+' 件','<div class="ecList">'+list+'</div>')}
       ${card(e(selected)+'　'+status(req),`<h3>${e(req.reason)}</h3>
       ${summary(req.changes)}${windows.length?windowTable(windows):''}${check}
@@ -216,8 +282,25 @@ function createEngineering({$,e,btn,input,select,tbl,text,num,role,canPlan,capac
       const b=after.schedule.find(x=>x.id===a.id);
       return !b||['a','b','lane','worker','tool','setup','team'].some(k=>JSON.stringify(a[k])!==JSON.stringify(b[k]));
     }).map(a=>a.id);
-    const orders=Object.values(s().catalog.orders).filter(o=>p.windows?.some(w=>w.kind==='route'&&o.route===w.code)||
-      s().work.some(w=>w.order===o.id&&ids.includes(w.id))).map(o=>o.id);
+    const switching=!old.state.rules?.labor&&next.rules?.labor;
+    const scoreRow=(title,v)=>{
+      const m=Planning.score(v);
+      return '<tr><td>'+title+'</td><td>'+m.unknown+'</td><td>'+m.blocked+'</td><td>'+m.late+'</td><td>'+m.minutes+' 分</td><td>'+
+        (v.workforce?'¥'+v.workforce.total.toLocaleString('ja-JP'):'対象外')+'</td></tr>';
+    };
+    const compare=tbl(['時点','納入未定','未割付作業','超過製番','納入遅れ計','評価額'],scoreRow('現在',old)+scoreRow('承認後',after));
+    const scoped=[...(p.windows||[]),...(p.shorten||[]).map(x=>next.control.windows[x.id])];
+    const orders=Object.values(s().catalog.orders).filter(o=>{
+      const steps=s().catalog.routes[o.route][o.revision-1].route.steps;
+      return scoped.some(w=>w.kind==='route'?o.route===w.code:steps.some(step=>step.code===w.code))||
+        s().work.some(w=>w.order===o.id&&ids.includes(w.id));
+    }).map(o=>o.id);
+    const cuts=(p.shorten||[]).map(x=>'<p>期間短縮　'+e(x.id)+'　'+e(s().control.windows[x.id].to)+' → '+e(x.to)+'</p>').join('');
+    const shifts=(p.calendars||[]).map(x=>'<p>設備勤務　'+e(x.machine)+'　'+x.shifts.map(([a,b])=>a+'〜'+b+'分').join('、')+'（08:00起点）</p>').join('');
+    const gaps=MasterDates.gaps(next);
+    const warnings=gaps.length?'<p class="ecShort">適用期間の空白<br>'+gaps.map(e).join('<br>')+'</p>':'';
+    const reservations=Object.values(s().lots).filter(l=>l.producer==null&&l.reserved>l.consumed);
+    const reserved=reservations.map(l=>'<tr><td>'+e(l.id)+'</td><td>'+e(l.material.item)+'</td><td>'+(l.reserved-l.consumed)+' → '+(next.lots[l.id].reserved-next.lots[l.id].consumed)+' '+e(l.material.unit)+'</td></tr>').join('');
     const changes=(p.builds||[]).map(b=>{
       const list=next.catalog.routes[b.code],cur=list[b.revision-1],prev=list[b.revision-2];
       const amounts=d=>d?masterTotals(next,d,1,()=>0):new Map();
@@ -233,38 +316,42 @@ function createEngineering({$,e,btn,input,select,tbl,text,num,role,canPlan,capac
         if(JSON.stringify(before)!==JSON.stringify(updated))edits.push('<tr><td>'+label+' '+e(key(row))+'</td><td>'+(before?html(before):'新規')+'</td><td>'+html(updated)+'</td></tr>');
       }
     }
-    return `<div class="ecImpact"><strong>承認後の見込み</strong>${changes}
+    return `<div class="ecImpact"><strong>承認後の見込み</strong>${cuts}${shifts}${warnings}${changes}
+      ${switching?'<p class="ecPolicy">工場全体の評価方針を切り替えます。作業期限優先 → 人件費・遅れ・遊休の換算額優先。担当が変わらない製番も順番や納期が変わることがあります。</p>':''}
+      ${old.schedule.length||switching?compare:''}
       <p>関連する既発行指示　${orders.map(e).join('、')||'なし'}　／　日程・担当の変更　${ids.map(e).join('、')||'なし'}</p>
       <p>既発行の経路版と材料予約を保持します。勤務・資格や追従設定の変更は再計算の対象です。</p>
+      ${reserved?'<details><summary>材料予約の前後（全ロット・未消費分）</summary>'+tbl(['ロット','品目','現在 → 承認後'],reserved)+'</details>':''}
       ${edits.length?'<details><summary>人員・資源の変更前と変更後</summary>'+tbl(['対象','変更前','変更後'],edits.join(''))+'</details>':''}</div>`;
   }
   function windowTable(rows,active=false){
     return tbl(['製品 / 拠点','適用先','適用期間（両端を含む）','適用番号・状態'],rows.map(w=>`<tr>
       <td>${e(w.product)} / ${e(w.site)}</td><td>${w.kind==='route'?'経路':'工程'}　${code(w.code,w.revision)}</td>
-      <td>${e(w.from)} 〜 ${e(w.to)}</td><td>${e(w.id)} ${w.retired?'廃止　'+e(w.retired):active&&role()==='publisher'?button('retire','廃止',w.id):''}</td></tr>`).join(''));
+      <td>${e(w.from)} 〜 ${e(w.to)}</td><td>${e(w.id)} ${w.request?'<small>承認 '+e(w.request)+(w.shortened_by?'　短縮 '+e(w.shortened_by):'')+'</small>':''}${w.retired?'廃止　'+e(w.retired):active&&role()==='publisher'?button('retire','廃止',w.id):''}</td></tr>`).join(''));
   }
   function dates(){
     const rows=MasterDates.windows(s()).sort((a,b)=>a.from.localeCompare(b.from));
     const products=Object.values(s().catalog.items).map(t=>[t.code,t.code+'　'+t.name]);
-    const first=rows.find(r=>r.kind==='route'&&!r.retired)||rows[0];
+    const first=rows.find(r=>r.kind==='route'&&!r.retired)||rows[0],gaps=MasterDates.gaps(s());
     const targets=[...Object.values(s().catalog.routes).flat().map(({route:r})=>['route/'+r.code+'/'+r.revision,'経路 '+r.code+' 第'+r.revision+'版']),
       ...Object.entries(s().masters).flatMap(([k,a])=>a.map((_,i)=>['process/'+k+'/'+(i+1),'工程 '+k+' 第'+(i+1)+'版']))];
     return card('生産日に使える経路を探す',`<div class="swLine">${select('ecProduct','製品',products,first?.product)}${input('ecSite','製造拠点',first?.site||'')}
       ${input('ecDate','生産日','','date')}${button('find','適用版を表示','','primary',!products.length)}</div>
       <div id="ecFound" aria-live="polite"></div><p>生産日は指示ごとに指定します。計画上の時刻を動かしても版は変わりません。</p>`)
-      +card('承認済みの期間と廃止履歴',rows.length?windowTable(rows,true):'承認済みの適用期間はありません。')
+      +card('承認済みの期間と廃止履歴',(gaps.length?'<p class="swHint">適用期間の空白<br>'+gaps.map(e).join('<br>')+'</p>':'')+(rows.length?windowTable(rows,true):'承認済みの適用期間はありません。'))
       +(canPlan()&&products.length&&targets.length?card('登録済みの版に適用期間を追加',`<p>初回の承認後は、同じコードの全版で適用条件が必要です。既存製品の期間もまとめて設定してください。</p>
       <div class="swFields">${select('ecTarget','対象の版',targets)}${input('ecWindow','適用番号')}${select('ecToProduct','製品',products,first?.product)}${input('ecToSite','製造拠点',first?.site)}
       ${input('ecFrom','開始日','','date')}${input('ecTo','終了日','','date')}</div>
-      ${button('window','一括登録で内容を確認') }`):'');
+      <div class="swLine"><label><input id="ecCloseOld" type="checkbox"> 開始日に重なる旧期間を前日までに短縮する</label>
+      ${button('window','一括登録で内容を確認') }</div>`):'');
   }
   function find(){
     const context={product:text('ecProduct'),site:text('ecSite'),date:text('ecDate')};
     if(!context.date||!context.site)throw Error('製造拠点と生産日を指定してください。');
-    const w=MasterDates.find(s(),context);
+    const {w,why}=MasterDates.lookup(s(),context);
     found=w?{context,w}:null;
     $('ecFound').innerHTML=w?`<div class="ecImpact swLine"><b>${code(w.code,w.revision)}</b>${e(s().catalog.routes[w.code][w.revision-1].route.name)} ${button('order','製造指示に転記','','primary',!canPlan())}${button('route','経路を確認',w.code+'/'+w.revision)}</div>`:
-      '<p class="swAlert">適用できる経路がありません。未承認・期間の空白・工程版と経路版の組み合わせを確認してください。</p>';
+      '<p class="swAlert">適用できる経路がありません。'+e(why)+'</p>';
   }
 
   function tree(){
@@ -305,29 +392,46 @@ function createEngineering({$,e,btn,input,select,tbl,text,num,role,canPlan,capac
   }
   function bulk(){
     if(!canPlan())return card('マスタの一括登録','計画担当または管理・確定担当が登録できます。');
-    return card('1　マスタを読み込む',`<p>品目・設備・工程・経路・作業者・版別資源・設計BOM・製造BOM・適用期間を一緒に検査できます。材料受入と製造指示は別に登録します。</p>
+    return card('1　マスタを読み込む',`<p>品目・設備・工程・経路・作業者・設備勤務・版別資源・設計BOM・製造BOM・適用期間・期間短縮をまとめて検査できます。材料受入と製造指示は別に登録します。</p>
       <div class="swLine">${button('template','Excelひな形を保存')}${button('example','初期設定例を読み込む')}
       <label>ExcelまたはJSON<input type="file" id="ecFile" accept=".xlsx,.json"></label></div>
+      <div class="swLine">${button('resources','現在の人員・設備勤務・工程条件を編集','','',!s().rules)}
+        ${button('download','入力中のJSONを保存')}</div>
+      <p>変更する行だけ指定できます。省いた行は残り、指定した行は全項目が入れ替わります。設備勤務は08:00からの分数で入力してください。</p>
+      <details><summary>Excelで使える追加シートと記入例</summary>
+      <p>ひな形の7シートに加え、必要なシートを次の名前で作成できます。1行目に見出し、2行目から値だけを入れます。</p>
+      ${tbl(['シート','見出し（列順）','例'],[
+        ['設備勤務','設備コード ／ 勤務帯','MC06 ／ 0-240,300-540'],
+        ['期間短縮','適用番号 ／ 変更後終了日','HAR1 ／ 2026-06-30（文字列）'],
+        ['設備','設備コード ／ 設備名','MC09 ／ 検査機 02'],
+        ['経路','経路コード ／ 経路版 ／ 経路名 ／ ステップ ／ 工程コード ／ 工程版 ／ 供給元','SUBR ／ 1 ／ 端末線 ／ S1 ／ FIT ／ 1 ／ @W,@T']
+      ].map(row=>'<tr>'+row.map(cell=>'<td>'+e(cell)+'</td>').join('')+'</tr>').join(''))}</details>
       <details id="ecSource" ${buffer?'open':''}><summary>設定JSONを表示・編集</summary>
       <textarea id="ecJson" aria-label="設定JSON" spellcheck="false" placeholder="設定JSONを貼り付けるか、ひな形を選んでください">${e(buffer)}</textarea></details>
       <p id="ecOrigin">${refs.size?refs.size+' 行を読み込みました。':''}</p>`)
       +card('2　改訂の内容を確認',`<div class="swLine">${input('ecId','改訂番号','','text','placeholder="例 R003" maxlength="32"')}
         ${input('ecReason','変更理由','','text','placeholder="変更内容と目的" maxlength="48"')}
-        ${button('check','変更内容を検査','','primary')}</div><p>検査だけでは保存されません。承認まで稼働中のマスタを保持します。</p>
+        </div>${!s().rules?.labor?'<label class="ecPolicy"><input type="checkbox" id="ecLabor"> 時給・能率・区分別人員を初めて使うため、工場全体の評価を作業期限優先から人件費・遅れ・遊休の換算額優先に切り替える</label>':''}
+        <div class="swLine">${button('check','変更内容を検査','','primary')}</div><p>検査だけでは保存されません。承認まで稼働中のマスタを保持します。</p>
         <div id="ecPreview" aria-live="polite"></div>`);
   }
   function command(){
     let p;
     try{p=JSON.parse(text('ecJson'))}catch(err){throw Error('設定JSONを確認してください。'+err.message)}
+    if(!p||Array.isArray(p)||typeof p!=='object')throw Error('マスタ設定はJSONオブジェクトで入力してください。');
+    if($('ecLabor')){
+      if($('ecLabor').checked)p.enable_labor=true;
+      else if(p.enable_labor===true)throw Error('設定に工場全体の評価方針の切替があります。内容を確認して切替を選択してください。');
+    }
     return {type:'master_draft',id:text('ecId'),reason:text('ecReason'),package:p};
   }
   function check(){
     preview=null;$('ecPreview').innerHTML='';
     const cmd=command();
     try{
-      const staged=simulate(cmd),delta=staged.state.control.requests[cmd.id].changes;
+      const staged=simulate(cmd),req=staged.state.control.requests[cmd.id],delta=req.changes;
       const result=simulate([cmd,{type:'master_submit',id:cmd.id},{type:'master_review',id:cmd.id,approve:true,reason:'試算'}]);
-      $('ecPreview').innerHTML=summary(delta)+impact(result,cmd.package)+
+      $('ecPreview').innerHTML=summary(delta)+(req.package.windows.length?windowTable(req.package.windows):'')+impact(result,req.package)+
         (refs.size?'<details><summary>元のシートと行番号</summary>'+[...refs.entries()].map(([k,v])=>e(v+'　'+k)).join('<br>')+'</details>':'')+
         button('draft','下書きを保存','','primary');
       preview={cmd,revision:get().revision};
@@ -342,7 +446,7 @@ function createEngineering({$,e,btn,input,select,tbl,text,num,role,canPlan,capac
   }
   function inputChanged(el){
     if(!el.id.startsWith('ec'))return;
-    if(el.id==='ecJson'){buffer=el.value;refs.clear();$('ecOrigin').textContent='JSONを編集中';}
+    if(el.id==='ecJson'){if($('ecLabor'))$('ecLabor').checked=false;generation++;buffer=el.value;refs.clear();$('ecOrigin').textContent='JSONを編集中';}
     if($('ecPreview')){preview=null;$('ecPreview').innerHTML=''}
     if($('ecFound')){found=null;$('ecFound').innerHTML=''}
   }
@@ -356,6 +460,7 @@ function createEngineering({$,e,btn,input,select,tbl,text,num,role,canPlan,capac
     if(el.id!=='ecFile')return;
     const file=el.files[0],seq=++generation;
     if(!file)return;
+    if($('ecLabor'))$('ecLabor').checked=false;
     el.value='';buffer='';$('ecJson').value='';refs.clear();$('ecOrigin').textContent='';preview=null;$('ecPreview').innerHTML='';
     if(file.size>3*1024*1024||!/\.(json|xlsx)$/i.test(file.name))throw Error('3 MiB以内の .xlsx または .json を選んでください。');
     const result=/\.json$/i.test(file.name)?{pack:JSON.parse(await file.text()),refs:new Map()}:
@@ -385,7 +490,9 @@ function createEngineering({$,e,btn,input,select,tbl,text,num,role,canPlan,capac
       }
       case 'window':{
         const [kind,code,rev]=text('ecTarget').split('/');
-        return fill({windows:[{id:text('ecWindow'),kind,code,revision:+rev,product:text('ecToProduct'),site:text('ecToSite'),from:text('ecFrom'),to:text('ecTo')}]},'適用期間を1件入力しました。');
+        const w={id:text('ecWindow'),kind,code,revision:+rev,product:text('ecToProduct'),site:text('ecToSite'),from:text('ecFrom'),to:text('ecTo')};
+        const cut=$('ecCloseOld').checked?MasterDates.cutFor(s(),w):null;
+        return fill({windows:[w],...(cut?{shorten:[cut]}:{})},cut?'旧期間 '+cut.id+' の終了日を '+cut.to+' に短縮し、新期間を追加します。':'適用期間を1件入力しました。');
       }
       case 'order':{
         const {context,w}=found;
@@ -394,6 +501,12 @@ function createEngineering({$,e,btn,input,select,tbl,text,num,role,canPlan,capac
       }
       case 'route':{const [c,v]=id.split('/');choose(c,+v);return openPage('routes')}
       case 'total':return recalc();
+      case 'resources':{
+        if(buffer&&!confirm('入力中の設定を現在のマスタで置き換えますか？'))return;
+        fill(MasterBulk.resources(s()),'現行の資源を読み込みました。時給や勤務情報を含む場合は保存先に注意してください。');
+        $('ecSource').open=true;return;
+      }
+      case 'download':return download('master-draft.json',JSON.stringify(command().package,null,2));
       case 'example':return fill(MasterBulk.example,'初期設定例を読み込みました。空のデータで試せます。');
       case 'template':return download('master-start.xlsx',Uint8Array.from(atob(MasterBulk.template),c=>c.charCodeAt(0)));
       case 'check':return check();
@@ -416,3 +529,5 @@ function createEngineering({$,e,btn,input,select,tbl,text,num,role,canPlan,capac
   }
   return {view,action,reset,change,inputChanged,routeChange};
 }
+
+if(typeof module!=='undefined'&&module.exports)module.exports={MasterDates,MasterBulk,masterTotals};

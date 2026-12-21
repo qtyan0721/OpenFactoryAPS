@@ -31,6 +31,8 @@ async function exercise(){
   const read=()=>JSON.parse(localStorage.getItem('OpenFactoryAPS.v25.line')||'[]');
   const op=s=>'tr-fab-'+s;
   await settle();
+  check(EngineBridge.ready&&!$('#swBootError')&&$('#workshop .brand').innerText.includes('0.25.3')&&
+    $('#swNav [data-id="board"]')&&$('#swContent').textContent.trim(),'manufacturing application startup');
   await fill('swSeed','line');
   await click(op('new'));
   check($('#wfLot').value==='','manual orders must not silently select a reel');
@@ -288,6 +290,19 @@ async function exercise(){
   check(workRow('NEW-1-A').includes('H102')&&workRow('NEW-1-A').includes('FIT 第2版'),'new process revision');
   $('#guiIssue button[value=cancel]').click();await settle();
   check(!localStorage.getItem(WorkshopJournal.key('revisions')),'revision preview is read-only');
+  // Dated change and two occurrences of a shared component in the packaged HTML.
+  await fill('swSeed','lifecycle');
+  await fill('ecDecision','検査済み');
+  await click('ec-approve');
+  await click('ec-tab','tree');
+  await fill('ecBom','HAR/2');
+  check($('.ecPair').innerText.includes('不足 2 品目'),'three-level BOM');
+  await click('ec-tab','dates');
+  await fill('ecDate','2027-01-01');
+  await click('ec-find');
+  check($('#ecFound').innerText.includes('HAR 第2版'),'effective date');
+  await click('ec-order');
+  check($('#catDate').value==='2027-01-01'&&$('#catUse').value==='HAR:2','dated order transfer');
   // QA04 keep the unsaved command through a cancelled switch and retry.
   await fill('swSeed','ready');
   const readyKey=WorkshopJournal.key('ready'), write=Storage.prototype.setItem;

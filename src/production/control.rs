@@ -34,8 +34,17 @@ struct Approved {
     #[serde(flatten)]
     spec: Window,
     request: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    shortened_by: Option<String>,
     retired: Option<String>,
 }
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Shorten {
+    id: String,
+    to: String,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub(super) struct Package {
@@ -45,6 +54,10 @@ pub(super) struct Package {
     designs: Vec<Design>,
     builds: Vec<Build>,
     windows: Vec<Window>,
+    shorten: Vec<Shorten>,
+    calendars: Vec<capacity::MachineCalendar>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    enable_labor: bool,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -81,6 +94,9 @@ impl Delta {
 #[derive(Default, Clone, Serialize)]
 pub(super) struct Control {
     requests: BTreeMap<String, Request>,
+    // Rebuilt on replay from successful approvals, never from drafts.
+    #[serde(skip)]
+    pub(super) protected: capacity::ManagedRows,
     windows: BTreeMap<String, Approved>,
     pub(super) designs: BTreeMap<String, Vec<Design>>,
     pub(super) builds: BTreeMap<String, Vec<Build>>,
@@ -286,6 +302,7 @@ impl State {
             Approved {
                 spec: w,
                 request: request.into(),
+                shortened_by: None,
                 retired: None,
             },
         );
@@ -311,14 +328,50 @@ impl State {
             delta.added = changes.added;
             delta.skipped = changes.skipped;
         }
-        if !p.processes.is_empty() || !p.workers.is_empty() {
+        if p.enable_labor
+            || !p.processes.is_empty()
+            || !p.workers.is_empty()
+            || !p.calendars.is_empty()
+        {
             let mut r = self.rules.clone().unwrap_or_default();
-            r.merge_master_rows(p.workers, p.processes, &mut delta)?;
+            r.review_staffing_mode(p.enable_labor, &p.workers, &p.processes, &mut delta)?;
+            r.merge_master_rows(
+                p.workers,
+                p.processes,
+                p.calendars,
+                &self.catalog,
+                &mut self.control.protected,
+                &mut delta,
+            )?;
             r.validate(self)?;
             self.rules = Some(r);
             self.validate_run_locks()?;
         }
         self.install_structures(p.designs, p.builds, &mut delta)?;
+        // Close the old interval and open the new one in the SAME draft.
+        // An intervening edit must invalidate the review even when it would fit.
+        for cut in p.shorten {
+            let key = format!("期間短縮 {}", cut.id);
+            check(
+                !delta.replaced.contains_key(&key),
+                &format!("{key} が重複しています"),
+            )?;
+            let a = self
+                .control
+                .windows
+                .get_mut(&cut.id)
+                .ok_or_else(|| format!("{key} の適用番号がありません"))?;
+            check(
+                a.retired.is_none()
+                    && valid_date(&cut.to)
+                    && a.spec.from <= cut.to
+                    && cut.to < a.spec.to,
+                &format!("{key} は廃止前の期間内で、現在の終了日より前にしてください"),
+            )?;
+            delta.replaced.insert(key, json!(&*a));
+            a.spec.to = cut.to;
+            a.shortened_by = Some(id.to_owned());
+        }
         for w in p.windows {
             delta.added.push(format!("適用 {}", w.id));
             let key = w.id.clone();

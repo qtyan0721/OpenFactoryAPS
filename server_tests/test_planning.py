@@ -165,6 +165,26 @@ class WorkshopTests(unittest.TestCase):
         self.assertEqual(self.send(approve, 3, "other").status_code, 422)
         self.assertEqual(self.request("GET", "/api/v1/workshops/lifecycle").status_code, 200)
 
+    def test_approved_calendar_blocks_plan_overwrite_but_allows_overrides(self):
+        self.url = "/api/v1/workshops/lifecycle"
+        draft = dict(type="master_draft", id="SH1", reason="勤務帯変更",
+                     package=dict(calendars=[dict(machine="MC06", shifts=[[60, 540]])]))
+        self.assertEqual(self.send(draft, 0, "planner").status_code, 200)
+        self.assertEqual(self.send(dict(type="master_submit", id="SH1"), 1, "publisher").status_code, 200)
+        event = dict(type="master_review", id="SH1", approve=True, reason="時間確認")
+        self.assertEqual(self.send(event, 2, "publisher").status_code, 403)
+        accepted = self.send(event, 2, "other")
+        self.assertEqual(accepted.status_code, 200, accepted.text[:200])
+        rules = accepted.json()["state"]["rules"]
+        self.assertEqual(rules["shifts"], [dict(lane=5, start=60, end=540)])
+        for key in ("shifts", "workers", "processes"):
+            cmd = dict(type="rules", rules={**rules, key: []})
+            self.assertEqual(self.send(cmd, 3, "planner").status_code, 422)
+        saved = self.send(dict(type="rules", rules={**rules, "freeze": 30}), 3, "planner")
+        self.assertEqual(saved.status_code, 200, saved.text[:200])
+        self.assertEqual(saved.json()["revision"], 4)
+        self.assertEqual(saved.json()["state"]["rules"]["shifts"], rules["shifts"])
+
     def test_versioned_conditions_are_atomic_and_retain_issued_bom(self):
         self.url = "/api/v1/workshops/revisions"
         original = self.request("GET", self.url, who="viewer").json()

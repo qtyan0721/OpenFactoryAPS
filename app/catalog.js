@@ -258,6 +258,7 @@ function createCatalogUI({$,e,btn,input,select,tbl,empty,num,fmt,time,span,portN
         <p class="swHint">${get().seed==='blank'?'新規データを選択中です。':'サンプルに追加します。分けて試す場合は画面上部で「新規データ」を選択します。'}</p></section></div>
       ${sheets.length?`<section class="card swBlock swPad"><div class="swBetween"><h2>2　シートと列の対応を確認</h2>${button('preview','登録前に確認','','primary')}</div>
         <p>シートを開くと見出し行と列を変更できます。見出しより上、空行、非表示シートと対象外のシートは読み込みません。</p>
+        <p>製造指示の追加列は見出しで認識します。「適用製品」「製造拠点」「生産日」は3列一緒に文字列で指定します。「条件固定」は固定または追従で、空欄なら追従します。</p>
         <div id="catMap">${sheets.map(mapping).join('')}</div></section>`:''}${slot()}`;
   }
   async function readExcel(file){
@@ -273,7 +274,9 @@ function createCatalogUI({$,e,btn,input,select,tbl,empty,num,fmt,time,span,portN
     for(const r of batch.masters||[])values.set('工程 '+r.code+' v'+r.revision,r.name+'　'+r.machine+'　'+r.minutes+' 分');
     for(const r of batch.routes||[])values.set('経路 '+r.code+' v'+r.revision,r.name+'　'+r.steps.length+' 工程');
     for(const l of batch.receipts||[])values.set('材料 '+l.lot,l.item+'　'+fmt(l.qty));
-    for(const o of batch.orders||[])values.set('製造指示 '+o.id,o.ticket+'　'+o.route+' v'+o.revision+'　'+o.sets+' セット　期限 '+time(o.due));
+    for(const o of batch.orders||[])values.set('製造指示 '+o.id,o.ticket+'　'+o.route+' v'+o.revision+'　'+o.sets+' セット　期限 '+time(o.due)
+      +(o.context?'　'+[o.context.product,o.context.site,o.context.date].join(' / '):'')
+      +'　'+(o.lock_conditions?'工程条件を固定':o.lock_conditions===false?'工程条件に追従':'工程条件に追従（固定指定なし）'));
     return values;
   }
   function preview(batch,refs=new Map()){
@@ -314,6 +317,7 @@ function createCatalogUI({$,e,btn,input,select,tbl,empty,num,fmt,time,span,portN
         <span>新しい作業　<b>${jobs.length}</b> 件</span><span>既存日程の変更　<b>${changed.length}</b> 件</span></div>
       ${warning?'<div class="swAlert">'+e(warning)+' '+btn('inbound','入荷管理を開く')+'</div>':''}
       ${issues?'<p class="swHint">'+issues+'</p>':''}
+      ${batch.orders?.some(o=>o.lock_conditions==null)?'<p class="swHint">固定指定のない製造指示は、同じ工程版の現行設定に追従します。発行後も経路版と工程版は保持します。</p>':''}
       ${jobRows?tbl(['作業','工程','設備','適用条件','投入元','試算時刻','期限'],jobRows):''}
       ${changeRows?'<h2 class="swPad">既存作業への影響</h2>'+tbl(['作業','現在','試算'],changeRows):''}
       ${tables}<details class="catMap" ${jobs.length?'':'open'}><summary>追加・登録済みの内訳</summary>${tbl(['判定','対象','登録内容','入力元'],differences)}</details></section>`;

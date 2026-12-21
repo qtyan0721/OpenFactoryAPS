@@ -206,6 +206,15 @@ function convert(sheets){
     if(missing.length||new Set(cols).size!==cols.length){
       errors.push(name+'　列の不足または重複　'+missing.join('、'));continue;
     }
+    // Legacy eight-column sheets stay valid. These optional columns are
+    // matched by header even when the required columns are manually mapped.
+    const extra=kind==='製造指示'?['適用製品','製造拠点','生産日','条件固定']:[];
+    const labels=rows.find(r=>r.line===header)?.cells.map(normalize)||[];
+    const optional=extra.map(field=>{
+      const i=labels.indexOf(field);
+      ensure(i<0||(labels.lastIndexOf(field)===i&&!cols.includes(i)),name+'　'+field+' 列が重複または他列と兼用されています。');
+      return i;
+    });
     for(const {line,cells,logical={},dates={}} of rows){
       if(line<=header)continue;
       const vals=cols.map(i=>cells[i]||'');
@@ -239,9 +248,21 @@ function convert(sheets){
             if(group.has(key))continue;
             group.set(key,obj);break;
           }
-          case '製造指示':
+          case '製造指示':{
             obj={id:a,ticket:b,route:c,revision:integer(d),sets:integer(e),not_before:integer(f,0),due:integer(g),lots:bindings(h)};
+            const [product,site,date,lock]=optional.map(i=>{
+              if(i<0)return '';
+              ensure(!dates[i]&&!logical[i],(dates[i]||logical[i])+'　適用条件は文字列で指定してください。');
+              return cells[i]||'';
+            });
+            if(product||site||date){
+              ensure(product&&site&&/^\d{4}-\d{2}-\d{2}$/.test(date),'適用製品・製造拠点・生産日（YYYY-MM-DDの文字列）を一緒に指定してください。');
+              obj.context={product,site,date};
+            }
+            ensure(!lock||['固定','追従'].includes(lock),'条件固定には「固定」または「追従」を指定してください。');
+            if(lock)obj.lock_conditions=lock==='固定';
             key=a;break;
+          }
           default:throw Error('未対応シートです。');
         }
         const ref=kind+' '+key;

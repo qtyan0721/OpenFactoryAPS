@@ -234,3 +234,224 @@ fn three_layers_net_each_leaf_once_and_do_not_buy_subassemblies() {
         assert_eq!(v["delivery"]["operations"].as_array().unwrap().len(), 30);
     }
 }
+
+fn amendment(id: &str, package: Value) -> Vec<Value> {
+    vec![
+        json!({"type":"master_draft","id":id,"reason":"切替","package":package}),
+        json!({"type":"master_submit","id":id}),
+        json!({"type":"master_review","id":id,"approve":true,"reason":"照合済み"}),
+    ]
+}
+fn apply_all(q: &mut Value, events: Vec<Value>) {
+    q["events"].as_array_mut().unwrap().extend(events);
+}
+
+#[test]
+fn planning_controls_cannot_erase_or_edit_approved_rows() {
+    let mut q = ready();
+    let mut rules = calc(&q).unwrap()["state"]["rules"].clone();
+    for path in ["/workers", "/processes"] {
+        let mut edit = rules.clone();
+        edit.pointer_mut(path)
+            .unwrap()
+            .as_array_mut()
+            .unwrap()
+            .remove(0);
+        rejection(q.clone(), json!({"type":"rules","rules":edit}));
+    }
+    let mut changed = rules.clone();
+    changed["workers"][0]["skills"] = json!(["OTHER"]);
+    rejection(q.clone(), json!({"type":"rules","rules":changed}));
+    let mut changed = rules.clone();
+    changed["processes"][0]["tool"] = json!("OTHER");
+    rejection(q.clone(), json!({"type":"rules","rules":changed}));
+    add(&mut q, order(1, "2026-12-31"));
+    rules["overrides"] = json!([{"id":"J1-1-P3","worker":"A","earliest":60}]);
+    rules["workers"].as_array_mut().unwrap().reverse();
+    add(&mut q, json!({"type":"rules","rules":rules}));
+    let v = calc(&q).unwrap();
+    assert_eq!(v["state"]["rules"]["overrides"][0]["worker"], "A");
+    apply_all(
+        &mut q,
+        amendment(
+            "Z",
+            json!({"workers":[{"id":"A","skills":["CRIMP1","OTHER"]}]}),
+        ),
+    );
+    let v = calc(&q).unwrap();
+    assert!(v["plan_history"]["undo"].is_null());
+    assert_eq!(v["state"]["rules"]["workers"][1]["skills"][1], "OTHER");
+}
+
+#[test]
+fn shorten_and_replace_only_on_approval_keep_existing_orders() {
+    let mut q = sample();
+    for i in 0..2 {
+        q["events"][0]["package"]["windows"][i]["to"] = json!("2099-12-31");
+    }
+    let p = &mut q["events"][4]["package"];
+    p["shorten"] = json!([{"id":"HAR1","to":"2026-12-31"},{"id":"FIT1","to":"2026-12-31"}]);
+    let mut bad = q.clone();
+    bad["events"][4]["package"]["shorten"][1]["to"] = json!("2027-01-01");
+    assert!(calc(&bad).is_err());
+    add(&mut q, order(1, "2027-01-01"));
+    let before = calc(&q).unwrap();
+    assert_eq!(
+        before["state"]["control"]["windows"]["FIT1"]["to"],
+        "2099-12-31"
+    );
+    add(&mut q, approve());
+    add(&mut q, order(2, "2027-01-01"));
+    let after = calc(&q).unwrap();
+    assert_eq!(
+        after["state"]["control"]["windows"]["FIT1"]["to"],
+        "2026-12-31"
+    );
+    assert_eq!(
+        after["state"]["catalog"]["orders"]["J1"],
+        before["state"]["catalog"]["orders"]["J1"]
+    );
+    assert_eq!(after["state"]["lots"]["TERM01"]["reserved"], 7);
+    for to in ["2026-02-29", "2025-12-31", "2026-12-31", "2027-01-02"] {
+        rejection(
+            q.clone(),
+            amendment("Z", json!({"shorten":[{"id":"HAR1","to":to}]})).remove(0),
+        );
+    }
+    let mut q = ready();
+    add(&mut q, forecast(1, 1, "2026-12-31"));
+    rejection(
+        q,
+        amendment("Z", json!({"shorten":[{"id":"HAR1","to":"2026-12-30"}]})).remove(0),
+    );
+}
+
+#[test]
+fn machine_shifts_are_code_based_protected_and_atomic() {
+    let mut q = ready();
+    let pack = json!({"calendars":[{"machine":"MC06","shifts":[[60,240],[300,540]]}]});
+    apply_all(&mut q, amendment("CAL", pack));
+    add(&mut q, order(2, "2027-01-01"));
+    let v = calc(&q).unwrap();
+    let mut rules = v["state"]["rules"].clone();
+    assert_eq!(rules["shifts"][0]["lane"], 5);
+    assert_eq!(v["schedule"][0]["a"], 60);
+    rules["shifts"][0]["start"] = json!(0);
+    rejection(q.clone(), json!({"type":"rules","rules":rules}));
+    for row in [
+        json!({"machine":"XX","shifts":[[0,30]]}),
+        json!({"machine":"MC06","shifts":[[0,200],[199,300]]}),
+        json!({"machine":"MC06","shifts":[[0,1441]]}),
+        json!({"machine":"MC06","shifts":[]}),
+    ] {
+        rejection(
+            q.clone(),
+            amendment("BAD", json!({"calendars":[row]})).remove(0),
+        );
+    }
+    apply_all(
+        &mut q,
+        amendment(
+            "CAL2",
+            json!({"calendars":[{"machine":"MC06","shifts":[[90,540]]}]}),
+        ),
+    );
+    assert_eq!(calc(&q).unwrap()["schedule"][0]["a"], 90);
+}
+
+#[test]
+fn a_second_shortening_invalidates_the_earlier_preview() {
+    let mut q = ready();
+    let mut old = amendment(
+        "EARLY",
+        json!({"shorten":[{"id":"HAR1","to":"2026-06-30"}]}),
+    );
+    let review = old.pop().unwrap();
+    apply_all(&mut q, old);
+    apply_all(
+        &mut q,
+        amendment(
+            "FIRST",
+            json!({"shorten":[{"id":"HAR1","to":"2026-09-30"}]}),
+        ),
+    );
+    calc(&q).unwrap();
+    rejection(q, review);
+}
+
+#[test]
+fn mixed_bom_uses_free_stock_once_and_firms_without_doubling_demand() {
+    let mut q = ready();
+    let mut plan = forecast(1, 1, "2026-12-31");
+    plan["plan"]["demands"]
+        .as_array_mut()
+        .unwrap()
+        .push(forecast(2, 1, "2027-01-01")["plan"]["demands"][0].clone());
+    add(&mut q, plan);
+    let v = calc(&q).unwrap();
+    assert_eq!(v["mrp"]["items"]["TERM"]["gross"], 7);
+    assert_eq!(v["state"]["lots"]["TERM01"]["reserved"], 0);
+    add(&mut q, order(1, "2026-12-31"));
+    let v = calc(&q).unwrap();
+    assert_eq!(v["state"]["lots"]["TERM01"]["reserved"], 3);
+    assert_eq!(
+        v["state"]["mrp"]["plan"]["demands"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    add(&mut q, order(2, "2027-01-01"));
+    let v = calc(&q).unwrap();
+    assert_eq!(v["state"]["lots"]["TERM01"]["reserved"], 7);
+    assert_eq!(v["state"]["lots"]["TERM01"]["consumed"], 0);
+    assert_eq!(v["state"]["lots"]["SEAL01"]["reserved"], 1);
+    assert_eq!(v["state"]["mrp"]["plan"]["demands"], json!([]));
+    let mut short = ready();
+    let mut o = order(2, "2027-01-01");
+    o["batch"]["orders"][0]["sets"] = json!(9);
+    rejection(short.clone(), o);
+    add(&mut short, forecast(2, 10, "2027-01-01"));
+    let v = calc(&short).unwrap();
+    for (k, n) in [("TERM", 5), ("SEAL", 2)] {
+        assert_eq!(v["mrp"]["items"][k]["suggested"], n);
+    }
+}
+
+#[test]
+fn first_staffing_policy_needs_consent_and_return_does_not_change_scoring() {
+    let mut q = ready();
+    let mut p = json!({"workers":[{"id":"OUT","skills":["OTHER"],"profile":{"wage":2000}}]});
+    rejection(q.clone(), amendment("PAY", p.clone()).remove(0));
+    p["enable_labor"] = json!(true);
+    let mut changes = amendment("PAY", p);
+    let approve = changes.pop().unwrap();
+    apply_all(&mut q, changes);
+    let before = calc(&q).unwrap();
+    assert!(before["state"]["rules"]["labor"].is_null());
+    let mut returned = q.clone();
+    let mut no = approve.clone();
+    no["approve"] = json!(false);
+    add(&mut returned, no);
+    assert_eq!(
+        calc(&returned).unwrap()["state"]["rules"],
+        before["state"]["rules"]
+    );
+    add(&mut q, approve);
+    let approved = calc(&q).unwrap();
+    assert_eq!(approved["state"]["rules"]["labor"]["late"], 100);
+    apply_all(
+        &mut q,
+        amendment(
+            "PAY2",
+            json!({"workers":[{"id":"OUT","skills":["OTHER"],"profile":{"wage":2500}}]}),
+        ),
+    );
+    let next = calc(&q).unwrap();
+    assert_eq!(
+        next["state"]["rules"]["labor"],
+        approved["state"]["rules"]["labor"]
+    );
+    q["recorded"] = json!(q["events"].as_array().unwrap().len());
+    assert_eq!(calc(&q).unwrap(), next);
+}

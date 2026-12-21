@@ -673,6 +673,9 @@ impl State {
             }
             Command::Rules { rules } => {
                 rules.validate(self)?;
+                if let Some(old) = &self.rules {
+                    self.control.protected.check_edit(old, &rules)?;
+                }
                 self.rules = Some(*rules);
                 self.validate_run_locks()?;
             }
@@ -700,6 +703,7 @@ impl State {
                         "コピー元の工程版がありません",
                     )?;
                     if let Some(rules) = self.rules.as_mut() {
+                        self.control.protected.check_copy(&spec.code)?;
                         rules.copy_conditions(&spec.code, source, previous + 1)?;
                     }
                 } else {

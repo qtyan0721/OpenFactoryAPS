@@ -1,6 +1,12 @@
 (()=>{
 'use strict';
-if(!EngineBridge.ready)return;
+if(!EngineBridge.ready){
+  const warning=document.createElement('div');
+  warning.id='swBootError';warning.setAttribute('role','alert');warning.className='swAlert';
+  warning.textContent='製造管理を起動できません。計算用のWebAssemblyを読み込めなかったため、下の画面は日程比較専用です。配布版のHTMLを最新版のEdgeまたはChromeで開き直してください。開発時は web プロファイルで再ビルドしてください。';
+  document.body.prepend(warning);
+  return;
+}
 const $=id=>document.getElementById(id),root=$('workshop');
 const {kinds,walk}=Genealogy;
 const stateNames={pending:'未着手',running:'着手中',done:'完了',blocked:'未割付'};
