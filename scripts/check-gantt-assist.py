@@ -79,6 +79,12 @@ def check(p):
     assert p.locator(row).nth(1).bounding_box()['height'] == standard
     drag(size(height), 0, 15, cancel=True)
     assert size(row)['height'] == standard+27
+    click('mode', 'load')
+    assert size(row)['height'] == standard+27
+    p.locator(height).first.press('ArrowDown')
+    assert size(row)['height'] == standard+28
+    click('mode', 'machine')
+    assert size(row)['height'] == standard+28
     p.locator(height).first.press('Enter')
     assert size(row)['height'] == standard
     click('settings')
@@ -111,6 +117,8 @@ def check(p):
     p.keyboard.press('Escape')
     p.mouse.up()
     assert not ids() and not p.locator('#gaFrame').count()
+    first = bar(a).bounding_box()
+    y, bottom = first['y']-3, first['y']+22
     p.keyboard.down('Shift')
     p.mouse.move(x, y)
     p.mouse.down()

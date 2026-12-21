@@ -138,7 +138,7 @@ const GanttAssist=(()=>{
         const centers=[],rows=pane.querySelector('.plRows');
         let y=0;
         for(const row of rows.querySelectorAll('.swLane')){
-          const h=height(pane.dataset.mode,+row.querySelector('.swTrack').dataset.lane);
+          const h=height(pane.dataset.mode,Number(row.querySelector('[data-ga-row]')?.dataset.gaRow));
           row.style.setProperty('--r',h+'px');
           centers.push(y+h/2);y+=h;
         }
@@ -210,7 +210,7 @@ const GanttAssist=(()=>{
           found.add(id);
         }
       }
-      const fmt=x=>x.label+(x.at?' '+time(x.at)+' まで': '')+(x.minutes?' '+x.minutes+'分':'');
+      const fmt=x=>x.label+(x.at?' '+time(x.at)+' まで':'')+(x.minutes?' '+x.minutes+'分':'');
       const brief=s=>s.wait?'開始待ち '+s.wait+'分':'所要 '+s.span+'分';
       let body=`<span>${text[kind]||''}</span>`;
       if(kind==='work'&&peak.length){
@@ -271,14 +271,15 @@ const GanttAssist=(()=>{
         case 'reset':lanes.clear();dims={};size();saveSize();break;
       }
     });
+    // Use coordinates inside the scrolled content, independent of page scroll.
     function frame(d){
       const {box,start,ghost}=d,b=box.getBoundingClientRect();
       const left=b.left+box.querySelector('.swMachine').offsetWidth,top=b.top+box.querySelector('.swAxis').offsetHeight;
       const right=b.left+box.clientWidth,bottom=b.top+box.clientHeight-(box.querySelector('.plTotal')?.offsetHeight||0);
-      const x=clamp(d.x,left,right)+box.scrollLeft,y=clamp(d.y,top,bottom)+box.scrollTop;
+      const x=clamp(d.x,left,right)+box.scrollLeft-b.left,y=clamp(d.y,top,bottom)+box.scrollTop-b.top;
       const rect={left:Math.min(start.x,x),right:Math.max(start.x,x),top:Math.min(start.y,y),bottom:Math.max(start.y,y)};
-      const x1=Math.max(left,rect.left-box.scrollLeft),x2=Math.min(right,rect.right-box.scrollLeft);
-      const y1=Math.max(top,rect.top-box.scrollTop),y2=Math.min(bottom,rect.bottom-box.scrollTop);
+      const x1=Math.max(left,b.left+rect.left-box.scrollLeft),x2=Math.min(right,b.left+rect.right-box.scrollLeft);
+      const y1=Math.max(top,b.top+rect.top-box.scrollTop),y2=Math.min(bottom,b.top+rect.bottom-box.scrollTop);
       const raw=hits(d.bars,rect);
       const active=new Set(d.add?marked():[]);
       let excluded=0;
@@ -325,14 +326,14 @@ const GanttAssist=(()=>{
       }else{
         if(!canPlan()||(!armed&&(!ev.shiftKey||ev.target.closest('button')))||box.dataset.mode==='load'||!ev.target.closest('.swTrack[data-minutes]'))return;
         const allowed=new Set(context().shown.filter(t=>gantt.movable(get(),t)).map(t=>t.w.id));
+        const bounds=box.getBoundingClientRect(),ox=box.scrollLeft-bounds.left,oy=box.scrollTop-bounds.top;
         const bars=[...box.querySelectorAll('.swBar[data-id]')].map(el=>{
           const r=el.getBoundingClientRect();
-          return {el,id:el.dataset.id,left:r.left+box.scrollLeft,right:r.right+box.scrollLeft,
-            top:r.top+box.scrollTop,bottom:r.bottom+box.scrollTop};
+          return {el,id:el.dataset.id,left:r.left+ox,right:r.right+ox,top:r.top+oy,bottom:r.bottom+oy};
         });
         const ghost=document.createElement('div');ghost.id='gaFrame';ghost.append(document.createElement('b'));root.append(ghost);
         const x=ev.clientX,y=ev.clientY;
-        pick={box,bars,ghost,x,y,x0:x,y0:y,start:{x:x+box.scrollLeft,y:y+box.scrollTop},allowed,
+        pick={box,bars,ghost,x,y,x0:x,y0:y,start:{x:x+ox,y:y+oy},allowed,
           pointer:ev.pointerId,revision:get().revision,add:ev.ctrlKey||ev.metaKey};
         box.setPointerCapture(ev.pointerId);frame(pick);
       }
@@ -364,13 +365,22 @@ const GanttAssist=(()=>{
       if(scale?.pointer===ev.pointerId||pick?.pointer===ev.pointerId)cancel();
     });
     window.addEventListener('blur',()=>{if(pick||scale||armed)cancel();});
-    window.addEventListener('resize',()=>{if(pick||scale)cancel();});
+    window.addEventListener('resize',()=>{if(pick||scale)cancel();refresh();});
+    root.addEventListener('wheel',ev=>{
+      if(!pick&&!scale)return;
+      ev.stopImmediatePropagation();ev.preventDefault();
+    },{capture:true,passive:false});
     window.addEventListener('keydown',ev=>{
       if(ev.key==='Escape'&&(armed||pick||scale)){
         ev.preventDefault();ev.stopImmediatePropagation();cancel();
       }
     },true);
-    function after(){size();paint();arm(armed);}
+    function after(){
+      // Default dimensions are already in the chart. Avoid rewriting every
+      // connector on wheel zoom when the user has not resized any row.
+      if(dims.height||dims.width||lanes.size)size();else refresh();
+      paint();arm(armed);
+    }
     function clear(){cancel();analysis='';}
     function clearNote(){selectionNote='';arm(false);}
     return {buttons,settings,grip,after,clear,clearNote,analyze,before:()=>stop(true),cleanRows:()=>lanes.clear()};

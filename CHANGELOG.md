@@ -1,5 +1,7 @@
 # OpenFactoryAPS 変更履歴
 
+> **GUI開発中**　[GUI #21](https://github.com/qtyan0721/OpenFactoryAPS/pull/21) で[納期遅れの分析、囲み選択と一括移動、右クリック操作、行高と左列幅の変更](docs/gui-gantt-explore.md#納期遅れを調べて複数作業を調整する)を追加。
+
 [開発ロードマップ](docs/roadmap.md) ・ [並行開発と統合のルール](CONTRIBUTING.md#並行開発と統合のルール)
 
 ## v0.25.3　マスタ改訂と多階層BOMの統合版
