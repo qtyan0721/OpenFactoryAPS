@@ -192,14 +192,10 @@ impl Rules {
         let locked = o.pin || w.baseline.is_some_and(|b| b[0] < self.freeze);
         if let Some(id) = &o.worker {
             check(
-                self.need(w)
-                    .and_then(|p| p.lead_skill())
-                    .is_some_and(|(skill, minimum)| {
-                        self.workers.iter().any(|v| {
-                            &v.id == id && v.skills.contains(skill) && v.speed(skill) >= minimum
-                        })
-                    }),
-                "この作業に必要な資格を持つ担当者を指定してください",
+                self.need(w).is_some_and(|p| {
+                    self.workers.iter().any(|v| &v.id == id && p.can_lead(v))
+                }),
+                "この作業に必要な資格を持つ担当者を指定してください。先頭の有人区分の最低能率も確認してください",
             )?;
             check(
                 !locked

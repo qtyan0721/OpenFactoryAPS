@@ -1,0 +1,49 @@
+{
+  "schema": "aps.workshop.v1",
+  "seed": "blank",
+  "method": "base",
+  "recorded": 6,
+  "events": [
+    {"type": "import", "batch": {
+      "items": [
+        {"code": "RAW", "name": "素材", "unit": "個"},
+        {"code": "FG", "name": "製品", "unit": "個"}
+      ],
+      "masters": [
+        {"code": "FIN", "name": "仕上げ", "revision": 1, "kind": "process", "machine": "MC01", "minutes": 35,
+         "inputs": [{"item": "RAW", "qty": 1}], "outputs": [{"item": "FG", "qty": 1}]},
+        {"code": "FIN", "name": "仕上げ", "revision": 2, "kind": "process", "machine": "MC02", "minutes": 40,
+         "inputs": [{"item": "RAW", "qty": 2}], "outputs": [{"item": "FG", "qty": 2}]}
+      ],
+      "routes": [
+        {"code": "RT", "revision": 1, "name": "加工",
+         "steps": [{"key": "A", "code": "FIN", "revision": 1, "sources": ["@R"]}]},
+        {"code": "RT", "revision": 2, "name": "加工",
+         "steps": [{"key": "A", "code": "FIN", "revision": 2, "sources": ["@R"]}]}
+      ],
+      "receipts": [{"lot": "B1", "item": "RAW", "qty": 10}]
+    }},
+    {"type": "rules", "rules": {
+      "workers": [{"id": "W1", "skills": ["A"]}, {"id": "W2", "skills": ["B"]}],
+      "processes": [{"code": "FIN", "skill": "A", "tool": "J1"}]
+    }},
+    {"type": "import", "batch": {"orders": [
+      {"id": "JOB1", "ticket": "ORDER1", "route": "RT", "revision": 1, "sets": 1,
+       "not_before": 0, "due": 100, "lots": {"R": "B1"}},
+      {"id": "JOB2", "ticket": "ORDER2", "route": "RT", "revision": 2, "sets": 1,
+       "not_before": 0, "due": 100, "lots": {"R": "B1"}}
+    ]}},
+    {"type": "issue", "method": "base", "snapshot": {"version": "workshop-11", "slots": [
+      ["JOB1-1-A", 0, 35, {"lane": 0, "tool": "J1", "worker": "W1", "family": "FIN", "setup": 0}],
+      ["JOB2-1-A", 35, 75, {"lane": 1, "tool": "J1", "worker": "W1", "family": "FIN", "setup": 0}]
+    ]}},
+    {"type": "rules", "rules": {
+      "workers": [{"id": "W1", "skills": ["A"]}, {"id": "W2", "skills": ["B"]}],
+      "processes": [{"code": "FIN", "skill": "B", "tool": "J2"}]
+    }},
+    {"type": "issue", "method": "base", "snapshot": {"version": "workshop-11", "slots": [
+      ["JOB1-1-A", 0, 35, {"lane": 0, "tool": "J2", "worker": "W2", "family": "FIN", "setup": 0}],
+      ["JOB2-1-A", 35, 75, {"lane": 1, "tool": "J2", "worker": "W2", "family": "FIN", "setup": 0}]
+    ]}}
+  ]
+}
