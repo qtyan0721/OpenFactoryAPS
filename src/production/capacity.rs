@@ -111,6 +111,24 @@ fn explicit_revision<'de, D: serde::Deserializer<'de>>(
     usize::deserialize(d).map(Some)
 }
 impl Rules {
+    // Keep family, release, priority and staff overrides intact. Never
+    // replace an operator's machine selection with an optimizer trial.
+    pub(super) fn trial_lane(&self, id: &str, lane: usize) -> Result<Self> {
+        let mut trial = self.clone();
+        let edits = &mut trial.overrides;
+        if let Some(edit) = edits.iter_mut().find(|o| o.id == id) {
+            check(edit.lane.is_none(), "指定済みの設備は変更できません")?;
+            edit.lane = Some(lane);
+        } else {
+            edits.push(Override {
+                id: id.to_owned(),
+                lane: Some(lane),
+                ..Default::default()
+            });
+        }
+        Ok(trial)
+    }
+
     pub(super) fn has_worker(&self, id: &str) -> bool {
         self.workers.iter().any(|worker| worker.id == id)
     }

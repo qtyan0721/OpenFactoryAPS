@@ -298,6 +298,14 @@ pub(crate) struct View {
     focus: Option<String>,
 }
 impl View {
+    pub(in crate::production) fn estimates(
+        &self,
+    ) -> impl Iterator<Item = (&str, Option<u64>, Option<i64>)> {
+        self.orders
+            .values()
+            .map(|o| (o.id.as_str(), o.eta, o.margin))
+    }
+
     fn order(
         &mut self,
         id: &str,

@@ -34,6 +34,8 @@ const files={
   'examples/master-package.schema.json':'examples/master-package.schema.json',
   'examples/lifecycle.json':'examples/lifecycle.json',
   'examples/revisions.json':'examples/revisions.json',
+  'optimizer.md':'docs/optimizer.md',
+  'examples/optimizer.json':'examples/optimizer.json',
   'revisions.md':'docs/revisions.md',
   'design-review-v0.25.md':'docs/design-review-v0.25.md',
   'revisions-bom.png':'docs/revisions-bom.png',
@@ -144,6 +146,11 @@ for(const [name,expected] of [['delivery',[60,105,130]],['delivery-delay',[-90,-
   assert.deepEqual(['H101','H102','H103'].map(id=>impact.orders[id].margin),expected);
   assert.equal(impact.operations.length,9);
 }
+// Check both inputs in the offline guide with the unmodified production CLI.
+const comparison=JSON.parse(readFileSync(resolve(dir,'examples/optimizer.json'),'utf8'));
+assert.equal(verify(comparison.events).delivery.orders.J0.eta,70);
+comparison.events[2].rules.overrides.push({id:'J0-1-S0',lane:1});
+assert.equal(verify(comparison.events).delivery.orders.J0.eta,45);
 const mixed=spawnSync(resolve(dir,binary),['examples/revisions.json'],{cwd:dir,encoding:'utf8'});
 assert.equal(mixed.status,0,mixed.stderr);
 const revisions=JSON.parse(mixed.stdout);

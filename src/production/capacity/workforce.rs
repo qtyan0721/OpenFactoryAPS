@@ -407,7 +407,7 @@ pub(in crate::production) struct Metrics {
     busy: u64,
     capacity: u64,
     idle: u64,
-    total: u64,
+    pub(in crate::production) total: u64,
     blocked: u64,
 }
 fn charge(rules: &Rules, policy: &LaborPolicy, roster: &Roster, clock: u64) -> Metrics {

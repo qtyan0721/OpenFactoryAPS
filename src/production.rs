@@ -7,6 +7,7 @@ mod catalog;
 mod control;
 mod cutting;
 mod mrp;
+pub mod optimizer;
 mod plan_history;
 mod runs;
 mod structures;
@@ -19,6 +20,8 @@ use tracking::{Tracking, UnitOrder, UnitRule};
 use wire::{WireMode, WireOrder};
 
 const MAX_MINUTE: u64 = 31 * 1440;
+const SEARCH_SEED: u32 = 42;
+const SEARCH_BUDGET: usize = 600;
 pub const LANES: [&str; 8] = [
     "集合機 01",
     "分割機 01",
@@ -1275,8 +1278,8 @@ impl State {
             let request = Request {
                 schema: "aps.demo.v1".to_owned(),
                 mode: method.into(),
-                seed: 42,
-                budget: 600,
+                seed: SEARCH_SEED,
+                budget: SEARCH_BUDGET,
                 protect_lateness: !self.staffed(),
                 manual: None,
                 model: Model {
@@ -1331,7 +1334,15 @@ impl State {
     }
 }
 
-pub fn replay(input: Workshop) -> Result<Value> {
+struct Restored {
+    state: State,
+    history: plan_history::History,
+    previous: Option<(State, usize, String)>,
+}
+
+// Both the existing workshop and read-only experiments must replay exactly
+// the same historical commands, including the recorded prefix and snapshots.
+fn restore(input: &mut Workshop) -> Result<Restored> {
     check(
         input.schema == "aps.workshop.v1"
             && input.events.len() <= 1000
@@ -1433,10 +1444,9 @@ pub fn replay(input: Workshop) -> Result<Value> {
         }
     }
     let mut history = plan_history::History::default();
-    let version = input.events.len();
     let change = input.events.iter().rposition(Command::changes_arrival);
     let mut previous = None;
-    for (seq, event) in input.events.into_iter().enumerate() {
+    for (seq, event) in std::mem::take(&mut input.events).into_iter().enumerate() {
         if change == Some(seq) {
             previous = Some((state.clone(), seq, event.change_label()));
         }
@@ -1477,6 +1487,20 @@ pub fn replay(input: Workshop) -> Result<Value> {
             }
         }
     }
+    Ok(Restored {
+        state,
+        history,
+        previous,
+    })
+}
+
+pub fn replay(mut input: Workshop) -> Result<Value> {
+    let version = input.events.len();
+    let Restored {
+        mut state,
+        history,
+        previous,
+    } = restore(&mut input)?;
     check(
         [
             input.cut_preview.is_some(),

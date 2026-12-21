@@ -1,0 +1,39 @@
+{
+  "schema": "aps.workshop.v1", "seed": "blank", "method": "base",
+  "events": [
+    {"type": "import", "batch": {
+      "items": [
+        {"code": "RAW", "name": "RAW", "unit": "個"},
+        {"code": "WIP", "name": "WIP", "unit": "個"},
+        {"code": "FG", "name": "FG", "unit": "個"}
+      ],
+      "masters": [
+        {"code": "P00", "name": "P00", "revision": 1, "kind": "process", "machine": "MC01", "minutes": 20, "inputs": [{"item": "RAW", "qty": 1}], "outputs": [{"item": "WIP", "qty": 1}]},
+        {"code": "P01", "name": "P01", "revision": 1, "kind": "process", "machine": "MC01", "minutes": 20, "inputs": [{"item": "WIP", "qty": 1}], "outputs": [{"item": "FG", "qty": 1}]}
+      ],
+      "routes": [
+        {"code": "RT0", "revision": 1, "name": "RT0", "steps": [{"key": "S0", "code": "P00", "revision": 1, "sources": ["@R"]}, {"key": "S1", "code": "P01", "revision": 1, "sources": ["S0.1"]}]}
+      ],
+      "receipts": [
+        {"lot": "L1", "item": "RAW", "qty": 1}
+      ]
+    }},
+    {"type": "import", "batch": {
+      "orders": [
+        {"id": "J0", "ticket": "SO0", "route": "RT0", "revision": 1, "sets": 1, "not_before": 0, "due": 45, "lots": {"R": "L1"}}
+      ]
+    }},
+    {"type": "rules", "rules": {
+      "processes": [
+        {"code": "P00", "alternatives": [1]}
+      ],
+      "stops": [
+        {"lane": 1, "start": 0, "end": 5, "reason": "停止"}
+      ],
+      "changes": [
+        {"lane": 0, "to": "P01", "minutes": 30, "from": "P00"}
+      ],
+      "overrides": []
+    }}
+  ]
+}
