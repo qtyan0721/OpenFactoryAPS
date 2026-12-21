@@ -5,10 +5,11 @@ function createGanttControls({$,root,e,explore,btn,button,toggle,select,run,rend
     simulate,save,time,span,selectWork,context,stage,remember,ui,modes}){
   let marked=new Set(),multi=false,anchor='',drag=null,grip=null,suppress=false;
   let menu,previous,origin;
+  const assist=GanttAssist.setup({$,root,e,get,context,canPlan,span,time,button,marked:()=>marked,choose:mark});
   const preview=GanttExplore.preview({$,context,get,simulate,canPlan,time,span});
   const active=()=>$('plWorkspace')&&!root.hidden&&!root.inert;
   const movable=t=>canPlan()&&Gantt.movable(get(),t);
-  function reset(){marked.clear();multi=false;anchor='';closeMenu();}
+  function reset(){assist.clearNote();marked.clear();multi=false;anchor='';closeMenu();}
   function mark(ids){
     const {shown}=context();
     const allowed=new Set(shown.filter(movable).map(t=>t.w.id));
@@ -44,7 +45,7 @@ function createGanttControls({$,root,e,explore,btn,button,toggle,select,run,rend
   function tools(){
     const {current,shown}=context();
     const history=get().plan_history;
-    const undo=(op,label,key)=>`<button type="button" data-op="pl-${op}" data-id="" title="${key}　${history[op]?'変更 #'+history[op]:'対象なし'}" ${canReverse(op)?'':'disabled'}>${label}</button>`;
+    const undo=(op,label,key)=>`<button type="button" data-op="pl-${op}" data-id="" aria-label="${label}" title="${label}　${key}　${history[op]?'変更 #'+history[op]:'対象なし'}" ${canReverse(op)?'':'disabled'}>${label[0]}<span>${label.slice(2)}</span></button>`;
     const splitMode=ui.mode===ui.other?(ui.mode==='machine'?'person':'machine'):ui.other;
     return `<div class="gtActions">
       ${button('menu','作業操作 ▾',current?.w.id||'','',!current)}
@@ -52,9 +53,9 @@ function createGanttControls({$,root,e,explore,btn,button,toggle,select,run,rend
       ${toggle('switch','上下分割','split',ui.split)}
       ${ui.split?select('plOther','下段',Object.entries(modes).filter(([k])=>k!==ui.mode),splitMode):''}
       ${toggle('switch','工程待ち','wait',ui.wait)}
-      ${explore.buttons()}
+      ${assist.buttons()}${explore.buttons()}
       <div class="gtUndo">${undo('undo','↶ 元に戻す','Ctrl+Z')}${undo('redo','↷ やり直す','Ctrl+Y')}</div>
-    </div>${multi||marked.size?`<div class="gtBatch" id="gtBatch">
+    </div><div role="status" id="gaInfo" hidden></div>${multi||marked.size?`<div class="gtBatch" id="gtBatch">
       <b>${marked.size} 作業選択</b>${button('all','表示分を選択','','',!shown.some(movable))}
       <label>移動量 <input type="number" id="gtMinutes" step="1" min="1" max="44640" value="30"> 分</label>
       ${button('shift','← 前倒し','-1','',!marked.size)+button('shift','後ろ倒し →','1','',!marked.size)}
@@ -78,11 +79,24 @@ function createGanttControls({$,root,e,explore,btn,button,toggle,select,run,rend
     menu.setAttribute('aria-label',id+' の操作');
     const setting=get().state.rules?.overrides.find(o=>o.id===id);
     const canUnpin=setting?.pin&&t.w.baseline&&t.w.baseline[0]>=get().state.rules.freeze;
+    const batch=marked.has(id)&&marked.size>1;
+    const ids=batch?[...marked]:[id],n=batch?ids.length+'作業':'この作業';
+    const group=model.runs.get(t.w.run)||[t];
+    const adjacent=key=>[...new Set(group.flatMap(part=>[...part[key]]))].filter(x=>x.r.a!=null);
+    const prev=adjacent('inputs').sort((a,b)=>b.r.b-a.r.b)[0];
+    const next=adjacent('outputs').sort((a,b)=>a.r.a-b.r.a)[0];
+    const shift=(op,label)=>button(op,label,id,'gaPair',!ids.every(k=>movable(model.by.get(k))));
     menu.innerHTML=`<div>${e(id)}　${e(t.w.spec.name)}<small>${span(t.r.a,t.r.b)}　${e(Gantt.label(t.r))}</small></div>
+       ${button('diagnose','この製番の遅れを分析',id,'gaMain')}
        ${button('locate','この作業に移動',id)}
+       ${prev?button('locate','← 前工程　'+prev.w.id,prev.w.id):''}
+       ${next?button('locate','→ 後工程　'+next.w.id,next.w.id):''}
        ${button('related','前後工程と待ち時間',id)}
-       ${button('orderMark','この製番の未着手を選択',id,'',!canPlan())}
+       ${canPlan()?`<div class="gaHeading">${n}の開始下限を試算</div><div class="gaHalf">
+          ${shift('earlier','← 30分前')+shift('later','30分後 →')}</div>`:''}
+       ${button('orderMark','この製番の未着手を選択',id,'gaBreak',!canPlan())}
        ${button('mark',marked.has(id)?'選択から外す':'複数選択に追加',id,'',!movable(t))}
+       ${marked.size?button('clearMarks','選択をすべて解除（'+marked.size+'件）'):''}
        ${button('priority',setting?.urgent?'特急を解除して試算':'特急にして試算',id,'',!movable(t))}
        ${button('pin',setting?.pin?'固定を解除して試算':'基準に固定して試算',id,'',!canPlan()||!t.w.baseline||!get().route_lanes[id]||(!movable(t)&&!canUnpin))}
        ${btn('work','作業・実績を開く',id)}${btn('lot','製造履歴を開く',t.w.outputs[0])}`;
@@ -156,6 +170,7 @@ function createGanttControls({$,root,e,explore,btn,button,toggle,select,run,rend
     const {model,shown}=context(),v=get();
     if(op==='undo'||op==='redo')return reverse(op);
     if(op==='menu')return openMenu(id,b);
+    if(op==='diagnose')return assist.analyze(id);
     if(!canPlan())throw Error('計画担当の権限が必要です。');
     switch(op){
       case 'multi':if(multi||marked.size)reset();else multi=true;return render();
@@ -163,6 +178,10 @@ function createGanttControls({$,root,e,explore,btn,button,toggle,select,run,rend
       case 'all':return mark(shown.map(t=>t.w.id));
       case 'orderMark':return mark(shown.filter(t=>t.key===model.by.get(id)?.key).map(t=>t.w.id));
       case 'mark':return focus(id,{ctrlKey:true});
+      case 'earlier':case 'later':{
+        const ids=marked.has(id)?[...marked]:[id],delta=op==='earlier'?-30:30;
+        return stage(Gantt.batch(v,model,ids,delta),ids.length+' 作業の開始下限を変更',delta<0?'30分前倒し':'30分後ろ倒し');
+      }
       case 'shift':{
         const n=Number($('gtMinutes').value);
         if(!Number.isSafeInteger(n)||n<=0)throw Error('移動量には正の整数分を入力してください。');
@@ -271,5 +290,5 @@ function createGanttControls({$,root,e,explore,btn,button,toggle,select,run,rend
   });
   function selection(){return {ids:[...marked],multi,anchor};}
   function restore(saved){marked=new Set(saved.ids);multi=saved.multi;anchor=saved.anchor;}
-  return {act,tools,focus,reset,selection,restore,marked:id=>marked.has(id),before:()=>{closeMenu();clearDrag();grip=null;}};
+  return {act,tools,focus,reset,selection,restore,assist,marked:id=>marked.has(id),before:()=>{assist.before();closeMenu();clearDrag();grip=null;}};
 }

@@ -233,6 +233,17 @@ async function exercise(){
   await fill('swSeed','staff');
   const journal=()=>JSON.parse(localStorage.getItem('OpenFactoryAPS.v25.staff')||'[]');
   check($('#plScroll').dataset.mode==='person','staff view');
+  $('[data-ga=delay]').click();
+  const diag=$('#gaPanel');
+  check(diag?.innerText.includes('開始待ち 65分')&&diag.textContent.includes('P02 勤務外・不在 45分'),'waiting time and closed hours are distinct');
+  check($('#plScroll [data-id="H104-1-A"]')?.dataset.gaTrace==='peak'&&!!$('#plScroll [data-id="H103-1-I"][data-ga-trace=busy]'),'cross-order resource evidence');
+  $('[data-ga=dismiss]').click();
+  const grip=$('#plScroll [data-ga-grip=width]');
+  const before=grip.parentElement.offsetWidth;
+  grip.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true,cancelable:true}));
+  check(grip.parentElement.offsetWidth===before+1,'resize with arrow key');
+  grip.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
+  check(grip.parentElement.offsetWidth===before&&!journal().length,'resize and inspect must not commit');
   for(const name of ['chain','map','cross'])$('[data-gx='+name+']').click();
   check($('#gxLegend')?.textContent.includes('H104-1-A')&&!!$('[data-gx-route=before]')&&!!$('[data-gx-route=after]'),'trace work in both directions');
   check($('#gxMap canvas')&&$('#gxMap output').textContent,'timeline overview and visible interval');
