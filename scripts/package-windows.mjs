@@ -21,6 +21,8 @@ const files={
   'open-spec.md':'docs/open-spec.md',
   'gui-planning.md':'docs/gui-planning.md',
   'gui-gantt.md':'docs/gui-gantt.md',
+  'gui-gantt-explore.md':'docs/gui-gantt-explore.md',
+  'gui-benchmarks.md':'docs/gui-benchmarks.md',
   'gui-review.md':'docs/gui-review.md',
   'gui-roadmap.md':'docs/gui-roadmap.md',
   'journal-consistency.md':'docs/journal-consistency.md',
@@ -91,7 +93,16 @@ for(const [out,source] of Object.entries(files))copyFileSync(source,resolve(dir,
 // Documents live beside the HTML in the portable ZIP.
 for(const name of Object.keys(files).filter(k=>k.endsWith('.md'))){
   const path=resolve(dir,name);
-  writeFileSync(path,readFileSync(path,'utf8').replaceAll('](../examples/','](examples/').replaceAll('](docs/',']('));
+  writeFileSync(path,readFileSync(path,'utf8').replaceAll('](../examples/','](examples/').replaceAll('](docs/','](')
+    .replaceAll('](../CHANGELOG.md','](CHANGELOG.md').replaceAll('](windows.md','](README.md')
+    .replace(/\]\((?:\.\.\/)?(AGENTS|CONTRIBUTING)\.md/g,'](https://github.com/qtyan0721/OpenFactoryAPS/blob/'+revision+'/$1.md'));
+}
+for(const name of ['README.md','CHANGELOG.md','roadmap.md','open-spec.md','master-lifecycle.md',
+    'gui-roadmap.md','gui-gantt-explore.md','gui-benchmarks.md','design-review-v0.25.3.md']){
+  const doc=readFileSync(resolve(dir,name),'utf8');
+  for(const [,target] of doc.matchAll(/\]\(([^)#\s]+)(?:#[^)]*)?\)/g)){
+    if(!/^https?:/.test(target))assert(Object.hasOwn(files,target),name+' links to missing file '+target);
+  }
 }
 const packaged=readFileSync(resolve(dir,'OpenFactoryAPS.html'),'utf8');
 assert.match(packaged,/OpenFactoryAPS <small>0[.]25[.]3<[/]small>/);
