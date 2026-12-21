@@ -511,7 +511,7 @@ function createPlanningUI({$,root,e,btn,run,getLog,role,select,tbl,empty,time,sp
     links=Gantt.waits(model.tasks);
     personView=Gantt.people(v,model,new Set(shown));
     if(!model.tasks.length){
-      if(!Object.keys(v.delivery.orders).length)return viewButton()+empty('「Excel取込」でひな形を試すか、品目・設備と工程マスタから登録を始めてください。');
+      if(!Object.keys(v.delivery.orders).length)return viewButton()+'<div class="swEmpty">'+btn('tab','初期設定を始める','setup','primary')+'　設備と製品を登録してから、材料の受入と製造指示へ進みます。「Excel取込」のひな形も試せます。</div>';
       tab='orders';filter=query='';return viewButton()+counts(v)+pane(v);
     }
     const legend=ui.daily?'生産日ごとに当日08:00から翌08:00までを集計。＋か全体で時間表示に戻ります。':ui.mode==='load'?'稼働可能時間に占める作業・段取りの割合。セルを選択すると該当時間の設備別ガントへ移動します。':

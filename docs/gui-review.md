@@ -53,3 +53,18 @@ python3 scripts/check-furnace.py
 | フォーカス・一時表示 | ダイアログ中は背景操作を止める。Escで閉じて「業務ビュー」へ戻る。一時検索中は切替を無効にする。未反映の試算を残す。 |
 
 ビルド後に `node --test tests/board-views.test.js tests/plan-display.test.js` と `python3 scripts/check-board-views.py` を実行する。後者は Playwright と Chromium を使用し、必要なら `APS_CHROMIUM` に実行ファイルのパスを指定する。Windows と Linux の `tests/browser.test.js` でも、入力保持、3種の切替、保存・再適用、初期化を確認する。実際の操作時間や Windows 11 の画面拡大は実機で別に確認する。
+
+## 初期設定の設計レビュー
+
+[操作手順と架空例](gui-planning.md#初期設定ウィザード) ・ [入力と変換の試験](../tests/setup-guide.test.js) ・ [実ファイルを使う画面試験](../scripts/check-setup-guide.py)
+
+| 観点 | 確認手順と判断 |
+|---|---|
+| 計画への反映 | 手入力とマスタ用Excelを従来の改訂パッケージへ変換する。検査では履歴の複製上で申請・承認まで計算する。実際に保存する最初のコマンドは `master_draft` のみ。共有版の権限、更新番号、承認制限を維持する。 |
+| 無効な試算 | 入力・ファイルの変更やデータの再読込で結果を破棄。保存直前にも対象の更新番号とコマンドを照合する。不正なファイルを選び直したときに前の結果で登録できないこと。 |
+| 設備と工程 | 設備勤務は08:00起点で照合する。1,000 mmの線材2本を集合し、出力が1,000 mmになること、片方が998 mmのとき停止することを確認する。最終判断は既存の生産計算核で行う。 |
+| フォーカス | 変更前は改訂番号を入力して次の欄に移る際、画面を一時無効化したため理由の文字が改訂番号に追加される場合があった。通常の欄移動は同期処理とし、Tabの移動先と2欄の独立を検査する。 |
+| Excel | 実際に割り当てた列番号でセル番地を計算する。列を移動した数量、日付や論理値、数式、補助列だけの行、空欄、勤務帯を確認する。エラー中は保存できない。 |
+| 相談文 | 固定の架空例だけで組み立てる。設備名を変更してもその値が含まれないこと、外部通信なしで全段階を操作できることを確認する。 |
+
+ビルド後に `node --test tests/setup-guide.test.js tests/engineering.test.js tests/excel-*.test.js tests/masters.test.js` と `python3 scripts/check-setup-guide.py` を実行する。画面試験には Playwright、Chromium、openpyxl を使用する。Windows の Chrome・Edge の試験には組立の入力、試算、下書きから承認までを含めた。Windows 11 実機の日本語IME、工場LAN上の同時承認、実際の社内シートの検証は別途行う。

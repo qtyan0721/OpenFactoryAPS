@@ -1,0 +1,85 @@
+/* Guided setup remains usable on a shared PC and in a narrow window. */
+#workshop .gsPage {max-width:1240px;margin:0 auto}
+#workshop .gsPage :is(button,input,select) {min-height:39px;min-width:0;max-width:100%;font-size:14px;white-space:normal}
+#workshop .gsPage :is(button,input,select,textarea,summary):focus-visible {outline:3px solid #1374a9;outline-offset:2px}
+#workshop .gsPage :is(p,small) {font-size:14px;color:#445f71;line-height:1.72}
+#workshop .gsPage .swHeading {margin:0 0 14px}
+#workshop .gsSteps {display:flex;list-style:none;margin:0 0 18px;padding:0;overflow:hidden;background:#fff;border:1px solid #ccdce5;border-radius:9px}
+#workshop .gsSteps li {flex:1;display:flex;align-items:center;justify-content:center;gap:9px;line-height:1.4;min-height:55px;
+  color:#486273;font-weight:600;border-left:1px solid #dfebef;padding:8px}
+#workshop .gsSteps li:first-child {border:0}
+#workshop .gsSteps span {border-radius:50%;width:25px;height:25px;background:#edf3f6;display:grid;place-items:center;flex:none;font-size:13px}
+#workshop .gsSteps [aria-current] {color:#004f42;background:#e3f5ef;box-shadow:inset 0 -3px #007762}
+#workshop .gsSteps [aria-current] span {background:#006953;color:white}
+#workshop .gsSteps .gsDone span {background:#d9f4eb;color:#00624f}
+#workshop .gsLayout {display:grid;grid-template-columns:minmax(0,1fr) minmax(285px,29%);gap:18px;align-items:start}
+#workshop .gsLayout :is(div,aside,section,label) {min-width:0}
+#workshop .gsPage .card {border:1px solid #d5e0e8;box-shadow:0 2px 5px #11334d06;border-radius:10px;padding:22px}
+#workshop .gsCard h2 {font-size:20px;letter-spacing:.01em;margin:0 0 6px}
+#workshop .gsCard h3 {font-size:15px;margin:0}
+#workshop .gsChoices,#workshop .gsFlow {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:22px 0 0}
+#workshop .gsPage .gsTile {text-align:left;background:white;display:flex;align-items:flex-start;flex-direction:column;
+  border:1px solid #abc4d1;gap:9px;border-radius:9px;padding:19px}
+#workshop .gsTile b {font-size:17px;color:#123f56}
+#workshop .gsTile b::after {content:'　→';color:#08735f}
+#workshop .gsTile span {font-weight:400;color:#476172;line-height:1.7}
+#workshop .gsTile svg {border-radius:8px;background:#e1f4f0;color:#006759;padding:6px;width:40px;height:40px}
+#workshop .gsTile+.gsTile svg {color:#255e8f;background:#e3eef9}
+#workshop .gsPage .gsTile:hover {background:#f5fbfa;border-color:#14826f;box-shadow:0 0 0 1px #14826f}
+#workshop .gsSample,#workshop .gsSection {padding-top:18px;margin-top:20px;border-top:1px solid #d9e4ea}
+#workshop .gsSample b {font-size:16px}
+#workshop .gsPage .swLine,#workshop .gsPage .gsFile {margin-top:14px}
+#workshop .gsPage .gsSample button {color:#00574b;border-color:#8bbfb5;background:#f6fffc}
+#workshop .gsPage .gsSample button:hover {background:#dff5ee}
+#workshop .gsPage .gsStats {background:#143b54;color:white;margin-bottom:14px;border:0}
+#workshop .gsStats h2 {color:white;font-size:16px}
+#workshop .gsStats dl {display:grid;grid-template-columns:1fr auto;align-items:center;gap:10px;margin:16px 0;padding-bottom:15px;border-bottom:1px solid #497086}
+#workshop .gsStats dd {color:#9aefdb;text-align:right;font-size:18px;font-weight:650;margin:0}
+#workshop .gsStats p {color:#e1f0f6;font-size:13px}
+#workshop .gsPage summary {color:#134e69;font-size:14px;font-weight:650;cursor:pointer}
+#workshop .gsPage .gsAI {padding:17px}
+#workshop .gsAI textarea {display:block;width:100%;height:175px;resize:vertical;border:1px solid #c3d4df;border-radius:6px;padding:10px;
+  font-size:13px;line-height:1.65;font-family:inherit;margin:12px 0;color:#213d50;background:#f8fafc}
+#workshop .gsPage label {display:flex;flex-direction:column;gap:5px;font-size:13px;font-weight:600;color:#28495d}
+#workshop .gsPage label :is(input,select) {width:100%;margin:0;font-weight:400}
+#workshop .gsPage .gsCheck {flex-direction:row;gap:8px;align-items:center;cursor:pointer;font-size:14px}
+#workshop .gsPage input[type=checkbox] {width:18px;height:18px;min-height:18px;accent-color:#006953;flex:none}
+#workshop .gsFields,#workshop .gsItem,#workshop .gsPort {display:grid;gap:12px;align-items:end;margin:15px 0}
+#workshop .gsFields {grid-template-columns:repeat(2,minmax(0,1fr))}
+#workshop .gsItem {grid-template-columns:1fr 1.3fr .6fr auto}
+#workshop .gsPort {grid-template-columns:minmax(0,1fr) minmax(75px,27%) auto;gap:6px}
+#workshop .gsPort button {padding-inline:5px}
+#workshop .gsFlow {margin:0}
+#workshop .gsPage :is(.gsHint,.gsWarn,.gsResume,.gsConfirm) {padding:13px 15px;margin:14px 0;background:#eef6fa;color:#184c68;border-left:4px solid #367da0;line-height:1.65;border-radius:4px}
+#workshop .gsPage .gsWarn {color:#814718;background:#fff6e3;border-color:#c27b1e}
+#workshop .gsPage :is(.gsConfirm,.gsResume) {display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;background:#e9f8f3;border-color:#007762}
+#workshop .gsCard details,#workshop .gsAI label {margin:16px 0}
+#workshop .gsPage pre {white-space:pre-wrap;word-break:break-all;max-height:32vh;overflow:auto;background:#f3f8fa;padding:12px}
+#workshop .gsPage ul {padding-left:20px;margin:9px 0}
+#workshop .gsPage .swScroll {overflow:auto;max-width:100%}
+#workshop .gsFoot {display:flex;justify-content:space-between;gap:12px;margin-top:14px}
+#workshop .gsPage [aria-invalid=true] {border:2px solid #b2471a}
+#workshop .gsErrors {border:1px solid #e6b096;border-left:4px solid #b2471a;background:#fff5ed;color:#833209;
+  font-size:14px;border-radius:6px;padding:14px 16px;margin-top:12px;overflow-wrap:anywhere;line-height:1.65}
+#workshop .gsErrors ol {margin:6px 0;padding-left:1.6em}
+#workshop .gsErrors li+li {margin-top:10px}
+#workshop .gsErrors span {display:block;color:#523e30}
+@media(max-width:1050px){
+  #workshop .gsLayout {grid-template-columns:minmax(0,1fr)}
+  #workshop .gsLayout aside {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:14px}
+}
+@media(max-width:700px){
+  #workshop .gsPage .card {padding:15px}
+  #workshop .gsPage :is(.gsChoices,.gsFlow,.gsFields,aside) {grid-template-columns:minmax(0,1fr)}
+  #workshop .gsPage .gsChoices {margin-top:12px;gap:9px}
+  #workshop .gsPage .gsTile {padding:12px;display:grid;grid-template-columns:auto 1fr;gap:4px 12px}
+  #workshop .gsTile svg {grid-row:span 2}
+  #workshop .gsTile b {font-size:15px}
+  #workshop .gsSteps li {flex-direction:column;padding:6px 2px;gap:5px;font-size:12px;text-align:center}
+  #workshop .gsItem {grid-template-columns:repeat(2,minmax(0,1fr));border-bottom:1px solid #d9e4ea;padding-bottom:12px}
+  #workshop .gsPort {grid-template-columns:minmax(0,1fr) auto}
+  #workshop .gsPort label:first-child {grid-column:1/-1}
+  #workshop .gsPage :is(input,select) {font-size:16px}
+  #workshop .gsCard h2 {font-size:18px}
+  #workshop .gsPage .ecImpact {padding-inline:10px}
+}

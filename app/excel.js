@@ -197,6 +197,39 @@ function bindings(src){
   }
   return Object.fromEntries(pairs);
 }
+// Use physical worksheet coordinates, including after a manual remapping.
+function at(line,col,field,read){
+  try{return read();}
+  catch(err){
+    if(!Number.isInteger(col)||col<0)throw err;
+    let letters='';
+    for(let n=col+1;n;n=Math.floor((n-1)/26))letters=String.fromCharCode(65+(n-1)%26)+letters;
+    throw Error(letters+line+'　'+field+'　'+err.message);
+  }
+}
+function remedy(message){
+  const rules=[
+    [/数式・エラーセル/,'元の数式を確認し、値だけを貼り付けたコピーを選び直してください。'],
+    [/論理値|日付・時刻|日付のセル|YYYY-MM-DD/,'チェックボックスや日付書式を外して入力し直します。日付指定の列は文字列で 2027-01-15 の形式にします。'],
+    [/列の不足|見出し|他列と兼用/,'見出しをひな形と照合し、必要な列を1つずつ指定してください。'],
+    [/未入力/,'示された列の空欄を埋めるか、不要な行全体を削除してください。'],
+    [/同じ品目コード|別の名称|重複|使用済み/,'同じコードの登録内容と元の行を照合し、別の対象には未使用のコードを付けます。'],
+    [/工程版は1から|版番号/,'同じ工程コードの前版を確認し、新規は1、改訂は最終版の次の番号にします。'],
+    [/勤務帯|稼働時間|0-240/,'08:00を0分とし、例 0-240,300-540 のように重ならない時間帯を入力します。'],
+    [/設備と標準時間|標準分/,'設備コードの登録を確認し、標準分を1～720の半角整数で入力します。'],
+    [/整数/,'指定範囲の半角整数を入力し、単位や桁区切りを外してください。'],
+    [/種別|入出力/,'投入と出力は品目コード*数量の形式です。加工は等量、集合は等長の複数線、組立は2欄以上を投入します。'],
+    [/未登録|供給元|版がありません/,'参照するコード・版と登録順を確認します。品目や設備は同じファイルにも追加できます。'],
+    [/対象外のシート/,'マスタ専用と通常の取込ひな形を確認します。材料と製造指示は「Excel取込」で登録します。']
+  ];
+  return rules.find(([pattern])=>pattern.test(message))?.[1]||'ひな形の列名、記入形式、参照するマスタを確認してから再検査してください。';
+}
+function corrections(err,e){
+  const lines=err.message.split('\n').filter(Boolean).slice(0,25);
+  return '<div class="gsErrors" role="alert"><b>登録前に修正してください</b><ol>'+
+    lines.map(line=>'<li><strong>'+e(line)+'</strong><span>'+e(remedy(line))+'</span></li>').join('')+
+    '</ol><p>まだ登録されていません。ファイルを修正した場合は選び直してください。最大25件を表示します。</p></div>';
+}
 function convert(sheets){
   const batch={},refs=new Map(),errors=[],group=new Map();
   for(const {kind,name,rows,cols,header} of sheets){
@@ -219,6 +252,8 @@ function convert(sheets){
       if(line<=header)continue;
       const vals=cols.map(i=>cells[i]||'');
       const pos=name+' '+line+'行';
+      const cell=(i,read)=>at(line,cols[i],fieldsForKind[i],read);
+      const count=(i,min)=>cell(i,()=>integer(vals[i],min));
       try{
         const dateIndex=cols.findIndex(i=>Object.hasOwn(dates,i));
         if(dateIndex!==-1)throw Error(dates[cols[dateIndex]]+'　'+fieldsForKind[dateIndex]+' に日付・時刻は指定できません。元の値を確認し、数値または文字列で入力し直してください。');
@@ -227,29 +262,29 @@ function convert(sheets){
         // A template can have checkboxes below its data. Keep validating partial rows and stray text.
         if(!vals.some(Boolean)&&cells.every((v,i)=>!v||Object.hasOwn(logical,i)))continue;
         const gap=vals.findIndex(v=>!v);
-        ensure(gap===-1,'未入力の項目　'+fieldsForKind[gap]);
+        if(gap!==-1)cell(gap,()=>ensure(false,'未入力の項目　'+fieldsForKind[gap]));
         const [a,b,c,d,e,f,g,h]=vals;
         let obj,key;
         switch(kind){
           case '品目': obj={code:a,name:b,unit:c};key=a;break;
           case '設備': obj={code:a,name:b};key=a;break;
-          case '材料': obj={lot:a,item:b,qty:integer(c)};key=a;break;
+          case '材料': obj={lot:a,item:b,qty:count(2)};key=a;break;
           case '工程':
-            ensure(Object.hasOwn(types,d),'工程種別が不正です。');
-            obj={code:a,revision:integer(b),name:c,kind:types[d],machine:e,minutes:integer(f),inputs:parts(g),outputs:parts(h)};
+            cell(3,()=>ensure(Object.hasOwn(types,d),'工程種別が不正です。'));
+            obj={code:a,revision:count(1),name:c,kind:types[d],machine:e,minutes:cell(5,()=>{const n=integer(f);ensure(n<=720,'標準分は1～720で指定します。');return n;}),inputs:cell(6,()=>parts(g)),outputs:cell(7,()=>parts(h))};
             key=a+' v'+obj.revision;break;
           case '経路':{
-            const revision=integer(b);
+            const revision=count(1);
             key=a+' v'+revision;
             obj=group.get(key)||{code:a,revision,name:c,steps:[]};
-            ensure(obj.name===c,'同じ経路の名称が一致しません。');
-            ensure(!obj.steps.some(s=>s.key===d),'同一経路内に同じステップがあります。');
-            obj.steps.push({key:d,code:e,revision:integer(f),sources:g.split(',').map(v=>v.trim())});
+            cell(2,()=>ensure(obj.name===c,'同じ経路の名称が一致しません。'));
+            cell(3,()=>ensure(!obj.steps.some(s=>s.key===d),'同一経路内に同じステップがあります。'));
+            obj.steps.push({key:d,code:e,revision:count(5),sources:g.split(',').map(v=>v.trim())});
             if(group.has(key))continue;
             group.set(key,obj);break;
           }
           case '製造指示':{
-            obj={id:a,ticket:b,route:c,revision:integer(d),sets:integer(e),not_before:integer(f,0),due:integer(g),lots:bindings(h)};
+            obj={id:a,ticket:b,route:c,revision:count(3),sets:count(4),not_before:count(5,0),due:count(6),lots:cell(7,()=>bindings(h))};
             const [product,site,date,lock]=optional.map(i=>{
               if(i<0)return '';
               ensure(!dates[i]&&!logical[i],(dates[i]||logical[i])+'　適用条件は文字列で指定してください。');
@@ -259,14 +294,14 @@ function convert(sheets){
               ensure(product&&site&&/^\d{4}-\d{2}-\d{2}$/.test(date),'適用製品・製造拠点・生産日（YYYY-MM-DDの文字列）を一緒に指定してください。');
               obj.context={product,site,date};
             }
-            ensure(!lock||['固定','追従'].includes(lock),'条件固定には「固定」または「追従」を指定してください。');
+            at(line,optional[3],'条件固定',()=>ensure(!lock||['固定','追従'].includes(lock),'条件固定には「固定」または「追従」を指定してください。'));
             if(lock)obj.lock_conditions=lock==='固定';
             key=a;break;
           }
           default:throw Error('未対応シートです。');
         }
         const ref=kind+' '+key;
-        ensure(!refs.has(ref),'重複しています　'+ref+'　'+refs.get(ref));
+        cell(0,()=>ensure(!refs.has(ref),'重複しています　'+ref+'　'+refs.get(ref)));
         refs.set(ref,pos);
         (batch[dest]??=[]).push(obj);
       }catch(err){errors.push(pos+'　'+err.message);}
@@ -277,6 +312,6 @@ function convert(sheets){
   ensure(refs.size,'対象シートと見出し行を確認してください。');
   return {batch,refs};
 }
-return {bytes,unzip,workbook,autoMap,fields,mapSheet,convert,isDateFormat};
+return {bytes,unzip,workbook,autoMap,fields,mapSheet,convert,isDateFormat,at,remedy,corrections};
 })();
 if(typeof module!=='undefined')module.exports=ExcelImport;

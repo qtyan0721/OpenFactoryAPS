@@ -264,7 +264,8 @@ function createCatalogUI({$,e,btn,input,select,tbl,empty,num,fmt,time,span,portN
   async function readExcel(file){
     invalidate();sheets=[];fileName='';render();
     if(file&&(!/\.xlsx$/i.test(file.name)||file.size>3*1024*1024))throw Error('3 MiB以内の .xlsx を選択してください。');
-    sheets=ExcelImport.autoMap(await ExcelImport.workbook(file?new Uint8Array(await file.arrayBuffer()):ExcelImport.bytes()));
+    try{sheets=ExcelImport.autoMap(await ExcelImport.workbook(file?new Uint8Array(await file.arrayBuffer()):ExcelImport.bytes()));}
+    catch(err){$('catPreview').innerHTML=ExcelImport.corrections(err,e);throw err;}
     fileName=file?.name||'取込ひな形（架空データ）';render();
   }
   function previewDetails(batch){
@@ -408,7 +409,9 @@ function createCatalogUI({$,e,btn,input,select,tbl,empty,num,fmt,time,span,portN
         a.download='OpenFactoryAPS_v0.10_import.xlsx';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);return;
       }
       case 'preview':{
-        const {batch,refs}=ExcelImport.convert(sheets);return preview(batch,refs);
+        try{
+          const {batch,refs}=ExcelImport.convert(sheets);return preview(batch,refs);
+        }catch(err){$('catPreview').innerHTML=ExcelImport.corrections(err,e);throw err;}
       }
       case 'commit':return commit();
     }

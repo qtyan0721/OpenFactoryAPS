@@ -12,7 +12,7 @@ const {kinds,walk}=Genealogy;
 const stateNames={pending:'未着手',running:'着手中',done:'完了',blocked:'未割付'};
 const roles={operator:'現場',viewer:'閲覧',planner:'計画担当',publisher:'管理・確定'};
 const eventNames={master_draft:'改訂下書き',master_submit:'改訂申請',master_review:'改訂判定',master_retire:'適用廃止',undo_plan:'計画を元に戻す',redo_plan:'計画をやり直す',mrp_delivery:'納入条件',mrp_rebind:'入荷引当変更',mrp_time:'入荷状況確認',mrp_plan:'所要量計画',mrp_supply:'入荷予定',mrp_cancel:'入荷残取消',mrp_receive:'予定分の受入',mrp_reschedule:'入荷予定変更',cut_plan:'取り合わせ登録',cancel_cuts:'取り合わせ取消',wire_order:'線材加工指示',register_coil:'元巻登録',unit_rule:'個体管理の設定',unit_order:'分解・再組立指示',furnace_recipe:'炉レシピ改訂',load_run:'ラン編成',unload_run:'ラン解除',start_run:'ラン着手',forecast_run:'ラン見込',finish_run:'ラン完了',rules:'計画条件',import:'一括登録',disposition:'保留品判定',master:'工程改訂',plan:'作業追加',start:'着手',finish:'完了',forecast:'見込変更',revise:'作業変更',receive:'材料受入',cancel:'作業取消',issue:'計画確定'};
-const nav={board:'生産計画',mrp:'材料所要量',delivery:'納期影響',capacity:'計画条件',wires:'線材管理',cutting:'取り合わせ',units:'個体組立',runs:'炉ラン',loads:'日別負荷',engineering:'マスタ改訂',catalog:'品目・設備',master:'工程マスタ',routes:'経路・BOM',orders:'製造指示',work:'作業・実績',trace:'製造履歴',excel:'Excel取込',log:'更新履歴'};
+const nav={board:'生産計画',setup:'初期設定',mrp:'材料所要量',delivery:'納期影響',capacity:'計画条件',wires:'線材管理',cutting:'取り合わせ',units:'個体組立',runs:'炉ラン',loads:'日別負荷',engineering:'マスタ改訂',catalog:'品目・設備',master:'工程マスタ',routes:'経路・BOM',orders:'製造指示',work:'作業・実績',trace:'製造履歴',excel:'Excel取込',log:'更新履歴'};
 const engines={base:'登録順',ga:'遺伝的アルゴリズム',sa:'焼きなまし法',mix:'GA → SA'};
 const e=v=>String(v??'').replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x]));
 const options=(pairs,sel)=>pairs.map(([k,v])=>`<option value="${e(k)}" ${String(k)===String(sel)?'selected':''}>${e(v)}</option>`).join('');
@@ -106,7 +106,7 @@ async function remote(command){
   return value;
 }
 function load(value){
-  engineering.reset(seed,value);
+  engineering.reset(seed,value);setup.reset();
   planningUI.reset(seed);deliveryUI.reset();mrpUI.reset();cutUI.reset();catalogUI.reset();capacityUI.reset();runUI.reset();trackingUI.reset();
   if(!token&&!journal.unavailable){
     try{ localStorage.setItem(WorkshopJournal.key('selected'),seed); }catch{/* Optional preference. */}
@@ -165,7 +165,7 @@ function render(){
   planningUI.beforeRender();top();
   announce('');
   catalogUI.invalidate();runUI.invalidate();
-  $('swContent').innerHTML=({ ...catalogUI.views,engineering:engineering.view,board,mrp:mrpUI.view,delivery:deliveryUI.view,wires:trackingUI.wires,cutting:cutUI.view,units:trackingUI.assemblies,runs:runUI.view,capacity:capacityUI.view,loads:loadView,master:masterView,work:workView,trace:traceView,log:logView})[page]();
+  $('swContent').innerHTML=({ ...catalogUI.views,setup:setup.view,engineering:engineering.view,board,mrp:mrpUI.view,delivery:deliveryUI.view,wires:trackingUI.wires,cutting:cutUI.view,units:trackingUI.assemblies,runs:runUI.view,capacity:capacityUI.view,loads:loadView,master:masterView,work:workView,trace:traceView,log:logView})[page]();
   $('catNames').innerHTML=Object.values(state.catalog.items).map(i=>`<option value="${e(i.name)}">${e(i.code)}　${e(i.unit)}</option>`).join('');
   catalogUI.updateReferences();capacityUI.afterRender();planningUI.afterRender();
 }
@@ -502,6 +502,7 @@ async function action(b,ev){
   if(op.startsWith('tr-'))announce('');
   if(op.startsWith('tr-'))return trackingUI.action(op.slice(3),id);
   if(op.startsWith('fr-'))return runUI.action(op.slice(3),id);
+  if(op.startsWith('gs-'))return setup.action(op.slice(3),id||'');
   if(op.startsWith('ec-'))return engineering.action(op.slice(3),id);
   if(op.startsWith('cat-'))return catalogUI.action(op.slice(4),id,b);
   const w=byId(workId);
@@ -717,8 +718,9 @@ const catalogUI=createCatalogUI({$,e,btn,input,select,tbl,empty,num,fmt,time,spa
   arrivalOptions:deliveryUI.options,pendingSupply:mrpUI.pending,get:()=>({...data,page}),save,render,openPage,timeInput,parseTime,announce,workLink,capacity,
   simulate:preview=>replayLog(getLog(),null,{preview})
 });
-const engineering=createEngineering({$,e,btn,input,select,tbl,text,num,role,canPlan,capacity,render,save,simulate:simulateCommand,
+const engineering=createEngineering({$,e,btn,input,select,tbl,text,num,time,span,role,canPlan,capacity,render,save,simulate:simulateCommand,
   get:()=>data,getLog,openPage,choose:catalogUI.choose,announce,shared:()=>!!token});
+const setup=createSetupWizard({$,e,btn,select,get:()=>data,render,canPlan,kinds,seeds,engineering});
 root.addEventListener('keydown',ev=>{
   if(ev.target.id==='trImpact'&&ev.key==='Enter'&&!ev.isComposing){
     ev.preventDefault();announce('');run(()=>trackingUI.action('lookup',''));return;
@@ -729,6 +731,7 @@ root.addEventListener('keydown',ev=>{
 });
 root.addEventListener('input',ev=>{
   const el=ev.target;
+  if(el.id.startsWith('gs'))return setup.input(el);
   if(el.id==='guiDensity')return;
   if(el.id==='plSearch')return planningUI.search(el);
   engineering.inputChanged(el);deliveryUI.inputChanged(el);mrpUI.inputChanged(el);cutUI.invalidate(el);catalogUI.inputChanged(el);runUI.inputChanged(el);trackingUI.inputChanged(el);
@@ -747,6 +750,10 @@ root.addEventListener('click',event=>{
 });
 PlanDisplay.init(root);
 root.addEventListener('change',ev=>{
+  // Text changes fire on blur. Making the root inert at that moment
+  // redirects the next keystroke to the previous field. Only file I/O waits.
+  if(ev.target.id==='gsFile')return run(()=>setup.change(ev.target));
+  if(ev.target.id.startsWith('gs'))return setup.change(ev.target);
   if(ev.target.id==='guiDensity')return PlanDisplay.resize(root,ev.target);
   if(ev.target.tagName==='SELECT'||['swInclude','swImport','catFile','ecFile'].includes(ev.target.id))run(()=>change(ev.target));
 });
