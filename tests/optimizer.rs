@@ -278,3 +278,385 @@ fn an_issued_schedule_is_the_reference_and_undo_restores_it() {
     assert_eq!(restored["state"], confirmed["state"]);
     assert_eq!(restored["schedule"], confirmed["schedule"]);
 }
+
+fn protect(q: &Value, limit: usize, targets: &[(&str, u64)]) -> Result<Value, String> {
+    schedule_core::production::optimizer::delivery::preview(
+        serde_json::from_value(q.clone()).unwrap(),
+        limit,
+        targets,
+        false,
+        || false,
+    )
+}
+
+fn three_steps() -> Value {
+    let mut q = example();
+    let batch = &mut q["events"][0]["batch"];
+    let mut end = batch["masters"][1].clone();
+    end["code"] = json!("P02");
+    end["name"] = json!("P02");
+    batch["masters"][1]["outputs"][0]["item"] = json!("WIP");
+    batch["masters"].as_array_mut().unwrap().push(end);
+    batch["routes"][0]["steps"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"key":"S2","code":"P02","revision":1,"sources":["S1.1"]}));
+    q["events"][1]["batch"]["orders"][0]["due"] = json!(65);
+    let r = &mut q["events"][2]["rules"];
+    r["processes"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"code":"P01","alternatives":[1]}));
+    r["changes"] = json!([
+        {"lane":0,"from":"P00","to":"P02","minutes":30},
+        {"lane":0,"from":"P01","to":"P02","minutes":30}]);
+    q
+}
+
+#[test]
+fn two_steps_must_move_together_and_replay_as_one_event() {
+    let mut q = three_steps();
+    let old = normal(&q);
+    let single = compare(&q, 8).unwrap();
+    assert!(single["guarded"].is_null());
+    let x = protect(&q, 8, &[("J0", 0)]).unwrap();
+    assert_eq!(x["tried"], 3);
+    assert_eq!(x["current"]["finish"], 90);
+    assert_eq!(
+        x["current_violations"],
+        json!([{"id":"J0","minutes":25,"limit":0}])
+    );
+    assert_eq!(x["trials"][0]["score"]["minutes"], 30);
+    assert_eq!(x["trials"][2]["score"]["minutes"], 25);
+    let best = &x["proposal"];
+    assert_eq!(best["kind"], "pair");
+    assert_eq!(
+        best["overrides"],
+        json!([{"id":"J0-1-S0","lane":1},{"id":"J0-1-S1","lane":1}])
+    );
+    assert_eq!(best["finish"], 65);
+    assert_eq!(best["score"]["minutes"], 0);
+    assert_eq!(best["score"]["setup"], 0);
+    assert_eq!(best["schedule"][0]["a"], 5);
+    assert_eq!(best["schedule"][1]["a"], 25);
+    assert_eq!(best["schedule"][2]["a"], 45);
+    let mut cmd = q["events"][2].clone();
+    cmd["rules"]["overrides"] = best["overrides"].clone();
+    push(&mut q, cmd);
+    let next = normal(&q);
+    assert_eq!(next["schedule"], best["schedule"]);
+    assert_eq!(next["state"]["lots"], old["state"]["lots"]);
+    push(&mut q, json!({"type":"undo_plan","target":4}));
+    assert_eq!(normal(&q)["schedule"], old["schedule"]);
+}
+
+fn shared_destination() -> Value {
+    let mut q = example();
+    let batch = &mut q["events"][0]["batch"];
+    batch["receipts"][0]["qty"] = json!(2);
+    batch["masters"][1]["machine"] = json!("MC03");
+    let mut route = batch["routes"][0].clone();
+    route["code"] = json!("RT1");
+    for (i, m) in ["MC02", "MC01"].iter().enumerate() {
+        let mut master = batch["masters"][i].clone();
+        let code = format!("P1{i}");
+        master["code"] = json!(code);
+        master["name"] = json!(code);
+        master["machine"] = json!(m);
+        batch["masters"].as_array_mut().unwrap().push(master);
+        route["steps"][i]["code"] = json!(code);
+    }
+    batch["routes"].as_array_mut().unwrap().push(route);
+    let orders = &mut q["events"][1]["batch"]["orders"];
+    orders[0]["due"] = json!(100);
+    let mut extra = orders[0].clone();
+    extra["id"] = json!("J1");
+    extra["route"] = json!("RT1");
+    extra["ticket"] = json!("SO1");
+    extra["due"] = json!(65);
+    orders.as_array_mut().unwrap().push(extra);
+    let rules = &mut q["events"][2]["rules"];
+    rules["stops"] = json!([]);
+    rules["processes"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"code":"P10","alternatives":[0]}));
+    rules["changes"] = json!([
+        {"lane":0,"from":"P00","to":"P11","minutes":30},
+        {"lane":0,"from":"P10","to":"P11","minutes":50}]);
+    q
+}
+
+#[test]
+fn retain_keeps_the_destination_machine_but_permits_resequencing() {
+    let mut q = shared_destination();
+    assert!(compare(&q, 8).unwrap()["guarded"].is_null());
+    let x = protect(&q, 8, &[]).unwrap();
+    assert_eq!(x["limits"], json!({"J0":0,"J1":5}));
+    let p = &x["proposal"];
+    assert_eq!(p["kind"], "retain");
+    assert_eq!(
+        p["overrides"],
+        json!([{"id":"J0-1-S0","lane":1},{"id":"J1-1-S0","lane":1}])
+    );
+    assert_eq!(p["score"]["minutes"], 0);
+    assert_eq!(p["schedule"][2]["a"], p["schedule"][0]["b"]);
+    assert_eq!(
+        p["affected_orders"],
+        json!([{"id":"J1","before":{"eta":70,"margin":-5},"after":{"eta":60,"margin":5}}])
+    );
+    q["events"][2]["rules"]["overrides"] = p["overrides"].clone();
+    assert_eq!(normal(&q)["schedule"], p["schedule"]);
+}
+
+#[test]
+fn lower_total_cannot_hide_a_new_late_order_or_an_increase_in_an_existing_delay() {
+    let mut q = shared_destination();
+    // The single queue on lane 1 delays J0 by five minutes while saving J1 ten.
+    q["events"][2]["rules"]["stops"] = json!([{"lane":1,"start":0,"end":5,"reason":"停止"}]);
+    for (due, cap) in [(40, 0), (39, 1)] {
+        q["events"][1]["batch"]["orders"][0]["due"] = json!(due);
+        let x = protect(&q, 8, &[("J0", 999)]).unwrap();
+        assert_eq!(x["limits"]["J0"], cap);
+        assert!(x["proposal"].is_null());
+        let losing = x["trials"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|v| {
+                v["score"]["minutes"].as_u64().unwrap()
+                    < x["current"]["score"]["minutes"].as_u64().unwrap()
+            })
+            .unwrap();
+        assert_eq!(
+            losing["violations"],
+            json!([{"id":"J0","minutes":cap+5,"limit":cap}])
+        );
+    }
+}
+
+#[test]
+fn compare_all_shipments_including_transit_and_observe_tighter_caps() {
+    let mut q = example();
+    push(
+        &mut q,
+        json!({"type":"mrp_delivery","id":"J0","customer":"納入先","due":50,"shipping":10}),
+    );
+    let permitted = protect(&q, 1, &[("J0", 5)]).unwrap();
+    assert_eq!(
+        permitted["proposal"]["orders"]["J0"],
+        json!({"eta":55,"margin":-5})
+    );
+    let tighter = protect(&q, 1, &[("J0", 4)]).unwrap();
+    assert!(tighter["proposal"].is_null());
+    assert_eq!(
+        tighter["trials"][0]["violations"],
+        json!([{"id":"J0","minutes":5,"limit":4}])
+    );
+    assert!(protect(&q, 1, &[("J0", 4), ("J0", 5)]).is_err());
+    assert!(protect(&q, 1, &[("missing", 0)]).is_err());
+}
+
+#[test]
+fn no_unverified_delivery_and_no_silent_replacement_of_manual_settings() {
+    let mut q = example();
+    q["events"][2]["rules"]["processes"][0]["skill"] = json!("Q");
+    let x = protect(&q, 4, &[]).unwrap();
+    assert_eq!(
+        x["current_violations"],
+        json!([{"id":"J0","minutes":null,"limit":0}])
+    );
+    assert_eq!(x["trials"][0]["violations"], x["current_violations"]);
+    assert!(x["proposal"].is_null());
+    let mut q = three_steps();
+    q["events"][2]["rules"]["overrides"] = json!([{"id":"J0-1-S0","lane":0}]);
+    let x = protect(&q, 8, &[]).unwrap();
+    assert_eq!(x["tried"], 1);
+    assert_eq!(
+        x["trials"][0]["overrides"],
+        json!([{"id":"J0-1-S1","lane":1}])
+    );
+    assert!(x["proposal"].is_null());
+}
+
+#[test]
+fn pair_never_selects_the_same_work_twice_and_preserves_the_release() {
+    let mut q = example();
+    q["events"][2]["rules"]["processes"][0]["alternatives"] = json!([1, 2]);
+    q["events"][2]["rules"]["overrides"] = json!([{"id":"J0-1-S0","earliest":8,"urgent":true}]);
+    q["events"][2]["rules"]["stops"] = json!([{"lane":1,"start":0,"end":44640,"reason":"点検"}]);
+    let x = protect(&q, 8, &[]).unwrap();
+    assert_eq!(x["tried"], 2);
+    assert!(x["trials"][0]["error"].is_string());
+    assert_eq!(x["proposal"]["trial"], 1);
+    assert_eq!(x["proposal"]["schedule"][0]["a"], 8);
+    assert_eq!(x["proposal"]["schedule"][0]["lane"], 2);
+}
+
+#[test]
+fn a_bounded_prefix_is_repeatable_and_cancellation_discards_partial_winners() {
+    let q = three_steps();
+    let a = protect(&q, 1, &[]).unwrap();
+    let b = protect(&q, 2, &[]).unwrap();
+    assert_eq!(a["truncated"], true);
+    assert!(a["proposal"].is_null());
+    assert_eq!(a["trials"][0], b["trials"][0]);
+    assert_eq!(b["proposal"]["kind"], "pair");
+    assert_eq!(b, protect(&q, 2, &[]).unwrap());
+    assert_eq!(protect(&q, 3, &[]).unwrap()["truncated"], false);
+    for n in [0, 33] {
+        assert!(protect(&q, n, &[]).is_err());
+    }
+    for stop in [1, 3, 4, 5] {
+        let mut calls = 0;
+        let x = schedule_core::production::optimizer::delivery::preview(
+            serde_json::from_value(q.clone()).unwrap(),
+            8,
+            &[],
+            false,
+            || {
+                calls += 1;
+                calls == stop
+            },
+        );
+        assert!(x.unwrap_err().contains("中止"));
+    }
+    assert_eq!(normal(&q)["schedule"], b["current"]["schedule"]);
+}
+
+fn queue_example() -> Value {
+    let mut q = shared_destination();
+    q["method"] = json!("mix");
+    let masters = &mut q["events"][0]["batch"]["masters"];
+    for (k, (machine, t)) in [("MC01", 50), ("MC02", 30), ("MC02", 35), ("MC02", 20)]
+        .into_iter()
+        .enumerate()
+    {
+        masters[k]["machine"] = json!(machine);
+        masters[k]["minutes"] = json!(t);
+    }
+    let orders = &mut q["events"][1]["batch"]["orders"];
+    orders[0]["due"] = json!(115);
+    orders[1]["due"] = json!(100);
+    orders[1]["not_before"] = json!(50);
+    orders.as_array_mut().unwrap().reverse();
+    q["events"][2]["rules"] = json!({"changes":[
+        {"lane":1,"from":"P10","to":"P01","minutes":5},
+        {"lane":1,"from":"P01","to":"P11","minutes":10},
+        {"lane":1,"from":"P10","to":"P11","minutes":15},
+        {"lane":1,"from":"P11","to":"P01","minutes":45}
+    ],"overrides":[]});
+    q
+}
+
+fn resequence(q: &Value) -> Value {
+    schedule_core::production::optimizer::delivery::preview(
+        serde_json::from_value(q.clone()).unwrap(),
+        32,
+        &[],
+        true,
+        || false,
+    )
+    .unwrap()
+}
+
+#[test]
+fn optional_start_bound_makes_room_without_moving_machines() {
+    let mut q = queue_example();
+    let standard = protect(&q, 32, &[]).unwrap();
+    assert_eq!(standard["allow_starts"], false);
+    assert!(standard["proposal"].is_null());
+    let x = resequence(&q);
+    assert_eq!(x["current"], standard["current"]);
+    assert_eq!(x["current"]["score"]["minutes"], 55);
+    assert_eq!(x["current"]["score"]["late"], 2);
+    let best = &x["proposal"];
+    assert_eq!(best["kind"], "defer");
+    assert_eq!(best["overrides"], json!([{"id":"J1-1-S0","earliest":80}]));
+    assert_eq!(best["score"]["minutes"], 50);
+    assert_eq!(best["score"]["late"], 1);
+    assert_eq!(best["orders"]["J0"]["eta"], 80);
+    assert_eq!(best["orders"]["J1"]["eta"], 150);
+    let mut cmd = q["events"][2].clone();
+    cmd["rules"]["overrides"] = best["overrides"].clone();
+    push(&mut q, cmd);
+    assert_eq!(normal(&q)["schedule"], best["schedule"]);
+}
+
+#[test]
+fn timing_trials_leave_operator_settings_and_issued_pins_alone() {
+    for edit in [
+        json!({"earliest":50}),
+        json!({"lane":1}),
+        json!({"urgent":true}),
+        json!({"pin":true}),
+    ] {
+        let mut q = queue_example();
+        push(&mut q, json!({"type":"issue","method":"mix"}));
+        let mut cmd = q["events"][2].clone();
+        let mut setting = edit;
+        setting["id"] = json!("J1-1-S0");
+        cmd["rules"]["overrides"] = json!([setting]);
+        push(&mut q, cmd);
+        let before = normal(&q);
+        let x = resequence(&q);
+        assert_eq!(x["current"]["schedule"], before["schedule"]);
+        for trial in x["trials"].as_array().unwrap() {
+            assert!(trial["overrides"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|o| o["id"] != "J1-1-S0"));
+        }
+    }
+}
+
+#[test]
+fn combined_trials_preserve_normal_replay_on_bom_staff_and_history() {
+    let mut inputs =
+        vec![serde_json::from_str(include_str!("fixtures/workshop-v024-history.json")).unwrap()];
+    for seed in [
+        "delivery",
+        "workforce",
+        "lifecycle",
+        "line",
+        "cutcost",
+        "dispatch",
+    ] {
+        inputs.push(json!({"schema":"aps.workshop.v1","seed":seed,"method":"base","events":[]}));
+    }
+    for mut q in inputs {
+        let before = normal(&q);
+        let x = resequence(&q);
+        assert_eq!(x["current"]["schedule"], before["schedule"]);
+        assert_eq!(x["revision"], before["revision"]);
+        assert_eq!(
+            x["current"]["workforce_total"],
+            before["workforce"]["total"]
+        );
+        if let Some(p) = x["proposal"].as_object() {
+            q["method"] = p["method"].clone();
+            if !p["overrides"].as_array().unwrap().is_empty() {
+                let mut rules = before["state"]["rules"].clone();
+                let edits = rules["overrides"].as_array_mut().unwrap();
+                for edit in p["overrides"].as_array().unwrap() {
+                    if let Some(row) = edits.iter_mut().find(|row| row["id"] == edit["id"]) {
+                        row.as_object_mut()
+                            .unwrap()
+                            .extend(edit.as_object().unwrap().clone());
+                    } else {
+                        edits.push(edit.clone());
+                    }
+                }
+                push(&mut q, json!({"type":"rules","rules":rules}));
+            }
+            let after = normal(&q);
+            assert_eq!(p["schedule"], after["schedule"]);
+            assert_eq!(after["state"]["lots"], before["state"]["lots"]);
+            for (id, entry) in after["delivery"]["orders"].as_object().unwrap() {
+                let late = entry["margin"].as_i64().unwrap().min(0).unsigned_abs();
+                assert!(late <= x["limits"][id].as_u64().unwrap());
+            }
+        }
+    }
+}

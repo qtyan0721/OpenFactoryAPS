@@ -1,6 +1,7 @@
-//! Opt-in comparison of single machine changes. No command is appended to
+//! Opt-in comparison of machine changes. No command is appended to
 //! the workshop journal, and no existing scheduling method changes meaning.
 use super::*;
+pub mod delivery;
 
 const MAX_TRIALS: usize = 32;
 
@@ -134,13 +135,35 @@ impl Plan {
     }
 }
 
-fn trial(state: &State, method: &str, current: &Plan, index: usize, lane: usize) -> Result<Plan> {
+#[derive(Serialize)]
+struct Edit<'a> {
+    id: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    lane: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    earliest: Option<u64>,
+}
+
+fn lane_edit(state: &State, (i, lane): (usize, usize)) -> Edit<'_> {
+    Edit {
+        id: &state.work[i].id,
+        lane: Some(lane),
+        earliest: None,
+    }
+}
+
+fn trial(state: &State, method: &str, current: &Plan, edits: &[Edit<'_>]) -> Result<Plan> {
+    let mut rules = state.rules.clone().ok_or("設備条件がありません")?;
+    for edit in edits {
+        if let Some(earliest) = edit.earliest {
+            rules.trial_start(edit.id, earliest)?;
+        }
+        if let Some(lane) = edit.lane {
+            rules.set_trial_lane(edit.id, lane)?;
+        }
+    }
+    // Validate the whole set once, against the original approved rules.
     let mut copy = state.clone();
-    let rules = state
-        .rules
-        .as_ref()
-        .ok_or("設備条件がありません")?
-        .trial_lane(&state.work[index].id, lane)?;
     copy.apply(Command::Rules {
         rules: Box::new(rules),
     })?;
@@ -151,14 +174,14 @@ fn trial(state: &State, method: &str, current: &Plan, index: usize, lane: usize)
 struct Proposal {
     #[serde(flatten)]
     plan: Plan,
-    #[serde(rename = "override")]
-    edit: Option<Value>,
+    #[serde(flatten)]
+    action: Value,
     changed_jobs: Vec<String>,
     affected_orders: Vec<Value>,
 }
 
 impl Proposal {
-    fn new(current: &Plan, plan: Plan, edit: Option<Value>) -> Self {
+    fn new(current: &Plan, plan: Plan, action: Value) -> Self {
         let changed_jobs = current
             .schedule
             .iter()
@@ -175,17 +198,14 @@ impl Proposal {
         }
         Self {
             plan,
-            edit,
+            action,
             changed_jobs,
             affected_orders,
         }
     }
 }
 
-/// Compare the requested plan with registration order and up to `limit`
-/// independent machine choices. The normal CLI and the event log never
-/// invoke this function, even when replaying an older confirmed schedule.
-pub fn preview(mut input: Workshop, limit: usize) -> Result<Value> {
+fn reference(input: &mut Workshop, limit: usize) -> Result<(State, Plan)> {
     check(
         (1..=MAX_TRIALS).contains(&limit),
         "設備の試算数は1〜32件にしてください",
@@ -194,10 +214,18 @@ pub fn preview(mut input: Workshop, limit: usize) -> Result<Value> {
         input.preview.is_none() && input.mrp_preview.is_none() && input.cut_preview.is_none(),
         "他の試算を終了してから設備を比較してください",
     )?;
+    let state = restore(input)?.state;
+    let current = Plan::evaluate(&state, &input.method, None)?;
+    Ok((state, current))
+}
+
+/// Compare the requested plan with registration order and up to `limit`
+/// independent machine choices. The normal CLI and the event log never
+/// invoke this function, even when replaying an older confirmed schedule.
+pub fn preview(mut input: Workshop, limit: usize) -> Result<Value> {
     let revision = input.events.len();
-    let state = restore(&mut input)?.state;
+    let (state, current) = reference(&mut input, limit)?;
     let method = &input.method;
-    let current = Plan::evaluate(&state, method, None)?;
     let moves = current.alternatives(&state);
     let mut guarded: Option<Proposal> = None;
     let mut tradeoff: Option<Proposal> = None;
@@ -212,7 +240,7 @@ pub fn preview(mut input: Workshop, limit: usize) -> Result<Value> {
     for change in candidates {
         let result = match change {
             None => Plan::evaluate(&state, "base", Some(&current)),
-            Some((i, lane)) => trial(&state, method, &current, i, lane),
+            Some(edit) => trial(&state, method, &current, &[lane_edit(&state, edit)]),
         };
         let edit = change.map(|(i, lane)| json!({"id": state.work[i].id, "lane": lane}));
         let plan = match result {
@@ -236,7 +264,7 @@ pub fn preview(mut input: Workshop, limit: usize) -> Result<Value> {
                 .as_ref()
                 .is_none_or(|previous| plan.score < previous.plan.score)
         {
-            *slot = Some(Proposal::new(&current, plan, edit));
+            *slot = Some(Proposal::new(&current, plan, json!({"override":edit})));
         }
     }
     let best = guarded

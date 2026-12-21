@@ -113,9 +113,8 @@ fn explicit_revision<'de, D: serde::Deserializer<'de>>(
 impl Rules {
     // Keep family, release, priority and staff overrides intact. Never
     // replace an operator's machine selection with an optimizer trial.
-    pub(super) fn trial_lane(&self, id: &str, lane: usize) -> Result<Self> {
-        let mut trial = self.clone();
-        let edits = &mut trial.overrides;
+    pub(super) fn set_trial_lane(&mut self, id: &str, lane: usize) -> Result<()> {
+        let edits = &mut self.overrides;
         if let Some(edit) = edits.iter_mut().find(|o| o.id == id) {
             check(edit.lane.is_none(), "指定済みの設備は変更できません")?;
             edit.lane = Some(lane);
@@ -126,7 +125,20 @@ impl Rules {
                 ..Default::default()
             });
         }
-        Ok(trial)
+        Ok(())
+    }
+
+    pub(super) fn trial_start(&mut self, id: &str, earliest: u64) -> Result<()> {
+        check(
+            !self.overrides.iter().any(|o| o.id == id),
+            "個別指定済みの作業の開始下限は変更できません",
+        )?;
+        self.overrides.push(Override {
+            id: id.to_owned(),
+            earliest,
+            ..Default::default()
+        });
+        Ok(())
     }
 
     pub(super) fn has_worker(&self, id: &str) -> bool {

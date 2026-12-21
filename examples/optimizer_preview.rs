@@ -10,14 +10,24 @@ use std::{
 
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = env::args_os().skip(1);
-    let usage = "usage: optimizer_preview input.json [1..32]";
+    let usage = "usage: optimizer_preview input.json [1..32 [--protect [--resequence] [ORDER=MINUTES ...]]]";
     let path = args.next().ok_or(usage)?;
     let limit = match args.next() {
         Some(n) => n.to_str().ok_or(usage)?.parse()?,
         None => 8,
     };
-    if args.next().is_some() {
-        return Err(usage.into());
+    let protect = match args.next() {
+        None => false,
+        Some(arg) if arg == "--protect" => true,
+        _ => return Err(usage.into()),
+    };
+    let mut args = args.peekable();
+    let resequence = args.next_if(|arg| arg == "--resequence").is_some();
+    let raw: Vec<_> = args.collect();
+    let mut targets = vec![];
+    for arg in &raw {
+        let (id, minutes) = arg.to_str().and_then(|s| s.rsplit_once('=')).ok_or(usage)?;
+        targets.push((id, minutes.parse::<u64>()?));
     }
     let mut bytes = Vec::new();
     let max = 4 * 1024 * 1024;
@@ -25,7 +35,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     if bytes.len() as u64 > max {
         return Err("input exceeds 4 MiB".into());
     }
-    let comparison = optimizer::preview(serde_json::from_slice(&bytes)?, limit)?;
+    let input = serde_json::from_slice(&bytes)?;
+    let comparison = if protect {
+        optimizer::delivery::preview(input, limit, &targets, resequence, || false)?
+    } else {
+        optimizer::preview(input, limit)?
+    };
     serde_json::to_writer_pretty(io::stdout().lock(), &comparison)?;
     Ok(())
 }
