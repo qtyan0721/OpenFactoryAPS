@@ -1,6 +1,9 @@
 //! Read-only search with a separate lateness ceiling for each shipment.
 //! All edits in a candidate must replay as a single ordinary rules change.
 use super::*;
+mod blocks;
+
+const STOP: &str = "納期の試算を中止しました";
 
 type Move = (usize, usize);
 
@@ -146,6 +149,7 @@ fn starts<'a>(state: &'a State, current: &Plan, limit: usize) -> Vec<Candidate<'
                         id: &first.id,
                         lane: keep.then_some(lane),
                         earliest: Some(earliest),
+                        urgent: None,
                     }],
                 });
                 if list.len() == limit {
@@ -215,21 +219,52 @@ fn violations(plan: &Plan, limits: &BTreeMap<String, u64>) -> Vec<Value> {
 /// Setting `allow_starts` also tests new lower bounds on unedited operations.
 /// Cancellation is cooperative between solves and never returns a partial plan.
 pub fn preview(
+    input: Workshop,
+    limit: usize,
+    targets: &[(&str, u64)],
+    allow_starts: bool,
+    cancelled: impl FnMut() -> bool,
+) -> Result<Value> {
+    compare(input, limit, targets, allow_starts, None, cancelled)
+}
+
+/// Reorder a bounded set of operations, then replay the resulting hints.
+/// The optional priority edit is disabled unless separately requested.
+pub fn preview_blocks(
+    input: Workshop,
+    limit: usize,
+    targets: &[(&str, u64)],
+    allow_priority: bool,
+    cancelled: impl FnMut() -> bool,
+) -> Result<Value> {
+    compare(input, limit, targets, true, Some(allow_priority), cancelled)
+}
+
+fn compare(
     mut input: Workshop,
     limit: usize,
     targets: &[(&str, u64)],
     allow_starts: bool,
+    block_priority: Option<bool>,
     mut cancelled: impl FnMut() -> bool,
 ) -> Result<Value> {
-    const STOP: &str = "納期の試算を中止しました";
     check(!cancelled(), STOP)?;
     let revision = input.events.len();
     let (state, current) = reference(&mut input, limit)?;
     let caps = limits(&current, targets)?;
-    let options = candidates(&state, &current, limit + 1, allow_starts);
+    let (mut options, block) = match block_priority {
+        None => (vec![], None),
+        Some(priority) => {
+            check(!cancelled(), STOP)?;
+            let (hints, report) =
+                blocks::suggest(&state, &current, &caps, priority, &mut cancelled)?;
+            (hints, Some(report))
+        }
+    };
+    options.extend(candidates(&state, &current, limit + 1, allow_starts));
     let mut trials = vec![];
     let mut best: Option<Proposal> = None;
-    let mut best_count = 0;
+    let mut best_tie = (false, 0);
     for candidate in options.iter().take(limit) {
         check(!cancelled(), STOP)?;
         let edits = &candidate.edits;
@@ -252,13 +287,14 @@ pub fn preview(
                 let failed = violations(&plan, &caps);
                 record["score"] = json!(plan.score);
                 record["violations"] = json!(failed);
+                let tie = (edits.iter().any(|e| e.urgent == Some(true)), edits.len());
                 if failed.is_empty()
                     && plan.score < current.score
                     && best
                         .as_ref()
-                        .is_none_or(|p| (&plan.score, edits.len()) < (&p.plan.score, best_count))
+                        .is_none_or(|p| (&plan.score, tie) < (&p.plan.score, best_tie))
                 {
-                    best_count = edits.len();
+                    best_tie = tie;
                     best = Some(Proposal::new(&current, plan, action));
                 }
             }
@@ -266,12 +302,16 @@ pub fn preview(
         trials.push(record);
     }
     check(!cancelled(), STOP)?;
-    Ok(json!({
+    let mut result = json!({
         "schema":"aps.optimizer.delivery.v1", "engine":env!("CARGO_PKG_VERSION"),
         "objective":"order-delay-v1", "revision":revision, "seed":input.seed,
         "search_seed":SEARCH_SEED, "search_budget":SEARCH_BUDGET,
         "limits":caps, "current_violations":violations(&current,&caps),
         "allow_starts":allow_starts,"trial_limit":limit, "tried":trials.len(), "truncated":options.len()>limit,
         "trials":trials, "current":current, "proposal":best
-    }))
+    });
+    if let Some(report) = block {
+        result["block"] = report;
+    }
+    Ok(result)
 }

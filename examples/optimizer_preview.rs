@@ -10,19 +10,21 @@ use std::{
 
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = env::args_os().skip(1);
-    let usage = "usage: optimizer_preview input.json [1..32 [--protect [--resequence] [ORDER=MINUTES ...]]]";
+    let usage = "usage: optimizer_preview input.json [1..32 [(--protect [--resequence] | --blocks [--priority]) [ORDER=MINUTES ...]]]";
     let path = args.next().ok_or(usage)?;
     let limit = match args.next() {
         Some(n) => n.to_str().ok_or(usage)?.parse()?,
         None => 8,
     };
-    let protect = match args.next() {
-        None => false,
-        Some(arg) if arg == "--protect" => true,
+    let (protect, blocks) = match args.next() {
+        None => (false, false),
+        Some(arg) if arg == "--protect" => (true, false),
+        Some(arg) if arg == "--blocks" => (true, true),
         _ => return Err(usage.into()),
     };
     let mut args = args.peekable();
-    let resequence = args.next_if(|arg| arg == "--resequence").is_some();
+    let priority = blocks && args.next_if(|arg| arg == "--priority").is_some();
+    let resequence = !blocks && args.next_if(|arg| arg == "--resequence").is_some();
     let raw: Vec<_> = args.collect();
     let mut targets = vec![];
     for arg in &raw {
@@ -36,7 +38,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         return Err("input exceeds 4 MiB".into());
     }
     let input = serde_json::from_slice(&bytes)?;
-    let comparison = if protect {
+    let comparison = if blocks {
+        optimizer::delivery::preview_blocks(input, limit, &targets, priority, || false)?
+    } else if protect {
         optimizer::delivery::preview(input, limit, &targets, resequence, || false)?
     } else {
         optimizer::preview(input, limit)?

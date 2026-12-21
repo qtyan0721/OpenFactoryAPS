@@ -660,3 +660,290 @@ fn combined_trials_preserve_normal_replay_on_bom_staff_and_history() {
         }
     }
 }
+
+fn blocks(q: &Value, limit: usize, priority: bool) -> Value {
+    schedule_core::production::optimizer::delivery::preview_blocks(
+        serde_json::from_value(q.clone()).unwrap(),
+        limit,
+        &[],
+        priority,
+        || false,
+    )
+    .unwrap()
+}
+
+// Small reproductions of the two missed improvements. Keep only the
+// transitions needed to reproduce the behavior, not an entire random table.
+fn four_orders(rows: [[usize; 7]; 4], changes: &[(usize, &str, &str, u64)]) -> Value {
+    let template = example();
+    let mut q = template.clone();
+    q["method"] = json!("mix");
+    let batch = &mut q["events"][0]["batch"];
+    batch["receipts"][0]["qty"] = json!(4);
+    batch["masters"] = json!([]);
+    batch["routes"] = json!([]);
+    let mut orders = vec![];
+    let mut processes = vec![];
+    for (i, [release, due, m1, other, m2, t1, t2]) in rows.into_iter().enumerate() {
+        let mut route = template["events"][0]["batch"]["routes"][0].clone();
+        let code = format!("RT{i}");
+        route["code"] = json!(code);
+        route["name"] = json!(code);
+        for (j, (m, t)) in [(m1, t1), (m2, t2)].into_iter().enumerate() {
+            let mut master = template["events"][0]["batch"]["masters"][j].clone();
+            let part = format!("P{i}{j}");
+            master["code"] = json!(part);
+            master["name"] = json!(part);
+            master["machine"] = json!(format!("MC{:02}", m + 1));
+            master["minutes"] = json!(t);
+            route["steps"][j]["code"] = json!(part);
+            batch["masters"].as_array_mut().unwrap().push(master);
+        }
+        batch["routes"].as_array_mut().unwrap().push(route);
+        processes.push(json!({"code":format!("P{i}0"),"alternatives":[other]}));
+        orders.push(
+            json!({"id":format!("J{i}"),"ticket":format!("SO{i}"),"route":code,
+            "revision":1,"sets":1,"not_before":release,"due":due,"lots":{"R":"L1"}}),
+        );
+    }
+    q["events"][1]["batch"]["orders"] = json!(orders);
+    let transitions: Vec<_> = changes
+        .iter()
+        .map(|&(lane, from, to, minutes)| {
+            json!({
+        "lane":lane,"from":from,"to":to,"minutes":minutes})
+        })
+        .collect();
+    q["events"][2]["rules"] = json!({"processes":processes,"changes":transitions,"overrides":[],
+        "stops":[{"lane":0,"start":0,"end":10,"reason":"停止"},
+                 {"lane":1,"start":35,"end":50,"reason":"停止"},
+                 {"lane":2,"start":70,"end":90,"reason":"停止"}]});
+    q
+}
+
+fn after_outage() -> Value {
+    four_orders(
+        [
+            [15, 100, 2, 0, 0, 30, 40],
+            [10, 120, 2, 0, 2, 35, 30],
+            [0, 85, 1, 0, 1, 20, 40],
+            [10, 60, 1, 2, 1, 25, 15],
+        ],
+        &[
+            (0, "P00", "P01", 5),
+            (0, "P00", "P20", 15),
+            (1, "P30", "P20", 10),
+            (1, "P30", "P31", 10),
+            (1, "P31", "P21", 15),
+            (2, "P00", "P11", 10),
+            (2, "P30", "P10", 10),
+        ],
+    )
+}
+
+fn priority_case() -> Value {
+    four_orders(
+        [
+            [10, 130, 0, 2, 0, 40, 40],
+            [15, 90, 2, 1, 1, 35, 35],
+            [5, 50, 2, 0, 0, 20, 15],
+            [15, 85, 1, 0, 2, 35, 15],
+        ],
+        &[
+            (0, "P00", "P01", 5),
+            (0, "P21", "P00", 15),
+            (0, "P21", "P30", 15),
+            (0, "P30", "P01", 5),
+            (0, "P30", "P21", 15),
+            (1, "P10", "P11", 5),
+            (1, "P30", "P11", 10),
+            (2, "P10", "P31", 5),
+        ],
+    )
+}
+
+fn replay_edits(mut q: Value, p: &Value) {
+    let before = normal(&q);
+    let mut cmd = q["events"][2].clone();
+    cmd["rules"]["overrides"] = p["overrides"].clone();
+    push(&mut q, cmd);
+    let after = normal(&q);
+    assert_eq!(after["schedule"], p["schedule"]);
+    assert_eq!(after["state"]["lots"], before["state"]["lots"]);
+    push(&mut q, json!({"type":"undo_plan","target":4}));
+    assert_eq!(normal(&q)["schedule"], before["schedule"]);
+}
+
+#[test]
+fn setup_after_outage_counts_towards_the_start_bound() {
+    let q = after_outage();
+    assert!(resequence(&q)["proposal"].is_null());
+    let view = blocks(&q, 32, false);
+    assert_eq!(view["current"]["score"]["minutes"], 100);
+    assert_eq!(view["block"]["version"], "setup-block-v1");
+    assert_eq!(view["block"]["capped"], false);
+    let p = &view["proposal"];
+    assert_eq!(p["kind"], "block_start");
+    assert_eq!(p["score"]["minutes"], 65);
+    assert_eq!(p["overrides"], json!([{"id":"J2-1-S0","earliest":75}]));
+    assert_eq!(p["schedule"][7]["a"], 50);
+    assert_eq!(p["schedule"][7]["setup"], 10);
+    assert_eq!(p["schedule"][7]["b"], 75);
+    assert_eq!(p["schedule"][4]["a"], 75);
+    let short = blocks(&q, 1, false);
+    assert_eq!(short["tried"], 1);
+    assert_eq!(short["truncated"], true);
+    assert_eq!(short["trials"][0], view["trials"][0]);
+    assert_eq!(short["proposal"], *p);
+    replay_edits(q, p);
+}
+
+#[test]
+fn three_lane_edits_and_priority_must_be_explicit_and_replay_together() {
+    let q = priority_case();
+    let off = blocks(&q, 32, false);
+    assert!(off["proposal"].is_null());
+    assert!(!off["trials"].to_string().contains("urgent"));
+    let on = blocks(&q, 32, true);
+    assert_eq!(on["current"], off["current"]);
+    assert_eq!(on["current"]["score"]["minutes"], 75);
+    let p = &on["proposal"];
+    assert_eq!(p["kind"], "block_priority");
+    assert_eq!(p["score"]["minutes"], 60);
+    assert_eq!(
+        p["overrides"],
+        json!([
+        {"id":"J0-1-S0","lane":2},{"id":"J1-1-S0","lane":1},
+        {"id":"J2-1-S1","urgent":true},{"id":"J3-1-S0","lane":0,"urgent":true}])
+    );
+    assert_eq!(
+        on["trials"][p["trial"].as_u64().unwrap() as usize]["violations"],
+        json!([])
+    );
+    replay_edits(q, p);
+}
+
+#[test]
+fn block_priority_never_overrides_operator_decisions() {
+    let mut q = priority_case();
+    push(&mut q, json!({"type":"issue","method":"mix"}));
+    for setting in [
+        json!({"pin":true}),
+        json!({"urgent":true}),
+        json!({"earliest":5}),
+    ] {
+        let mut copy = q.clone();
+        let mut edit = setting;
+        edit["id"] = json!("J2-1-S1");
+        let mut cmd = q["events"][2].clone();
+        cmd["rules"]["overrides"] = json!([edit]);
+        push(&mut copy, cmd);
+        let view = blocks(&copy, 32, true);
+        assert!(!view["trials"].to_string().contains("urgent"));
+        assert!(!view["block"]["jobs"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("J2-1-S1")));
+        assert_eq!(view["current"]["schedule"], normal(&copy)["schedule"]);
+    }
+}
+
+#[test]
+fn setup_window_respects_one_person_and_one_tool_across_machines() {
+    let mut q = after_outage();
+    let rules = &mut q["events"][2]["rules"];
+    rules["workers"] = json!([{"id":"X","skills":["Q"],"absences":[[35,45],[48,50]]}]);
+    rules["processes"][0]["tool"] = json!("T");
+    rules["processes"][2]["tool"] = json!("T");
+    rules["processes"][2]["skill"] = json!("Q");
+    rules["processes"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"code":"P31","skill":"Q"}));
+    let v = blocks(&q, 32, true);
+    let p = &v["proposal"];
+    let rows = &p["schedule"];
+    assert_eq!(p["kind"], "block_start");
+    assert_eq!(p["score"]["minutes"], 65);
+    assert_eq!(rows[7]["worker"], "X");
+    assert_eq!(rows[4]["worker"], "X");
+    assert_eq!(rows[0]["tool"], "T");
+    assert_eq!(rows[4]["tool"], "T");
+    assert_ne!(rows[0]["lane"], rows[4]["lane"]);
+    assert_eq!(rows[7]["a"], 50);
+    assert_eq!(rows[7]["b"], rows[4]["a"]);
+    assert!(rows[0]["b"].as_u64().unwrap() <= rows[4]["a"].as_u64().unwrap());
+    replay_edits(q, p);
+}
+
+#[test]
+fn unreachable_shipment_target_and_unknown_dates_cannot_pass() {
+    let mut q = example();
+    push(
+        &mut q,
+        json!({"type":"mrp_delivery","id":"J0","customer":"納入先","due":50,"shipping":10}),
+    );
+    let check = |limit| {
+        schedule_core::production::optimizer::delivery::preview_blocks(
+            serde_json::from_value(q.clone()).unwrap(),
+            32,
+            &[("J0", limit)],
+            false,
+            || false,
+        )
+        .unwrap()
+    };
+    assert_eq!(
+        check(5)["proposal"]["orders"]["J0"],
+        json!({"eta":55,"margin":-5})
+    );
+    assert!(check(4)["proposal"].is_null());
+    q["events"][2]["rules"]["processes"][0]["skill"] = json!("Q");
+    let x = blocks(&q, 32, true);
+    assert_eq!(x["block"]["visited"], 0);
+    assert_eq!(x["current_violations"][0]["minutes"], Value::Null);
+    assert_eq!(x["current"]["score"]["unknown"], 1);
+    assert!(x["proposal"].is_null());
+}
+
+#[test]
+fn placement_budget_is_separate_from_replay_limit_and_search_can_stop_inside() {
+    let mut q = example();
+    let batch = &mut q["events"][0]["batch"];
+    batch["receipts"][0]["qty"] = json!(11);
+    batch["routes"][0]["steps"]
+        .as_array_mut()
+        .unwrap()
+        .truncate(1);
+    q["events"][2]["rules"] = json!({});
+    let orders: Vec<_> = (0..11)
+        .map(|i| {
+            json!({
+        "id":format!("J{i}"),"ticket":format!("T{i}"),"route":"RT0","revision":1,"sets":1,
+        "not_before":if i==10 {1000} else {0},"due":if i==10 {1005} else {2000},
+        "lots":{"R":"L1"}})
+        })
+        .collect();
+    q["events"][1]["batch"]["orders"] = json!(orders);
+    let v = blocks(&q, 32, false);
+    assert_eq!(v["block"]["jobs"].as_array().unwrap().len(), 10);
+    assert_eq!(v["block"]["visited"], 60000);
+    assert_eq!(v["block"]["capped"], true);
+    assert_eq!(v["tried"], 10);
+    assert_eq!(v["truncated"], false);
+    assert!(v["proposal"].is_null());
+    let mut checks = 0;
+    let error = schedule_core::production::optimizer::delivery::preview_blocks(
+        serde_json::from_value(q).unwrap(),
+        1,
+        &[],
+        false,
+        || {
+            checks += 1;
+            checks == 4
+        },
+    )
+    .unwrap_err();
+    assert!(error.contains("中止"));
+    assert_eq!(checks, 4);
+}

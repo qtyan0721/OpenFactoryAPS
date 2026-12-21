@@ -96,7 +96,7 @@ pub(super) struct Assignment {
     pub(super) worker: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) team: Option<Team>,
-    tool: Option<String>,
+    pub(super) tool: Option<String>,
 }
 impl Assignment {
     fn conflicts(&self, b: &Self) -> bool {
@@ -128,7 +128,7 @@ impl Rules {
         Ok(())
     }
 
-    pub(super) fn trial_start(&mut self, id: &str, earliest: u64) -> Result<()> {
+    pub(super) fn trial_timing(&mut self, id: &str, earliest: u64, urgent: bool) -> Result<()> {
         check(
             !self.overrides.iter().any(|o| o.id == id),
             "個別指定済みの作業の開始下限は変更できません",
@@ -136,6 +136,7 @@ impl Rules {
         self.overrides.push(Override {
             id: id.to_owned(),
             earliest,
+            urgent,
             ..Default::default()
         });
         Ok(())
@@ -200,7 +201,7 @@ impl Rules {
         self.processes.push(entry);
         Ok(())
     }
-    fn setup(&self, lane: usize, from: Option<&str>, to: &str) -> u64 {
+    pub(super) fn setup(&self, lane: usize, from: Option<&str>, to: &str) -> u64 {
         self.changes
             .iter()
             .find(|v| v.lane == lane && Some(v.from.as_str()) == from && v.to == to)
