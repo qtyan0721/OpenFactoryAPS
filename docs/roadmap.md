@@ -17,6 +17,7 @@
 - 設計 [#11](https://github.com/qtyan0721/OpenFactoryAPS/pull/11)・[#14](https://github.com/qtyan0721/OpenFactoryAPS/pull/14) の先頭担当・逆引き修正を継承。初回の評価方針切替を承認対象にした。
 - 品質保証 [#6](https://github.com/qtyan0721/OpenFactoryAPS/pull/6)・[#7](https://github.com/qtyan0721/OpenFactoryAPS/pull/7) のExcel検査、[#10](https://github.com/qtyan0721/OpenFactoryAPS/pull/10) のロット不足繰越、[#15](https://github.com/qtyan0721/OpenFactoryAPS/pull/15) の二重着手防止、[#16](https://github.com/qtyan0721/OpenFactoryAPS/pull/16) で[未入荷の予約と受入済み材料](delivery.md#材料の一括取込と入荷予定)を区別する修正を取り込んだ。
 - GUI [#5](https://github.com/qtyan0721/OpenFactoryAPS/pull/5)・[#13](https://github.com/qtyan0721/OpenFactoryAPS/pull/13) の確定範囲、表示密度、ガントの位置検索と復帰を統合。[GUI開発ロードマップ](gui-roadmap.md)の第4段階は業務別の表示保存。Windows 11実機で拡大率、IMEとタッチ操作を検証する。
+- QA11　[Windows の画面試験](windows.md#開発者向けの画面試験)を Chrome・Edge の両方で必須化する。各ブラウザーで 1366 px と 390 px のウィンドウを指定し、BOM の改訂切替、材料所要量、保存失敗からの復旧まで確認する。Windows 11 実機での受入は別に記録する。
 
 ### 次の優先候補
 

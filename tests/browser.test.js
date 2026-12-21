@@ -1,10 +1,10 @@
-// Run the packaged UI in a fresh local-only profile on Linux CI.
+// Run the packaged UI in a fresh local-only profile on Windows and Linux.
 'use strict';
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {spawnSync}=require('node:child_process');
-const {mkdtempSync,readFileSync,writeFileSync,rmSync}=require('node:fs');
-const {join}=require('node:path');
+const {existsSync,mkdtempSync,readFileSync,writeFileSync,rmSync}=require('node:fs');
+const {join,win32}=require('node:path');
 const {tmpdir}=require('node:os');
 const {pathToFileURL}=require('node:url');
 
@@ -330,22 +330,57 @@ async function exercise(){
   check(localStorage.getItem(badKey)==='{'&&$('#swTools').innerText.includes('更新 1'),'isolated recovery');
 }
 
-test('wire processing, partial repair, grading and component tracing cutting plans, MRP and replanning in Chrome',{
-  skip:process.platform!=='linux'||(!process.env.APS_CHROMIUM&&process.env.GITHUB_ACTIONS!=='true')
-},()=>{
+// On Windows CI both supported browsers are required, even if one is missing.
+// A local Windows 11 run can also use a single installed browser.
+function browsers(platform,env,exists=existsSync){
+  const ci=env.GITHUB_ACTIONS==='true';
+  if(platform!=='win32'){
+    if(env.APS_CHROMIUM)return [['APS_CHROMIUM',env.APS_CHROMIUM]];
+    return ci?[['Chrome','google-chrome']]:[];
+  }
+  if(!ci&&env.APS_CHROMIUM)return [['APS_CHROMIUM',env.APS_CHROMIUM]];
+  const roots=[env.ProgramW6432,env.ProgramFiles,env['ProgramFiles(x86)'],env.LOCALAPPDATA].filter(Boolean);
+  const find=relative=>roots.map(root=>win32.join(root,relative)).find(exists);
+  const targets=[
+    ['Chrome',find('Google/Chrome/Application/chrome.exe')],
+    ['Edge',find('Microsoft/Edge/Application/msedge.exe')]
+  ];
+  const installed=targets.filter(([,exe])=>exe);
+  return ci||!installed.length?targets:installed;
+}
+
+test('Windows browser coverage is required even when discovery fails',()=>{
+  const env={ProgramFiles:'C:\\Program Files','ProgramFiles(x86)':'C:\\Program Files (x86)',
+    LOCALAPPDATA:'C:\\Users\\試験 氏名\\AppData\\Local'};
+  const chrome=env.LOCALAPPDATA+'\\Google\\Chrome\\Application\\chrome.exe';
+  const edge=env['ProgramFiles(x86)']+'\\Microsoft\\Edge\\Application\\msedge.exe';
+  const ci={...env,GITHUB_ACTIONS:'true'};
+  assert.deepEqual(browsers('win32',ci,p=>p===chrome||p===edge),[['Chrome',chrome],['Edge',edge]]);
+  assert.deepEqual(browsers('win32',ci,p=>p===edge),[['Chrome',undefined],['Edge',edge]]);
+  assert.deepEqual(browsers('win32',env,p=>p===edge),[['Edge',edge]]);
+  assert.deepEqual(browsers('win32',env,()=>false),[['Chrome',undefined],['Edge',undefined]]);
+  assert.deepEqual(browsers('win32',{APS_CHROMIUM:chrome}),[['APS_CHROMIUM',chrome]]);
+});
+
+const targets=browsers(process.platform,process.env);
+const scenario='wire processing, partial repair, grading and component tracing cutting plans, MRP and replanning';
+if(!targets.length)test.skip(scenario+' (set APS_CHROMIUM to run locally)',()=>{});
+for(const [name,exe] of targets)test(scenario+' in '+name,t=>{
+  assert.ok(exe,name+' が見つかりません。Windows CI には Chrome と Edge の両方が必要です。ローカルでは APS_CHROMIUM に実行ファイルを指定できます。');
   const dir=mkdtempSync(join(tmpdir(),'aps-browser-'));
   try{
     const path=join(dir,'exercise.html');
     const harness='<script>('+exercise.toString()+')().then(()=>document.body.textContent="APS_OK",e=>document.body.textContent="APS_ERROR "+e.message+" "+e.stack)</script>';
     writeFileSync(path,readFileSync(join(__dirname,'..','dist','board.html'),'utf8').replace('</body>',()=>harness+'</body>'));
     for(const width of [1366,390]){
-      const r=spawnSync(process.env.APS_CHROMIUM||'google-chrome',[
-        '--headless','--no-first-run','--disable-gpu','--disable-background-networking',
+      const r=spawnSync(exe,[
+        '--headless','--no-first-run','--no-default-browser-check','--disable-gpu','--disable-background-networking',
         '--user-data-dir='+join(dir,'profile-'+width),'--window-size='+width+',960',
         '--virtual-time-budget=9000','--dump-dom',pathToFileURL(path).href
       ],{encoding:'utf8',timeout:50000,maxBuffer:6*1024*1024});
       assert.equal(r.status,0,r.error?.message||r.stderr?.slice(-800));
       assert(r.stdout.includes('<body>APS_OK</body>'),width+'px '+(r.stdout.match(/<body>APS_ERROR[^<]*/)?.[0]||r.stdout.slice(-300)));
+      t.diagnostic(name+' '+width+'px APS_OK');
     }
-  }finally{rmSync(dir,{recursive:true,force:true});}
+  }finally{rmSync(dir,{recursive:true,force:true,maxRetries:6,retryDelay:150});}
 });

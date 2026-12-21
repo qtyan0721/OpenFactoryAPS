@@ -113,6 +113,19 @@ ZIP を新しいフォルダーに展開し、`OpenFactoryAPS.html` を Edge ま
 
 成功時は JSON を返す。mrp の `mrp.items.RED.suggested` は2000、`mrp.items.TERM.suggested` は20。cutting-cost の先頭案の `plan.estimate.total` は6390250（0.001円単位）。cutting-stock は4巻を登録し、cutting は `cutting.choices` に総合・材料優先・納期優先の3案を返す。service は P1 の基板が EXT:PCB-0742、repair は B1 で EXT:PCB-0801 に交換され、D1-2 で旧基板1点が保留になる。wire の END1-1 は現物長245 mmで赤線の元巻範囲は11,555以上11,805未満となる。line の `state.tracking` では、残材 C1-2 の赤線は10,805 mmから始まり、個体 SN-1001 の初回組立 A1 の端子は PIN-A#1 になる。furnace は E1 と E2 の a が0、b が60で、Q2 の b が165。shifts は E2 の lane が7、E1 の setup が15、Q2 の b が275。import は14作業で、登録順での最終完了は始業190分後となる。replan は schedule 内の E2 の b が 210、Q2 の b が 280 になる。以下の指標は残りの2つの例題に対応する。`score` の順は納期超過件数、遅れ合計分、段取り分、変更工程数、始業から最終完了までの分。初期データの期待値は factory が `[0,0,35,9,410]`、tiny が `[0,0,30,4,125]`。読めない入力や制約違反は標準エラーへ出力する。
 
+## 開発者向けの画面試験
+
+Windows 11 ではソース一式を用意し、リポジトリの README に従い WebAssembly をビルドする。続いて PowerShell で次を実行する。配布 ZIP を通常利用する場合、この作業は不要。
+
+```powershell
+node scripts/build.mjs
+node --test tests/browser.test.js
+```
+
+標準のインストール先とユーザー別のインストール先から Chrome と Edge を探し、検出したブラウザーごとに一時プロファイルで画面を操作する。どちらも見つからない場合は失敗する。独自の場所にあるブラウザーを単独で検査する場合は、実行前に環境変数 `APS_CHROMIUM` に実行ファイルのフルパスを設定する。
+
+各ブラウザーの 1366 px と 390 px の両方で `APS_OK` が表示され、失敗とスキップが 0 件であることを確認する。Windows CI は Chrome と Edge の両方を必須とする。実機受入では Windows 11 のバージョン、ブラウザー名と版、表示倍率を記録し、日本語入力とタッチ操作も確認する。
+
 ## 配布の範囲
 
 この試験ビルドは x64 用。コード署名と Windows 11 実機での受入は未実施。組織のソフトウェア利用基準に従う。`BUILD.txt` に対象コミット、`SHA256SUMS.txt` に各ファイルのハッシュを記録する。データは架空。製造指示の発行や実設備の操作には使用しない。
