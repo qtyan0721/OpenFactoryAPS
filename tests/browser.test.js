@@ -247,6 +247,19 @@ async function exercise(){
   await click('pl-redo');
   check(journal().length===3,'one event per batch / undo / redo');
   await fill('swSeed','workforce');
+  // Locate a short phase without hiding adjacent work or editing the plan.
+  await fill('plSearch','W101');
+  const originalBars=document.querySelectorAll('#plScroll .swBar').length;
+  await click('pl-find-open');
+  await fill('gfQuery','Ｅ１　Ｐ０２ 取出し');
+  check($('#gfResults .gfBest')?.textContent.includes('09:10'),'unloading duty');
+  $('#gfResults .gfPick').click();await settle();
+  check($('#gfTrail')?.textContent.includes('09:10 – 09:15')&&$('#plScroll .gfTarget')?.dataset.id==='E1','selected duty');
+  check(document.querySelectorAll('#plScroll .swBar').length>originalBars,'context restored while finding');
+  await click('pl-find-back');
+  check(!$('#gfTrail')&&$('#plSearch').value==='W101'&&document.querySelectorAll('#plScroll .swBar').length===originalBars,'return from search');
+  check(!localStorage.getItem(WorkshopJournal.key('workforce')),'finding a duty cannot save a command');
+  await fill('plSearch','');
   check(document.querySelectorAll('#plScroll .wfMonitor').length===2,'two monitoring bands');
   await fill('plSearch','ZZZ');
   await click('issue');

@@ -1,0 +1,88 @@
+/* Search locates work across the plan. Filtering still narrows the board. */
+#workshop .plTools .gfTools {display:flex;align-items:center;flex:1 1 235px;min-width:0;gap:6px}
+#workshop #gfOpen {display:flex;align-items:center;justify-content:center;gap:5px;background:#e8f5f2;color:#00594e;border-color:#85bfb2;font-weight:650}
+#workshop #gfOpen:hover {background:#ceebe5}
+#workshop .gfTools #plSearch {flex:1 1 auto;width:8em;min-width:0;margin:0}
+#workshop .gtScroller .swTrack[data-minutes] {cursor:grab}
+#workshop .gtScroller.gfPan,#workshop .gtScroller.gfPan * {cursor:grabbing;user-select:none}
+#workshop .gtScroller:focus-visible {outline:3px solid #16618f;outline-offset:-3px}
+#workshop .plGrid .swBar.gfTarget {outline:3px solid #073d61;outline-offset:2px;box-shadow:0 0 0 2px white,0 0 0 6px #7dd5eb;z-index:4}
+#workshop .plGrid .swBar.gfTarget.over {box-shadow:inset 0 -4px #e3422e,0 0 0 2px white,0 0 0 6px #7dd5eb}
+#gfTrail {
+  display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:8px 10px;
+  border-block:1px solid #afcddf;border-inline-start:4px solid #17658b;
+  color:#173f5c;background:#edf7fc;font-size:var(--gui-text,14px);scroll-margin-top:8px;
+}
+#gfTrail .gfCaption {flex:1 1 225px;line-height:1.55;overflow-wrap:anywhere}
+#gfTrail .gfCaption div > span {display:inline-block;max-width:100%}
+#gfTrail small {display:block;font-weight:600;color:#3d5b70;font-size:var(--gui-note,12px)}
+#gfTrail .gfSteps {display:flex;flex-wrap:wrap;gap:5px}
+#workshop .plStage #gfBack {background:#154967;color:#fff;border-color:#154967}
+#gfTrail button:hover,#gfDialog button:hover {background-color:#e6f1f8}
+#workshop .plStage #gfBack:hover {background:#0a334a}
+#gfDialog {
+  width:min(716px,calc(100% - 24px));max-width:none;max-height:calc(100dvh - 24px);padding:0;
+  border:1px solid #adc4d1;border-radius:12px;background:#fff;color:#142f44;
+  font-size:14px;box-shadow:0 18px 76px #071b3450;
+}
+#gfDialog::backdrop {background:rgb(11 34 52 / .48)}
+#gfDialog[open] {display:flex;flex-direction:column}
+#gfDialog header,#gfDialog footer,#gfDialog .gfCount {
+  display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;
+  gap:6px 10px;padding:15px 20px;background:#fff;color:#142f44;
+}
+#gfDialog header {flex-wrap:nowrap;align-items:flex-start;padding-bottom:12px}
+#gfDialog h2 {font-size:21px;color:#132f44;margin:0 0 4px}
+#gfDialog p,#gfHelp,#gfDialog footer span {margin:0;color:#405d71;font-size:13px;line-height:1.55}
+#gfDialog button {background:#fff;border:1px solid #9eb7c5;font:inherit;min-height:34px;white-space:normal;color:#1b405a;line-height:1.5;padding:5px 10px}
+#gfDialog button[hidden] {display:none}
+#gfDialog header button {flex-shrink:0}
+#gfDialog .gfBox {padding:0 20px 12px}
+#gfQuery {width:100%;min-width:0;padding:10px 12px;font-size:16px;min-height:42px;margin:0 0 6px}
+#gfDialog :is(input,button):focus-visible {outline:3px solid #0c6796;outline-offset:-3px}
+#gfDialog .gfCount {font-size:13px;background:#f0f6fa;border-block:1px solid #cfdee7;padding-block:8px}
+#gfDialog .gfCount strong {color:#154967}
+#gfResults {list-style:none;margin:0;padding:0;overflow:auto;overscroll-behavior:contain;min-height:84px;max-height:48dvh;overflow-anchor:none}
+#gfResults li {border-bottom:1px solid #dde7ed;list-style:none;margin:0;padding:4px 0 7px;border-left:4px solid transparent}
+#gfResults .gfEmpty {padding:25px 20px;color:#46657a}
+#gfResults .gfActive {border-left-color:#087569;background:#edf9f6}
+#gfDialog .gfPick {
+  display:grid;grid-template-columns:minmax(0,1fr) auto 16px;gap:6px 18px;width:100%;text-align:left;
+  border:none;border-radius:0;background:transparent;align-items:center;overflow-wrap:anywhere;
+  padding:5px 16px;box-shadow:none;color:#15324b;
+}
+#gfDialog .gfPick:hover {background:#e3f1f6}
+#gfDialog .gfPick b {color:#005c52;font-size:15px}
+#gfDialog .gfPick small {font-size:12px;color:#425f71}
+#gfDialog .gfPick small:last-child {display:block;margin-top:1px}
+#gfDialog .gfPick .gfTime {max-width:255px;font-variant-numeric:tabular-nums}
+#gfDialog .gfPick span:last-child {font-size:23px;color:#25665e}
+#gfDialog .gfPhases {display:flex;flex-wrap:wrap;gap:5px;padding:2px 16px 0}
+#gfDialog .gfDuty {font-size:13px;background:white;border:1px solid #abc7d6;color:#234963;padding-inline:9px}
+#gfDialog .gfDuty b {font-weight:650}
+#gfDialog .gfDuty.gfBest,#gfDialog .gfDuty:hover {background:#00665a;color:white;border-color:#00665a}
+#gfDialog .gfDuty.gfBest:focus-visible {outline-color:#eebf45}
+#gfDialog footer {background:#f4f8fb;border-top:1px solid #cfdee7;padding-block:10px}
+#gfDialog footer span {margin-right:auto}
+@media(max-width:650px) {
+  #workshop .plTools .gfTools {order:-1;flex-basis:100%;width:100%}
+  #workshop .gfTools #plSearch {width:90px}
+  #gfDialog .gfPick {grid-template-columns:1fr 16px;gap:1px;padding-inline:10px}
+  #gfDialog .gfPick .gfTime {grid-area:2/1;font-size:13px}
+  #gfDialog .gfPick span:last-child {grid-area:1/2/span 2}
+  #gfDialog .gfPhases {padding-inline:10px}
+  #gfDialog .gfDuty {min-height:39px}
+  #gfDialog header,#gfDialog footer,#gfDialog .gfBox,#gfDialog .gfCount {padding-inline:12px}
+  #gfDialog p,#gfDialog footer span {display:none}
+  #gfDialog footer:has(button[hidden]) {display:none}
+  #gfTrail .gfCaption {flex-basis:135px}
+  #workshop #gfTrail .gfSteps button {font-size:13px;padding-inline:6px}
+}
+@media(max-height:495px) {
+  #gfDialog header,#gfDialog footer,#gfDialog .gfCount {padding-block:5px}
+  #gfDialog h2 {font-size:16px}
+  #gfDialog p,#gfHelp,#gfDialog footer span {display:none}
+  #gfDialog .gfBox {padding-bottom:0}
+  #gfDialog footer:has(button[hidden]) {display:none}
+  #gfResults {min-height:52px}
+}

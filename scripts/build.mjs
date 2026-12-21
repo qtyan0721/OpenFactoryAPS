@@ -4,6 +4,8 @@ const load=p=>readFileSync(p,'utf8');
 const wasm=readFileSync('target/wasm32-unknown-unknown/web/schedule_browser.wasm');
 let h=load('app/index.html').replace('<link rel="stylesheet" href="style.css">',()=>'<style>'+load('app/style.css')+'</style>');
 h=h.replace('<link rel="stylesheet" href="workshop.css">',()=>'<style>'+load('app/workshop.css')+'</style>');
+h=h.replace('<link rel="stylesheet" href="gantt-find.css">',()=>'<style>'+load('app/gantt-find.css')+'</style>');
+h=h.replace('<script src="gantt-find.js"></script>',()=>'<script>'+load('app/gantt-find.js')+'</script>');
 h=h.replace('<link rel="stylesheet" href="planning.css">',()=>'<style>'+load('app/planning.css')+'</style>');
 h=h.replace('<link rel="stylesheet" href="engineering.css">',()=>'<style>'+load('app/engineering.css')+'</style>');
 for(const file of ['engine','bridge','shared','ui','trace','excel','masters','engineering','catalog','planning','gantt','gantt-controls','planning-ui','workforce','capacity','runs','wire','assembly','tracking','cut-cost','cutting','mrp','delivery','journal','workshop']){

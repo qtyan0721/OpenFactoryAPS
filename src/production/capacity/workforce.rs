@@ -444,6 +444,46 @@ impl State {
     pub(in crate::production) fn staffed(&self) -> bool {
         self.rules.as_ref().is_some_and(|r| r.labor.is_some())
     }
+    // After switching back to single-worker rules, a start may predate the
+    // workshop clock. The ordinary resource check only knows the former lead.
+    pub(in crate::production) fn check_crew_history(&self, event: &Command) -> Result<()> {
+        let (at, assigned) = match event {
+            Command::Start {
+                at,
+                assigned: Some(assigned),
+                ..
+            }
+            | Command::StartRun { at, assigned, .. } => (*at, assigned),
+            _ => return Ok(()),
+        };
+        let Some(worker) = &assigned.worker else {
+            return Ok(());
+        };
+        if at >= self.clock || self.staffed() {
+            return Ok(());
+        }
+        for w in &self.work {
+            let (Some(a), Some(b), Some(actual)) = (w.start, w.end, &w.actual) else {
+                continue;
+            };
+            if b <= at || actual.team.is_none() {
+                continue;
+            }
+            // Use the same duty boundaries as the completed Gantt row. The
+            // launch record itself must survive early/late finishes unchanged.
+            let mut completed = actual.clone();
+            completed.align_end(a, b);
+            if let Some(team) = completed.team {
+                if team.duties.iter().any(|d| d.worker == *worker && d.b > at) {
+                    return Err(format!(
+                        "担当者 {worker} は作業 {} の担当終了以降に着手してください",
+                        w.id
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
     pub(super) fn verify_staff_start(
         &self,
         w: &Work,

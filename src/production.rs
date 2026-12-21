@@ -1439,6 +1439,11 @@ pub fn replay(input: Workshop) -> Result<Value> {
         // A legacy orphan must not prevent completion or incremental repair.
         // New edits (including undo/redo) cannot introduce more orphans.
         let new = seq >= input.recorded;
+        if new {
+            state
+                .check_crew_history(&event)
+                .map_err(|e| format!("変更 {}　{e}", seq + 1))?;
+        }
         let editing = new
             && matches!(
                 event,
